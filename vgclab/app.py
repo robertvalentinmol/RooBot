@@ -39,7 +39,7 @@ from .veredicto import LOSS_ERROR
 from . import sprites
 
 WEB = ROOT / "web"
-APP_VERSION = "43"
+APP_VERSION = "44"
 
 
 def toid(s: str) -> str:
@@ -53,18 +53,35 @@ def toid(s: str) -> str:
 PLAN_DMG = {"icywind", "electroweb", "bulldoze", "rocktomb", "mudshot", "snarl", "strugglebug", "nuzzle"}
 
 
+def reg_de(item: Dict[str, Any]) -> Optional[str]:
+    """Regulación de un error o pregunta guardados. Los antiguos no la llevan: se deduce de la carpeta de los
+    equipos (teams/<reg>/…). Si no se puede saber, None (y se ofrece en cualquier regulación)."""
+    if item.get("reg"):
+        return item["reg"]
+    for k in ("rival_file", "my_team"):
+        m = re.match(r"teams/([^/]+)/", str(item.get(k) or "").replace("\\", "/"))
+        if m:
+            return m.group(1)
+    return None
+
+
 class Repaso:
     """Errores guardados para repasar con repetición espaciada: 1, 3, 7 y 21 días.
     Si lo aciertas sube de nivel; si fallas, vuelve a mañana. Tras acertarlo 4 veces se da por dominado."""
     INTERVALOS = [1, 3, 7, 21]
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, reg: Optional[str] = None):
         self.path = path
+        self.reg = reg if reg is not None else REG.id
         self.lock = threading.Lock()
         try:
             self.items: List[Dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
             self.items = []
+
+    def _mios(self) -> List[Dict[str, Any]]:
+        """Sólo los errores de la regulación activa (los de otras se guardan, pero no salen)."""
+        return [i for i in self.items if reg_de(i) in (None, self.reg)]
 
     def _save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
@@ -74,7 +91,7 @@ class Repaso:
     def add(self, item: Dict[str, Any]) -> None:
         with self.lock:
             now = time.time()
-            item.update({"id": uuid.uuid4().hex[:10], "creado": time.strftime("%Y-%m-%d %H:%M"), "nivel": 0,
+            item.update({"id": uuid.uuid4().hex[:10], "reg": self.reg, "creado": time.strftime("%Y-%m-%d %H:%M"), "nivel": 0,
                          "repasos": 0, "due": now + 86400 * self.INTERVALOS[0], "historial": []})
             self.items.append(item)
             if len(self.items) > 400:          # tope: se olvidan los más antiguos
@@ -83,15 +100,17 @@ class Repaso:
 
     def stats(self) -> Dict[str, int]:
         now = time.time()
-        return {"pendientes": sum(1 for i in self.items if i["due"] <= now), "total": len(self.items)}
+        mios = self._mios()
+        return {"pendientes": sum(1 for i in mios if i["due"] <= now), "total": len(mios)}
 
     def next(self) -> Optional[Dict[str, Any]]:
         with self.lock:
-            if not self.items:
+            mios = self._mios()
+            if not mios:
                 return None
             now = time.time()
-            due = sorted((i for i in self.items if i["due"] <= now), key=lambda i: i["due"])
-            item = due[0] if due else min(self.items, key=lambda i: i["due"])
+            due = sorted((i for i in mios if i["due"] <= now), key=lambda i: i["due"])
+            item = due[0] if due else min(mios, key=lambda i: i["due"])
             item["_adelantado"] = not due
             return item
 
@@ -122,9 +141,10 @@ class Quiz:
     """Entrenador de velocidades y daños: historial y repaso espaciado de las preguntas falladas."""
     INTERVALOS = [1, 3, 7]
 
-    def __init__(self, logs: Path):
+    def __init__(self, logs: Path, reg: Optional[str] = None):
         self.csv = logs / "velocidades.csv"
         self.path = logs / "velocidades_repaso.json"
+        self.reg = reg if reg is not None else REG.id
         self.lock = threading.Lock()
         try:
             self.review: List[Dict[str, Any]] = json.loads(self.path.read_text(encoding="utf-8"))
@@ -136,9 +156,12 @@ class Quiz:
         tmp.write_text(json.dumps(self.review, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.path)
 
+    def _mias(self) -> List[Dict[str, Any]]:
+        return [r for r in self.review if r.get("reg") in (None, self.reg)]
+
     def due(self) -> Optional[Dict[str, Any]]:
         now = time.time()
-        d = [r for r in self.review if r["due"] <= now]
+        d = [r for r in self._mias() if r["due"] <= now]
         return min(d, key=lambda r: r["due"]) if d else None
 
     def record(self, q: Dict[str, Any], ok: bool, ms: int, timeout: bool, from_review: bool) -> Dict[str, Any]:
@@ -148,7 +171,7 @@ class Quiz:
                 if f.tell() == 0:
                     w.writerow(["fecha", "tipo", "correcto", "ms", "agotado", "clave"])
                 w.writerow([time.strftime("%Y-%m-%d %H:%M"), q["type"], int(ok), ms, int(timeout), q["key"]])
-            item = next((r for r in self.review if r["q"]["key"] == q["key"]), None)
+            item = next((r for r in self._mias() if r["q"]["key"] == q["key"]), None)
             info: Dict[str, Any] = {}
             if item:
                 if ok:
@@ -164,14 +187,14 @@ class Quiz:
                     item["due"] = time.time() + 86400
                     info = {"proximo": 1}
             elif not ok:
-                self.review.append({"q": q, "nivel": 0, "due": time.time() + 86400})
+                self.review.append({"q": q, "reg": self.reg, "nivel": 0, "due": time.time() + 86400})
                 info = {"guardada": True}
             self._save()
             return info
 
     def stats(self) -> Dict[str, Any]:
         if not self.csv.exists():
-            return {"n": 0, "pendientes": sum(1 for r in self.review if r["due"] <= time.time())}
+            return {"n": 0, "pendientes": sum(1 for r in self._mias() if r["due"] <= time.time())}
         rows = list(csv.DictReader(open(self.csv, encoding="utf-8")))
         last = rows[-60:]
         pct = lambda rs: round(100 * sum(int(r["correcto"]) for r in rs) / len(rs)) if rs else None
@@ -182,11 +205,23 @@ class Quiz:
             streak += 1
         return {"n": len(rows), "acierto": pct(last), "velocidad": pct([r for r in last if r["tipo"] == "speed"]),
                 "dano": pct([r for r in last if r["tipo"] == "damage"]), "orden": pct([r for r in last if r["tipo"] == "orden"]), "racha": streak,
-                "pendientes": sum(1 for r in self.review if r["due"] <= time.time()), "guardadas": len(self.review)}
+                "pendientes": sum(1 for r in self._mias() if r["due"] <= time.time()), "guardadas": len(self._mias())}
+
+
+def margen(ok: int, n: int) -> Optional[List[int]]:
+    """Entre qué porcentajes está de verdad tu acierto (intervalo de Wilson al 95 %): con pocos casos es ancho."""
+    if not n:
+        return None
+    z, p = 1.96, ok / n
+    centro = (p + z * z / (2 * n)) / (1 + z * z / n)
+    ancho = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / (1 + z * z / n)
+    return [max(0, round(100 * (centro - ancho))), min(100, round(100 * (centro + ancho)))]
 
 
 class Debilidades:
-    """Aciertos por categoría de decisión (proteger, foco, Mega...), de ejercicios, repasos y partidas."""
+    """Aciertos por categoría de decisión (proteger, foco, Mega...), de ejercicios, repasos y partidas.
+    Una categoría sólo puede ser tu «punto débil» con MIN_N decisiones o más: con menos, casi todo es ruido."""
+    MIN_N = 10
 
     def __init__(self, logs: Path):
         self.csv = logs / "categorias.csv"
@@ -210,10 +245,10 @@ class Debilidades:
             n = len(rs)
             ok = sum(int(r["acierto"]) for r in rs)
             last = rs[-15:]
-            out.append({"cat": cat, "label": label, "n": n, "pct": round(100 * ok / n) if n else None,
+            out.append({"cat": cat, "label": label, "n": n, "pct": round(100 * ok / n) if n else None, "rango": margen(ok, n),
                         "errores": n - ok, "reciente": round(100 * sum(int(r["acierto"]) for r in last) / len(last)) if last else None})
-        ranked = sorted((c for c in out if c["n"] >= 3), key=lambda c: (c["pct"], -c["n"]))
-        return {"categorias": out, "peor": ranked[0] if ranked else None, "total": len(rows)}
+        ranked = sorted((c for c in out if c["n"] >= self.MIN_N), key=lambda c: (c["pct"], -c["n"]))
+        return {"categorias": out, "peor": ranked[0] if ranked else None, "total": len(rows), "minimo": self.MIN_N}
 
 
 class Rating:
@@ -317,7 +352,9 @@ class App:
         self.rating = Rating(self.logs / "rating.json")
         self.quiz_pending: Dict[str, Dict[str, Any]] = {}
         self._prep_lock = threading.Lock()   # la preparación «mientras piensas», de una posición en una
-        self._siguiente: Dict[Any, Dict[str, Any]] = {}   # la próxima posición, ya generada
+        self._siguiente: Dict[Any, Dict[str, Any]] = {}   # las próximas posiciones, ya generadas
+        self._gen_lock = threading.Lock()                 # generar en segundo plano, de una en una
+        self._quiz_listas: Dict[Any, Dict[str, Any]] = {}  # la próxima pregunta de velocidades, ya hecha
         self._fg = 0                                      # peticiones en primer plano (tú esperando)
         self._fg_cv = threading.Condition()
 
@@ -436,14 +473,10 @@ class App:
         if kind not in self.FASES:
             raise ValueError(f"Fase desconocida: {kind}")
         clave = (my_team, rival, kind, bool(realistic))
-        lista = self._siguiente.get(clave)
-        datos = None
-        if lista:
-            lista["event"].wait(timeout=90)
-            datos = lista.get("datos")
-        self._siguiente.pop(clave, None)
+        datos = self._tomar_preparada(clave)
         if datos is None:
-            datos = self._generar(my_team, rival, kind)
+            with self._primer_plano():            # lo de segundo plano se aparta mientras esperas
+                datos = self._generar(my_team, rival, kind)
         pos, ours, theirs, rival_file, crit = datos
         out = self._present(pos, ours, theirs, my_team, rival_file, realistic,
                             despues=lambda: self._preparar_siguiente(clave))
@@ -462,16 +495,51 @@ class App:
         pos, crit = self._critical_position(ours, theirs, None if kind == "mixto" else kind, ceder=fondo)
         return pos, ours, theirs, rival_file, crit
 
+    MAX_PREPARADAS = 4       # posiciones ya generadas que se guardan a la vez (una por equipo, rival y fase)
+
+    def _tomar_preparada(self, clave):
+        """La posición ya generada para esos ajustes (si se está generando, la espera). Se gasta al usarla."""
+        lista = self._siguiente.get(clave)
+        datos = None
+        if lista:
+            lista["event"].wait(timeout=90)
+            datos = lista.get("datos")
+        self._siguiente.pop(clave, None)
+        return datos
+
     def _preparar_siguiente(self, clave) -> None:
-        """La siguiente posición con los mismos ajustes (equipo, rival, fase), en segundo plano."""
+        """La siguiente posición con los mismos ajustes (equipo, rival, fase), en segundo plano. Se guardan varias
+        (hasta MAX_PREPARADAS, de ajustes distintos), así que pasar de un modo a otro no obliga a esperar."""
+        if clave in self._siguiente:
+            return
         lista = {"event": threading.Event()}
-        self._siguiente = {clave: lista}           # sólo la de los ajustes actuales
+        self._siguiente[clave] = lista
+        while len(self._siguiente) > self.MAX_PREPARADAS:      # se olvida la más antigua
+            self._siguiente.pop(next(iter(self._siguiente)))
         try:
-            lista["datos"] = self._generar(*clave[:3], fondo=True)
+            with self._gen_lock:                   # de una en una: no se pisan entre ellas
+                lista["datos"] = self._generar(*clave[:3], fondo=True)
         except Exception as e:
             lista["error"] = str(e)
         finally:
             lista["event"].set()
+
+    def preparar(self, my_team: str, kinds: List[str], rival: str = "", _sync: bool = False) -> Dict[str, Any]:
+        """Calienta la app: genera ya la primera posición de esas fases (al abrir la app o empezar la sesión) o la
+        primera pregunta de velocidades («quiz»), para que cuando la pidas salga al momento. Va en segundo plano y
+        se aparta si estás esperando otra cosa."""
+        claves = [(my_team, rival, k, True) for k in dict.fromkeys(kinds) if k in self.FASES]
+        claves = [c for c in claves if c not in self._siguiente]
+        quiz = "quiz" in kinds and (my_team, "", "mix") not in self._quiz_listas
+        if quiz:
+            self._quiz_preparar((my_team, "", "mix"))
+
+        def run():
+            for c in claves:
+                self._preparar_siguiente(c)
+        if claves:
+            run() if _sync else threading.Thread(target=run, daemon=True).start()
+        return {"preparando": [c[2] for c in claves] + (["quiz"] if quiz else [])}
 
     def _focus_position(self, my_team: str, rival: str, kind: str, realistic: bool) -> Dict[str, Any]:
         """Ejercicios dirigidos: posiciones en las que importa esa categoría (o tu punto más débil)."""
@@ -1737,27 +1805,54 @@ class App:
             pesos.append(sum(freq.get(x, 0) for x in pk) ** 2 + 0.01)
         return random.choices(pool, weights=pesos)[0] if pool else self._recent_rival(my_team)
 
+    def _quiz_generar(self, my_team: str, rival: str, kind: str):
+        ours = self._read_team(my_team)
+        rival_file = rival or self._rival_meta(my_team)
+        theirs = self._read_team(rival_file)
+        q = None
+        for _ in range(4):
+            with self.lock:
+                q = self.pool.main.call("quiz_question", ours=ours, theirs=theirs, kind=kind)
+            if q:
+                break
+            if not rival:
+                rival_file = self._rival_meta(my_team)
+                theirs = self._read_team(rival_file)
+        if not q:
+            raise ValueError("No he encontrado una pregunta interesante con estos equipos; prueba otra vez")
+        rival_name = self.nombre_equipo(rival_file)
+        q["rival"] = rival_name
+        return q, rival_name
+
+    def _quiz_preparar(self, clave) -> None:
+        threading.Thread(target=self._quiz_preparar_ya, args=(clave,), daemon=True).start()
+
+    def _quiz_preparar_ya(self, clave) -> None:
+        if clave in self._quiz_listas:
+            return
+        lista = {"event": threading.Event()}
+        self._quiz_listas = {clave: lista}         # sólo la de los ajustes actuales
+        try:
+            lista["hecha"] = self._quiz_generar(*clave)
+        except Exception as e:
+            lista["error"] = str(e)
+        finally:
+            lista["event"].set()
+
     def quiz_next(self, my_team: str, rival: str, kind: str) -> Dict[str, Any]:
         item = self.quiz.due() if random.random() < 0.4 else None
         if item and (kind in ("", "mix") or item["q"]["type"] == kind):
             q, rv, rival_name = item["q"], True, item["q"].get("rival", "")
         else:
-            ours = self._read_team(my_team)
-            rival_file = rival or self._rival_meta(my_team)
-            theirs = self._read_team(rival_file)
-            q = None
-            for _ in range(4):
-                with self.lock:
-                    q = self.pool.main.call("quiz_question", ours=ours, theirs=theirs, kind=kind)
-                if q:
-                    break
-                if not rival:
-                    rival_file = self._rival_meta(my_team)
-                    theirs = self._read_team(rival_file)
-            if not q:
-                raise ValueError("No he encontrado una pregunta interesante con estos equipos; prueba otra vez")
-            rv, rival_name = False, self.nombre_equipo(rival_file)
-            q["rival"] = rival_name
+            clave = (my_team, rival, kind)
+            lista = self._quiz_listas.pop(clave, None)
+            hecha = None
+            if lista:
+                lista["event"].wait(timeout=30)
+                hecha = lista.get("hecha")
+            q, rival_name = hecha or self._quiz_generar(my_team, rival, kind)
+            rv = False
+            self._quiz_preparar(clave)            # la siguiente, mientras contestas ésta
         qid = uuid.uuid4().hex[:10]
         self.quiz_pending[qid] = {"q": q, "review": rv}
         if len(self.quiz_pending) > 300:
@@ -2226,8 +2321,27 @@ class App:
         return {"pokemon": [x.get("species") or x.get("name") for x in sets]}
 
     def history(self) -> Dict[str, Any]:
-        extra = {"racha": self.racha(), "ratingHist": self.rating.general()["hist"]}
+        import datetime as dt
+        hoy = dt.date.today()
+        desde = (hoy - dt.timedelta(days=6)).isoformat()
         f = self.logs / "ejercicios.csv"
+        try:
+            fechas = [r["fecha"][:10] for r in csv.DictReader(open(f, encoding="utf-8"))] if f.exists() else []
+        except Exception:
+            fechas = []
+        def legible(i):          # «Charizard-Y + Regidrago» en vez del nombre del archivo
+            rf = str(i.get("rival_file") or "")
+            if rf.startswith("teams/") and getattr(self, "nombres", None):
+                try:
+                    return self.nombres.de(ROOT / rf, mio=False)[0]
+                except Exception:
+                    pass
+            return i.get("rival")
+        errores = [{"tipo": i.get("tipo"), "rival": legible(i), "eleccion": i.get("eleccion"), "mejor": i.get("mejor"),
+                    "fecha": (i.get("creado") or "")[:10]} for i in reversed(self.repaso._mios()[-3:])]
+        extra = {"racha": self.racha(), "ratingHist": self.rating.general()["hist"], "errores": errores,
+                 "hoy": sum(1 for d in fechas if d == hoy.isoformat()), "semana": sum(1 for d in fechas if d >= desde),
+                 "quiz": self.quiz.stats() if getattr(self, "quiz", None) else None}
         if not f.exists():
             return {"n": 0, "repaso": self.repaso.stats(), "rating": self.rating.summary(), **extra}
         rows = list(csv.DictReader(open(f, encoding="utf-8")))
@@ -2393,6 +2507,8 @@ def make_handler(app: App):
                                                 bool(body.get("realistic"))))
                 elif u.path == "/api/ajustes":
                     self._json(app.set_ajustes(body))
+                elif u.path == "/api/preparar":
+                    self._json(app.preparar(body.get("team", ""), list(body.get("kinds") or ["mixto"]), body.get("rival") or ""))
                 elif u.path == "/api/mis_partidas/analizar":
                     self._json(app.analizar_mis_partidas(body.get("team", ""), body.get("ids")))
                 elif u.path == "/api/ficha/start":
@@ -2412,13 +2528,15 @@ def make_handler(app: App):
                 elif u.path == "/api/revision/answer":
                     self._json(app.revision_answer(body["id"], body.get("veredicto", ""), body.get("nota", "")))
                 elif u.path == "/api/quiz/next":
-                    self._json(app.quiz_next(body["team"], body.get("rival") or "", body.get("kind") or "mix"))
+                    with app._primer_plano():
+                        self._json(app.quiz_next(body["team"], body.get("rival") or "", body.get("kind") or "mix"))
                 elif u.path == "/api/quiz/answer":
                     self._json(app.quiz_answer(body["id"], body.get("choice", ""), body.get("ms", 0), bool(body.get("timeout"))))
                 elif u.path == "/api/review_next":
                     self._json(app.review_next())
                 elif u.path == "/api/preview_new":
-                    self._json(app.preview_new(body["team"], body.get("rival") or "", bool(body.get("realistic"))))
+                    with app._primer_plano():
+                        self._json(app.preview_new(body["team"], body.get("rival") or "", bool(body.get("realistic"))))
                 elif u.path == "/api/preview_bo3":
                     self._json(app.preview_bo3(body.get("id", "")))
                 elif u.path == "/api/preview_eval":

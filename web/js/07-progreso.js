@@ -32,6 +32,13 @@ function startSession(h, w, amenaza){
     .filter(b => b.n > 0);
   if (peor) { FOCUS = peor.cat; try { localStorage.setItem('vgclab.focus', FOCUS); } catch(e){} }
   SESSION = {active: true, len: 'diaria', blocks, i: 0, t0: Date.now(), awaiting: false, ratingStart: (h.rating || {}), errors: 0, amenaza};
+  // lo que vendrá se prepara ya, mientras repasas: las posiciones contra tu amenaza (y las normales)
+  const team = $('#team').value;
+  if (amenaza && amenaza.equipos.length) {
+    amenaza.elegido = amenaza.equipos[Math.floor(Math.random() * amenaza.equipos.length)];
+    api('/api/preparar', {team, kinds: ['mixto'], rival: amenaza.elegido}).catch(() => {});
+  }
+  api('/api/preparar', {team, kinds: ['mixto']}).catch(() => {});
   showSessionCard(false);
   sessionNext();
 }
@@ -55,6 +62,7 @@ function sessionNext(){
   SESSION.awaiting = true;
   drawSessBar();
   if (b.kind === 'quiz') { QKIND = 'mix'; }
+  if (b.kind === 'preview') api('/api/preparar', {team: $('#team').value, kinds: ['quiz']}).catch(() => {});   // la 1.ª de velocidades, mientras eliges
   THREAT = b.kind === 'amenaza' ? SESSION.amenaza : null;
   $('#kind').value = b.kind === 'amenaza' ? 'mixto' : b.kind;
   newExercise();

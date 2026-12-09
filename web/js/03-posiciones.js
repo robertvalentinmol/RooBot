@@ -2,8 +2,9 @@
 /* ---------------- flujo ---------------- */
 function setStatus(html, spin){ $('#status').innerHTML = (spin?'<span class="spin"></span>':'<span class="arrow">▸</span>') + `<span>${html}</span>`; }
 const MODES = {
-  inicio:  {t: 'Entrenar', d: ''},
-  sesion:  {t: 'Entrenar', d: 'La sesión de hoy.', b: 'Siguiente ▸'},
+  inicio:  {t: 'Inicio', d: ''},
+  libre:   {t: 'Entrenamiento libre', d: ''},
+  sesion:  {t: 'Sesión de hoy', d: '', b: 'Siguiente ▸'},
   progreso: {t: 'Mi progreso', d: '', b: 'Actualizar'},
   estado:  {t: 'Estado de la app', d: 'Ajustes y lo que mide la app de sí misma.', b: 'Actualizar'},
   mixto:   {t: 'Posiciones', d: 'Elige la jugada de tus dos Pokémon.', b: 'Nueva posición'},
@@ -22,12 +23,14 @@ const MODES = {
 const PHASES = ['mixto', 'lead', 'medio', 'final'];
 const PHASE = 'mixto';     // la app elige la fase: busca las posiciones donde más cuesta equivocarse
 // qué botón del menú se marca en cada modo (en la sesión de hoy, siempre «Entrenar»)
-const NAV_OF = {mixto: 'posiciones', lead: 'posiciones', medio: 'posiciones', final: 'posiciones', critica: 'posiciones',
+const NAV_OF = {mixto: 'libre', lead: 'libre', medio: 'libre', final: 'libre', critica: 'libre', posiciones: 'libre',
+  preview: 'libre', repaso: 'libre', focus: 'libre', amenaza: 'libre', quiz: 'libre',
   sesion: 'inicio', weak: 'progreso', revision: 'progreso', estado: 'progreso'};
 /* entrenar contra una amenaza de la ficha: posiciones contra equipos que la llevan */
 let THREAT = null;
 function rivalFor(){
-  if (THREAT && THREAT.equipos.length) return THREAT.equipos[Math.floor(Math.random() * THREAT.equipos.length)];
+  // contra una amenaza, el mismo equipo rival mientras dure: así la siguiente posición ya está preparada
+  if (THREAT && THREAT.equipos.length) return THREAT.elegido || (THREAT.elegido = THREAT.equipos[Math.floor(Math.random() * THREAT.equipos.length)]);
   return $('#rival').value;
 }
 /* «Contra amenazas» suelto: las 3 amenazas principales de la ficha de tu equipo, una tras otra */
@@ -59,6 +62,7 @@ function goNav(k, phase, keepThreat){
   if (!keepThreat && k !== 'amenaza') THREAT = null;
   if (SESSION && SESSION.active && k !== 'sesion') SESSION.awaiting = false;   // fuera de la sesión: no cuenta
   if (k === 'inicio') return showHome();
+  if (k === 'libre') return showLibre();
   leaveHome();
   if (k === 'sesion' && SESSION && SESSION.active) { sessionNext(); return; }
   if (k === 'weak') k = 'progreso';          // «Mi punto débil» está ahora dentro de «Mi progreso»

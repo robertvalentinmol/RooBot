@@ -61,8 +61,12 @@ async function init(){
   fillTeams(teams);
   $('.brand').onclick = () => goNav('inicio');
   if (saved && teams.some(t=>t.path===saved)) mine.value = saved;
+  // la primera posición se prepara ya, en segundo plano: cuando la pidas sale al momento
+  const calentar = () => { if (mine.value) api('/api/preparar', {team: mine.value, kinds: ['mixto']}).catch(() => {}); };
   mine.onchange = () => {
     try { localStorage.setItem('vgclab.team', mine.value); } catch(e){}
+    calentar();
+    if (document.body.classList.contains('home')) goNav($('.nav[data-kind="libre"].on') ? 'libre' : 'inicio');
     if ($('#planCard').style.display === 'block') { PLAN = null; enterPlan(); }
   };
   $('#eqNew2').onclick = () => addTeamForm($('#eqAdd2'));
@@ -91,6 +95,7 @@ async function init(){
 
   loadHistory();
   showHome();
+  setTimeout(calentar, 1500);       // después de pintar la portada
   let ver = null;
   try { ver = (await api('/api/version')).version; } catch(e){}
   if (ver !== APP_VERSION) {
