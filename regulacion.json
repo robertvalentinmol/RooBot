@@ -1,5 +1,5 @@
 {
-  "activa": "mc",
+  "activa": "md",
   "regulaciones": {
     "mc": {
       "nombre": "Reg M-C",
@@ -11,6 +11,19 @@
       "hoja_equipos": {
         "url": "https://docs.google.com/spreadsheets/d/1axlwmzPA49rYkqXh7zHvAtSP-TKbM0ijGYBPRflLSWw/edit",
         "pestana": "Champions M-C Featured Teams"
+      }
+    },
+    "md": {
+      "nombre": "Reg M-D",
+      "formato": "gen9championsvgc2026regmd",
+      "formato_bo3": "gen9championsvgc2026regmdbo3",
+      "equipos": "teams/md",
+      "showdown": "59d1ddf8a",
+      "sufijo_datos": "_md",
+      "creada": "2026-12-09",
+      "hoja_equipos": {
+        "url": "https://docs.google.com/spreadsheets/d/1axlwmzPA49rYkqXh7zHvAtSP-TKbM0ijGYBPRflLSWw/edit",
+        "pestana": "Champions M-D"
       }
     }
   }
