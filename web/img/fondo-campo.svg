@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 381" preserveAspectRatio="xMidYMid slice">
+  <!-- RooBot · fondo del combate (v52): dibujo vectorial propio, nítido a cualquier tamaño -->
+  <defs>
+    <linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5fb4ef"/><stop offset=".55" stop-color="#a9dcfb"/><stop offset="1" stop-color="#e3f6ff"/>
+    </linearGradient>
+    <radialGradient id="sol" cx=".82" cy="-.05" r=".6">
+      <stop offset="0" stop-color="#fff8d6" stop-opacity=".95"/><stop offset=".4" stop-color="#fff3b0" stop-opacity=".35"/><stop offset="1" stop-color="#fff3b0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="monte" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8fbfc7"/><stop offset="1" stop-color="#b9dcd6"/>
+    </linearGradient>
+    <linearGradient id="bosque" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f7a45"/><stop offset="1" stop-color="#1f5a36"/>
+    </linearGradient>
+    <linearGradient id="hierba" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8ad46a"/><stop offset=".45" stop-color="#5fb94f"/><stop offset="1" stop-color="#3a8f3d"/>
+    </linearGradient>
+    <radialGradient id="plataforma" cx=".5" cy=".42" r=".6">
+      <stop offset="0" stop-color="#b9ec8e"/><stop offset=".6" stop-color="#79c95e"/><stop offset="1" stop-color="#4c9e45"/>
+    </radialGradient>
+    <linearGradient id="borde" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3f8a3c"/><stop offset="1" stop-color="#2a6a31"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="381" fill="url(#cielo)"/>
+  <rect width="640" height="381" fill="url(#sol)"/>
+  <!-- nubes -->
+  <g fill="#fff" opacity=".85">
+    <ellipse cx="96" cy="44" rx="46" ry="11"/><ellipse cx="122" cy="36" rx="26" ry="12"/><ellipse cx="74" cy="38" rx="20" ry="9"/>
+    <ellipse cx="352" cy="28" rx="40" ry="9"/><ellipse cx="374" cy="21" rx="22" ry="10"/>
+    <ellipse cx="560" cy="64" rx="34" ry="8" opacity=".7"/><ellipse cx="578" cy="58" rx="18" ry="8" opacity=".7"/>
+  </g>
+  <!-- montes lejanos -->
+  <path d="M0 132 L58 104 L118 126 L176 96 L240 128 L302 106 L366 132 L430 100 L498 128 L566 98 L640 124 L640 170 L0 170Z" fill="url(#monte)"/>
+  <!-- bosque -->
+  <path d="M0 150 q14-24 30-8 q12-26 32-6 q14-22 30-4 q16-26 34-4 q14-20 30-2 q16-26 34-4 q12-22 30-2 q18-28 36-4 q14-22 30-2 q16-24 34-4 q14-22 30-2 q16-26 34-4 q14-22 30-4 q16-24 34-4 q12-20 30-2 q16-26 34-6 q14-22 30-2 q14-20 30-4 q12-18 32 0 L640 186 L0 186Z" fill="url(#bosque)"/>
+  <!-- campo -->
+  <rect y="168" width="640" height="213" fill="url(#hierba)"/>
+  <!-- franjas de césped en perspectiva -->
+  <g fill="#ffffff" opacity=".07">
+    <path d="M300 168 L340 168 L520 381 L400 381Z"/><path d="M200 168 L240 168 L250 381 L130 381Z"/>
+    <path d="M400 168 L440 168 L760 381 L650 381Z"/><path d="M100 168 L140 168 L0 381 L-110 381Z"/>
+  </g>
+  <rect y="168" width="640" height="6" fill="#2f7a3a" opacity=".35"/>
+  <!-- plataforma del rival -->
+  <ellipse cx="486" cy="238" rx="126" ry="33" fill="url(#borde)"/>
+  <ellipse cx="486" cy="232" rx="126" ry="31" fill="url(#plataforma)"/>
+  <ellipse cx="486" cy="228" rx="96" ry="19" fill="#d9f8b8" opacity=".28"/>
+  <!-- tu plataforma -->
+  <ellipse cx="206" cy="384" rx="190" ry="46" fill="url(#borde)"/>
+  <ellipse cx="206" cy="376" rx="190" ry="44" fill="url(#plataforma)"/>
+  <ellipse cx="206" cy="370" rx="146" ry="27" fill="#d9f8b8" opacity=".25"/>
+</svg>

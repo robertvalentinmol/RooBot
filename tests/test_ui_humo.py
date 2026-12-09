@@ -46,26 +46,26 @@ def test_pantallas_sin_errores(servidor, ancho, alto):
         pg.on("pageerror", lambda e: errores.append(str(e)))
         libre = "document.querySelector('#overlay').classList.contains('hide')"
         pg.goto(servidor)
-        pg.wait_for_selector(".hero", timeout=30000)
-        pg.wait_for_selector(".hgrid .hp", timeout=30000)          # la portada, con sus paneles
+        pg.wait_for_selector(".pg.inicio .acc-ses", timeout=30000)
+        pg.wait_for_selector(".pg.inicio", timeout=30000)          # la portada, con sus paneles
         # entrenamiento libre: la página con todas las opciones; de ahí, posiciones y team preview
         pg.click('#rail .nav[data-kind="libre"]')
-        pg.wait_for_selector('.lib-t[data-go="posiciones"]', timeout=30000)
-        pg.click('.lib-t[data-go="posiciones"]')
+        pg.wait_for_selector('.lt[data-go="posiciones"]', timeout=30000)
+        pg.click('.lt[data-go="posiciones"]')
         pg.wait_for_function("document.querySelector('#controls .slot') && " + libre, timeout=180000)
         pg.evaluate("for (const s of [0,1]) if (!PICK[s]) PICK[s] = POS.view.options[s][0]; drawControls()")
         pg.keyboard.press("Enter")
         pg.wait_for_function("document.querySelector('#result .vbadge')", timeout=180000)
         pg.click('#rail .nav[data-kind="libre"]')
-        pg.click('.lib-t[data-go="preview"]')
+        pg.click('.lt[data-go="preview"]')
         pg.wait_for_function("document.querySelector('#tp').classList.contains('on') && " + libre, timeout=180000)
         # el resto del menú y «Estado de la app»
-        for k in ("repaso", "focus", "amenaza", "quiz"):
+        for k in ("repaso", "quiz"):
             pg.click('#rail .nav[data-kind="libre"]')
-            pg.wait_for_selector(f'.lib-t[data-go="{k}"]', timeout=30000)
-            pg.click(f'.lib-t[data-go="{k}"]')
+            pg.wait_for_selector(f'.lt[data-go="{k}"]', timeout=30000)
+            pg.click(f'.lt[data-go="{k}"]')
             pg.wait_for_timeout(2500)
-        for k in ("replay", "plan", "progreso", "inicio"):
+        for k in ("replay", "plan", "progreso", "ajustes", "info", "inicio"):
             pg.evaluate(f"document.querySelector('#rail .nav[data-kind=\"{k}\"]').click()")
             pg.wait_for_timeout(2500)
         for k in ("estado", "inicio"):

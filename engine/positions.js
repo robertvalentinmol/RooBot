@@ -128,7 +128,7 @@ function genPosition(req) {
  */
 function describe(req) {
 	const { buildBattle } = require('./inject');
-	const { slotOptions, priorityBlock, flinchIssue } = require('./search');
+	const { slotOptions, priorityBlock, flinchIssue, estDamage } = require('./search');
 	const built = buildBattle(req.state);
 	const b = built.b;
 	const dex = b.dex;
@@ -141,6 +141,7 @@ function describe(req) {
 			fainted: !!p.fainted, hpPct: p.fainted ? 0 : Math.max(1, Math.round(100 * p.hp / p.maxhp)),
 			status: p.status && p.status !== 'fnt' ? p.status : '', boosts: {},
 			item: p.item ? dex.items.get(p.item).name : '', ability: dex.abilities.get(p.ability).name,
+			itemNum: p.item ? (dex.items.get(p.item).spritenum ?? null) : null,
 			isMega: !!sp.isMega, canMega: !!p.canMegaEvo, baseSpe: sp.baseStats.spe,
 			// acaba de entrar y aún no ha actuado: Fake Out / First Impression funcionan
 			firstTurn: !!(p.isActive && !p.fainted && p.activeMoveActions === 0),
@@ -168,6 +169,18 @@ function describe(req) {
 					if (why) blocked[i + 1] = why;
 					else if (m.id === 'fakeout') { const w = flinchIssue(b, p, f); if (w) weak[i + 1] = w; }
 				});
+				// v54: daño aproximado a cada rival en campo (de la tirada más baja a la más alta, sin críticos)
+				if (mine && m.category !== 'Status' && (m.basePower || m.basePowerCallback)) {
+					const spread = ['allAdjacentFoes', 'allAdjacent'].includes(m.target), dmg = {};
+					foes.forEach((f, i) => {
+						if (!f || f.fainted || blocked[i + 1]) return;
+						const lo = estDamage(b, p, f, m.id, spread, { roll: 85, sinPrecision: true });
+						const hi = estDamage(b, p, f, m.id, spread, { roll: 100, sinPrecision: true });
+						dmg[i + 1] = { name: f.species.name, lo: Math.round(100 * lo / f.maxhp), hi: Math.round(100 * hi / f.maxhp),
+							ko: hi >= f.hp ? (lo >= f.hp ? 'seguro' : 'posible') : '' };
+					});
+					if (Object.keys(dmg).length) mvo.dmg = dmg;
+				}
 				if (Object.keys(blocked).length) mvo.blocked = blocked;
 				if (Object.keys(weak).length) mvo.weak = weak;
 			}

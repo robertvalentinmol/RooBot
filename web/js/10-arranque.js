@@ -1,5 +1,6 @@
 /* RooBot · historial de la barra lateral y arranque de la app. Los archivos de web/js se cargan en orden (ver index.html). */
 async function loadHistory(){
+  comprobarMedallas();
   try {
     const h = await api('/api/history');
     const rp = h.repaso || {};
@@ -55,6 +56,8 @@ function addTeamForm(f){
 
 async function init(){
   try { AJ = Object.assign(AJ, await api('/api/ajustes')); } catch(e){}
+  document.body.classList.toggle('sin-anim', AJ.animaciones === false);
+  aplicarFondo(); aplicarLetra();
   const {teams} = await api('/api/teams');
   const mine = $('#team'), riv = $('#rival');
   const saved = (()=>{ try { return localStorage.getItem('vgclab.team'); } catch(e){ return null; } })();
@@ -92,6 +95,7 @@ async function init(){
   $('#tabLog').onclick = () => showPane('log');
   new MutationObserver(() => { if (PANE !== 'log') $('#tabLog').classList.add('unread'); }).observe($('#log'), {childList: true, subtree: true});
   for (const b of document.querySelectorAll('#rail .nav')) b.onclick = () => goNav(b.dataset.kind);
+  for (const b of document.querySelectorAll('#rail .nav')) b.title = b.textContent.trim();   // (en la barra estrecha sólo se ven los iconos)
 
   loadHistory();
   showHome();
@@ -107,3 +111,41 @@ fitStage();
 // la ventana de arriba del modo doble pantalla sólo muestra el campo: no arranca la app
 if (!document.documentElement.classList.contains('pantalla-arriba'))
   init().catch(e => setStatus('⚠ No puedo hablar con el servidor de la app: '+esc(e.message)));
+
+/* v54: plegar el menú lateral (se recuerda en este navegador) */
+(function(){
+  const b = $('#railFold'); if (!b) return;
+  const pon = on => { document.documentElement.classList.toggle('rail-mini', on); b.title = on ? 'Desplegar el menú' : 'Plegar el menú (sólo iconos)';
+    try { localStorage.setItem('roobot.railMini', on ? '1' : '0'); } catch(e){} };
+  let ini = false; try { ini = localStorage.getItem('roobot.railMini') === '1'; } catch(e){}
+  pon(ini);
+  b.onclick = () => pon(!document.documentElement.classList.contains('rail-mini'));
+})();
+/* v54: «atrás» y «adelante» del navegador (y los botones laterales del ratón) mueven entre las páginas de la app */
+const HIST = {on: false};
+(function(){
+  const orig = goNav;
+  goNav = function(k, ...rest){
+    if (!HIST.on && typeof k === 'string') {
+      const st = history.state || {};
+      if (st.nav !== k) history.pushState({nav: k}, '', '#' + k);
+    }
+    return orig.call(this, k, ...rest);
+  };
+  try { history.replaceState({nav: 'inicio'}, '', location.pathname + location.search); } catch(e){}
+  addEventListener('popstate', e => {
+    const k = (e.state && e.state.nav) || 'inicio';
+    HIST.on = true;
+    try { goNav(k); } finally { HIST.on = false; }
+  });
+})();
+
+/* v54: pantalla completa (útil en la Thor) */
+(function(){
+  const b = $('#pantComp'); if (!b) return;
+  if (!document.fullscreenEnabled) { b.remove(); return; }
+  const marca = () => { const on = !!document.fullscreenElement; document.documentElement.classList.toggle('pc-on', on);
+    b.title = on ? 'Salir de pantalla completa (Esc)' : 'Pantalla completa (F11)'; b.querySelector('span').textContent = on ? 'Salir de pantalla completa' : 'Pantalla completa'; };
+  b.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); };
+  document.addEventListener('fullscreenchange', marca);
+})();

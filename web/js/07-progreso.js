@@ -117,7 +117,7 @@ async function enterProgress(estado){
   try {
     const [P, w] = await Promise.all([api('/api/progress'), api('/api/weak').catch(() => null)]);
     drawProgress(P);
-    if (w && !PROG_ESTADO) { $('#prog').insertAdjacentHTML('afterbegin', `<div class="pchart weakbox"><h4>Tu punto débil</h4>${weakHTML(w)}</div>`); }
+    if (w && !PROG_ESTADO) { $('#prog').insertAdjacentHTML('afterbegin', `<div class="pchart weakbox"><h4>Tus puntos débiles</h4>${weakVisual(w)}</div>`); }
     for (const b of document.querySelectorAll('#prog [data-go]')) b.onclick = () => goNav(b.dataset.go);
   }
   catch(e){ $('#prog').innerHTML = `<div class="rv bad">⚠ ${esc(e.message)}</div>`; }

@@ -27,10 +27,14 @@
     <button class="nav" data-kind="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>Tus partidas</button>
     <button class="nav" data-kind="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h4"/></svg>Mi equipo</button>
     <button class="nav" data-kind="progreso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Mi progreso</button>
+    <button class="nav" data-kind="medallas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="6"/><path d="M8.5 9.2 6 3h4l2 4 2-4h4l-2.5 6.2"/><path d="m12 11.3.9 1.8 2 .3-1.4 1.4.3 2-1.8-.9-1.8.9.3-2-1.4-1.4 2-.3z"/></svg>Medallas<span class="cnt" id="medCnt" title="Medallas nuevas"></span></button>
     </div>
     <button class="nav" data-kind="ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Ajustes</button>
+    <button class="nav" data-kind="info"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Información</button>
     <div id="navMore" class="navmini"></div>
     <div id="hist"></div>
+    <button id="pantComp" type="button" title="Pantalla completa (F11)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Pantalla completa</span></button>
+    <button id="railFold" type="button" title="Plegar el menú (sólo iconos)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/><path d="M20 5v14"/></svg><span>Plegar menú</span></button>
   </nav>
   <div class="workspace">
   <header id="topbar">
@@ -83,7 +87,7 @@
       <div id="replay">
         <div id="misPartidas"></div>
         <div class="rp-in">
-          <textarea id="rpSrc" rows="3" placeholder="Enlace de la repetición (replay.pokemonshowdown.com/…) o arrastra aquí el archivo"></textarea>
+          <textarea id="rpSrc" rows="3" placeholder="Enlaces de repeticiones (replay.pokemonshowdown.com/…; uno o varios, también privados) o arrastra aquí el archivo"></textarea>
           <div class="row">
             <label class="btn" style="cursor:pointer">📂 Abrir archivo<input type="file" id="rpFile" accept=".html,.htm,.log,.txt,.json" hidden></label>
             <div class="ctrl" style="flex-direction:row;align-items:center;gap:6px"><label for="rpSide" style="margin:0">Tú eres</label>

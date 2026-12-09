@@ -673,8 +673,13 @@ def resumen_posicion(ours: List[Dict[str, Any]], q: Dict[int, float], mine: int,
     lab = lambda i: jugada_corta(ours[i]["label"])
     if la:
         w = lambda i: round(100 * max(0.0, min(1.0, (la["q2"][i] + 1) / 2)))
-        cifras = (f"Ganas el **{w(best)} %** (con la tuya, el {w(mine)} %)." if best != mine and w(best) != w(mine)
-                  else f"Ganas el **{w(mine)} %** de las veces, calculado hasta el final.")
+        if max(w(i) for i in la["q2"]) <= 5:
+            cifras = "**Final perdido** salvo error del rival: busca la jugada que le obligue a acertar."
+        elif min(w(i) for i in la["q2"]) >= 95:
+            cifras = f"**Final ganado**: ganas el {w(mine)} % de las veces; no regales nada."
+        else:
+            cifras = (f"Ganas el **{w(best)} %** (con la tuya, el {w(mine)} %)." if best != mine and w(best) != w(mine)
+                      else f"Ganas el **{w(mine)} %** de las veces, calculado hasta el final.")
     else:
         pb, pm = _ganar(q[best]), _ganar(q[mine])
         cifras = (f"Opciones de ganar: ≈**{pb} %** con la mejor; ≈{pm} % con la tuya." if best != mine and pb != pm

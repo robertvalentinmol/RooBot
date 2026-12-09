@@ -19,12 +19,12 @@ function spriteIdFromName(name){ const i=name.indexOf('-'); if(i<0) return toID(
 const monFromName = name => ({name, spriteid:spriteIdFromName(name), baseSpriteid:toID(name.split('-')[0])});
 
 let POS = null, PICK = [null, null], PEND = [null, null], BUSY = false;
-const APP_VERSION = '47';
+const APP_VERSION = '54';
 const OPT = {realistic: true};   // siempre como en torneo: del rival, sólo su hoja abierta
 const FIRST_TURN_MOVES = ['fakeout', 'firstimpression', 'matblock'];
 
 /* ajustes guardados en logs/ajustes.json (usuario de Showdown, reloj) */
-let AJ = {reloj: true, showdown: [], sprites: 'animados'};
+let AJ = {reloj: true, showdown: [], sprites: 'animados', animaciones: true, fondo: 'bg-elite4drake.jpg'};
 /* reloj de torneo: como en el juego, 45 s por turno y 90 s el team preview */
 const RELOJ_S = {pos: 45, tp: 90};
 let RELOJ = null;
@@ -70,6 +70,60 @@ function fitStage(){
   $('#field').style.height = Math.round(381 * k) + 'px';
 }
 new ResizeObserver(fitStage).observe($('#field'));
+/* v54: tamaño de letra de toda la app. Se amplía la página entera (zoom) y, para que siga cabiendo sin desplazar,
+   las reglas que dependen del tamaño de la ventana (vh/vw y los @media de ancho y alto) se recalculan con el zoom. */
+// en pantallas bajas (la Thor) se limita para que todo siga cabiendo: hacen falta al menos 440 px de alto útiles
+const ZOOM = () => Math.max(1, Math.min(+AJ.letra || 1, Math.floor(innerHeight / 440 * 100) / 100));
+let CSS_ORIG = null;
+function aplicarLetra(){
+  const z = ZOOM();
+  if (!CSS_ORIG) {
+    CSS_ORIG = [];
+    const recorre = rules => { for (const r of rules) {
+      if (r.media && r.cssRules) { if (/\d+px/.test(r.media.mediaText)) CSS_ORIG.push({r, media: r.media.mediaText}); recorre(r.cssRules); }
+      else if (r.style) for (const k of r.style) { const v = r.style.getPropertyValue(k); if (/\d(vh|vw)\b/.test(v)) CSS_ORIG.push({r, k, v, prio: r.style.getPropertyPriority(k)}); }
+    } };
+    for (const sh of document.styleSheets) { try { recorre(sh.cssRules); } catch(e){} }
+  }
+  for (const o of CSS_ORIG) {
+    if (o.media) {
+      const txt = z === 1 ? o.media : o.media.replace(/(\d+)px/g, (_, n) => Math.round(n * z) + 'px');
+      if (o.r.media.mediaText !== txt) o.r.media.mediaText = txt;
+    } else o.r.style.setProperty(o.k, z === 1 ? o.v : o.v.replace(/(\d*\.?\d+)(vh|vw)\b/g, (_, n, u) => `${(n / z).toFixed(3)}${u}`), o.prio);
+  }
+  document.documentElement.style.zoom = z === 1 ? '' : String(z);
+  try { ajustarCampo(); } catch(e){}
+}
+addEventListener('resize', () => { if ((+AJ.letra || 1) !== 1) aplicarLetra(); });
+/* v54: el fondo del combate: el vectorial de RooBot o uno oficial (los de Showdown, de los juegos de 3DS) */
+function aplicarFondo(){
+  const st = $('#stage'); if (!st) return;
+  const oficial = AJ.fondo && AJ.fondo !== 'vector';
+  if (oficial) st.style.setProperty('--fondo', `url(${SD}fondos/${AJ.fondo})`); else st.style.removeProperty('--fondo');
+  st.classList.toggle('oficial', !!oficial);
+}
+/* v52: el campo, tan grande como dejen el ancho y el alto de la ventana (sin desplazar la página). En ancho, el
+   resto (jugadas, análisis, registro) va a la derecha; en estrecho, debajo, con al menos 190 px para él. */
+function ajustarCampo(){
+  const fc = $('#fieldCard'), main = $('main');
+  if (!fc || !main || fc.style.display === 'none' || document.body.classList.contains('home')) return;
+  const top = main.getBoundingClientRect().top;
+  document.documentElement.style.setProperty('--top', Math.round(top) + 'px');
+  const extra = fc.offsetHeight - $('#field').offsetHeight;          // barra de estado y tu equipo
+  const z = typeof ZOOM === 'function' ? ZOOM() : 1, vh = innerHeight / z, vw = innerWidth / z;
+  const alto = vh - top - 26 - extra, ancho = main.clientWidth - 32;
+  const estrecho = vw <= 640;
+  const panel = vw <= 1100 ? Math.max(280, Math.min(330, ancho * 0.4)) : Math.max(330, Math.min(560, ancho * 0.38));
+  const maxW = estrecho ? ancho : Math.max(300, ancho - panel - 12);
+  const maxH = estrecho ? alto - 190 : alto;
+  const w = Math.max(280, Math.min(maxW, maxH * 640 / 381));
+  document.documentElement.style.setProperty('--fw', Math.floor(w) + 'px');
+}
+addEventListener('resize', ajustarCampo);
+new ResizeObserver(() => requestAnimationFrame(ajustarCampo)).observe(document.body);
+new MutationObserver(() => requestAnimationFrame(ajustarCampo)).observe($('#fieldCard'), {attributes: true, attributeFilter: ['style']});
+new MutationObserver(() => requestAnimationFrame(ajustarCampo)).observe(document.body, {attributes: true, attributeFilter: ['class']});
+new ResizeObserver(() => requestAnimationFrame(ajustarCampo)).observe($('#teambar'));
 
 /* ---------------- RooBot, el profesor ---------------- */
 const ROO_IMG = '/img/roobot-192.png';
@@ -100,6 +154,8 @@ const TYPE_ICON = {
   Fairy: '<path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/>',
 };
 /* icono de tipo en imagen (web/img/tipos); si falta, se ve el dibujo sencillo de debajo */
+/* v52: el tipo como píldora de color con su nombre en español (nítida a cualquier tamaño) */
+function tipoPill(t){ return t ? `<span class="tyb" style="--tc:${TYPE_COLORS[t] || '#9aa'}">${esc(TYPE_ES[t] || t)}</span>` : ''; }
 function typeImg(t){ return t ? `<img src="/img/tipos/${String(t).toLowerCase()}.png" alt="" onerror="this.remove()">` : ''; }
 function typeIcon(t){ return `<svg viewBox="0 0 24 24" aria-hidden="true">${TYPE_ICON[t] || TYPE_ICON.Normal}</svg>`; }
 function confetti(){

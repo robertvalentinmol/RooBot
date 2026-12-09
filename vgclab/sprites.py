@@ -23,7 +23,15 @@ from typing import Optional, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 DIR = ROOT / "web" / "sprites"
 REMOTE = "https://play.pokemonshowdown.com/sprites/"
-FOLDERS = {"ani", "ani-back", "gen5", "gen5-back", "dex", "types", "categories", "home"}
+FOLDERS = {"ani", "ani-back", "gen5", "gen5-back", "dex", "types", "categories", "home", "fondos", "misc"}
+FX_REMOTE = "https://play.pokemonshowdown.com/sprites/gen6bgs/"    # fondos oficiales del combate (los que usa Showdown)
+# los de alta resolución (3DS: X/Y y Rubí Omega/Zafiro Alfa), con su nombre en español
+FONDOS = {"bg-elite4drake.jpg": "Estadio del Alto Mando", "bg-meadow.jpg": "Pradera", "bg-darkmeadow.jpg": "Pradera de noche", "bg-forest.jpg": "Bosque", "bg-beach.jpg": "Playa",
+          "bg-darkbeach.jpg": "Playa de noche", "bg-city.jpg": "Ciudad", "bg-darkcity.jpg": "Ciudad de noche",
+          "bg-aquacordetown.jpg": "Pueblo Acuarela", "bg-orassea.jpg": "Mar", "bg-deepsea.jpg": "Fondo del mar",
+          "bg-desert.jpg": "Desierto", "bg-orasdesert.jpg": "Desierto de Hoenn", "bg-earthycave.jpg": "Cueva",
+          "bg-dampcave.jpg": "Cueva húmeda", "bg-icecave.jpg": "Cueva de hielo", "bg-skypillar.jpg": "Pilar Celeste",
+          "bg-library.jpg": "Biblioteca", "bg-leaderwallace.jpg": "Gimnasio de Plubio"}
 HOME_REMOTE = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/home/"
 _IDS: Optional[dict] = None
 
@@ -38,6 +46,8 @@ def pokeapi_id(name: str) -> Optional[int]:
         except Exception:
             _IDS = {}
     stem = Path(name).stem.lower()
+    if stem.startswith("menu-"):                 # los de los botones de los menús (recortados) son los mismos
+        stem = stem[5:]
     base, _, forma = stem.partition("-")
     n = lambda x: re.sub(r"[^a-z0-9]", "", x)
     # Showdown abrevia algunas formas: «-f» = female, «-m» = male, «-four» = family-of-four, «-fmega» = female-mega
@@ -46,7 +56,7 @@ def pokeapi_id(name: str) -> Optional[int]:
         if cand in _IDS:
             return _IDS[cand]
     return None
-TYPES = {".gif": "image/gif", ".png": "image/png"}
+TYPES = {".gif": "image/gif", ".png": "image/png", ".jpg": "image/jpeg"}
 UA = {"User-Agent": "RooBot (uso personal; cache local de sprites)"}
 _NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
 
@@ -63,7 +73,15 @@ def _split(sub: str) -> Optional[Tuple[str, str]]:
 
 
 def _fetch(folder: str, name: str, timeout: float = 6.0) -> Optional[bytes]:
-    if folder == "home":
+    if folder == "misc":                               # la hoja de iconos de objetos de Showdown
+        if name != "itemicons-sheet.png":
+            raise urllib.error.HTTPError(name, 404, "no conocido", None, None)
+        url = REMOTE + name
+    elif folder == "fondos":
+        if name not in FONDOS:
+            raise urllib.error.HTTPError(name, 404, "no es un fondo conocido", None, None)
+        url = FX_REMOTE + name
+    elif folder == "home":
         n = pokeapi_id(name)
         if n is None:
             raise urllib.error.HTTPError(name, 404, "sin número de PokeAPI", None, None)

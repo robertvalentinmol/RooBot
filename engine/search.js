@@ -20,11 +20,12 @@ const SETUP = new Set(['swordsdance', 'nastyplot', 'calmmind', 'dragondance', 'b
 function foesOf(b, s) { return b.sides[1 - s].active; }
 function alive(p) { return p && !p.fainted && p.hp > 0; }
 
-function estDamage(b, att, def, moveId, spread) {
+function estDamage(b, att, def, moveId, spread, opts = {}) {
 	const move = b.dex.getActiveMove(moveId);
 	move.willCrit = false;
 	const saved = b.randomizer;
-	b.randomizer = function (d) { return this.trunc(this.trunc(d * 92) / 100); };
+	const roll = opts.roll || 92;
+	b.randomizer = function (d) { return this.trunc(this.trunc(d * roll) / 100); };
 	// las bayas de resistencia se consumen dentro de getDamage: guardar y restaurar objetos
 	const snap = p => [p.item, Object.assign({}, p.itemState), p.lastItem, p.ateBerry, p.usedItemThisTurn];
 	const back = (p, x) => { p.item = x[0]; p.itemState = x[1]; p.lastItem = x[2]; p.ateBerry = x[3]; p.usedItemThisTurn = x[4]; };
@@ -45,7 +46,7 @@ function estDamage(b, att, def, moveId, spread) {
 		else if (typeof m.multihit === 'number') hits = m.multihit;
 		dmg *= hits;
 		const acc = m.accuracy === true ? 1 : (m.accuracy || 100) / 100;
-		dmg *= acc;
+		if (!opts.sinPrecision) dmg *= acc;
 	} catch (e) { dmg = 0; }
 	back(att, sa); back(def, sd);
 	b.randomizer = saved;

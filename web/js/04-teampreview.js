@@ -48,7 +48,7 @@ function drawTP(){
     list.forEach((m, i) => {
       const c = document.createElement('div'); c.className = 'tpc';
       const sp = document.createElement('div'); sp.className = 'sp'; sp.appendChild(spriteImg(m, false)); c.appendChild(sp);
-      c.insertAdjacentHTML('beforeend', `<div class="n">${esc(m.name)}</div><div class="ty">${m.types.map(t=>`<img src="${SD}types/${t}.png" alt="${t}" onerror="this.replaceWith('${t} ')">`).join('')}</div><div class="it">${esc(m.item||'')}</div>`);
+      c.insertAdjacentHTML('beforeend', `<div class="n">${esc(m.name)}</div><div class="ty">${m.types.map(tipoPill).join('')}</div><div class="it">${esc(m.item||'')}</div>`);
       if (key === 'me') {
         const k = TP.sel.indexOf(i);
         const bk = TP.result ? TP.result.best.indexOf(i) : -1;
@@ -60,7 +60,8 @@ function drawTP(){
         const p = TP.result.rivalLeads.reduce((a, r) => a + (r.pair.includes(i) ? r.p : 0), 0);
         if (p >= 0.05) c.insertAdjacentHTML('beforeend', `<span class="badge p">lead ${Math.round(p*100)} %</span>`);
       }
-      c.onmousemove = e => showTip(e, m, key === 'me'); c.onmouseleave = hideTip;
+      // v54: al pasar el ratón, su hoja completa en el panel de la derecha (se queda hasta que pases por otro)
+      c.onmouseenter = () => hojaTP(m, key === 'me');
       row.appendChild(c);
     });
     tp.appendChild(row);
@@ -91,8 +92,7 @@ function drawTPControls(){
   const sum = document.createElement('div'); sum.id = 'summary';
   const ready = TP.sel.length === 4;
   const nmz = a => a.map(i => TP.ours[i].name).join(' + ');
-  sum.innerHTML = TP.sel.length ? `<span class="lab">Lead</span> <b>${esc(nmz(TP.sel.slice(0, 2)))}</b>${TP.sel.length > 2 ? ` · <span class="lab">Atrás</span> <b>${esc(nmz(TP.sel.slice(2)))}</b>` : ''}`
-                                : '<span class="muted">Elige 4 Pokémon, en orden.</span>';
+  sum.innerHTML = '';          // (v52: lo elegido ya se ve en las casillas de arriba)
   const bar = document.createElement('div'); bar.className = 'row';
   const go = document.createElement('button'); go.className = 'btn primary'; go.textContent = 'Confirmar selección'; go.disabled = !ready || BUSY || !!TP.result; go.onclick = evaluateTP;
   const undo = document.createElement('button'); undo.className = 'btn'; undo.textContent = 'Deshacer'; undo.disabled = BUSY || !!TP.result; undo.onclick = () => { TP.sel = []; drawTP(); drawTPControls(); };
@@ -234,4 +234,30 @@ function fakeOutNote(){
       out.push(`<p>⚡ ${who} <b>${esc(m.name)}</b> acaba de entrar: <b>${esc(fo.name)} funciona</b> este turno.</p>`);
   }
   return out.join('');
+}
+
+/* v54: la hoja de un Pokémon del team preview, grande, en el panel de la derecha */
+const STAT_ES = {hp: 'PS', atk: 'Ataque', def: 'Defensa', spa: 'At. Esp.', spd: 'Def. Esp.', spe: 'Velocidad'};
+function hojaTP(m, mine){
+  const pane = $('#paneLog'); if (!pane) return;
+  if (typeof showPane === 'function' && PANE !== 'log') showPane('log');
+  let box = $('#tpHoja');
+  if (!box) { box = document.createElement('div'); box.id = 'tpHoja'; pane.prepend(box); }
+  const bs = m.baseStats || null;
+  const barra = (k, v) => {
+    const mark = m.natureUp === k ? ' up' : m.natureDown === k ? ' down' : '';
+    const col = v >= 120 ? '#3fd07f' : v >= 90 ? '#9ad04a' : v >= 60 ? '#ffcb3d' : '#f2865c';
+    return `<div class="hs-st${mark}"><span>${STAT_ES[k]}${mark ? (mark === ' up' ? ' ▲' : ' ▼') : ''}</span><b>${v}</b><i><u style="width:${Math.min(100, v / 1.6)}%;background:${col}"></u></i></div>`;
+  };
+  const mv = x => `<div class="hs-mv" style="--tc:${TYPE_COLORS[x.type] || '#999'}"><span class="tyi">${typeIcon(x.type)}${typeImg(x.type)}</span><b>${esc(x.name)}</b>
+      <small>${esc(TYPE_ES[x.type] || x.type)} · ${esc((ES.cat || {})[x.category] || x.category)}${x.basePower ? ' · ' + x.basePower : ''}${x.priority ? ` · prio ${x.priority > 0 ? '+' : ''}${x.priority}` : ''}</small></div>`;
+  box.innerHTML = `<div class="hs-cab"><div class="hs-sp"></div><div><h4>${esc(m.name)}</h4><div class="hs-ty">${(m.types || []).map(tipoPill).join('')}</div>
+      <div class="hs-it">${itemIco(m.itemNum)}<span>${esc(m.item || 'Sin objeto')}</span></div><div class="hs-ab">✦ ${esc(m.ability || '?')}</div>
+      ${m.nature ? `<div class="hs-na">${esc(m.nature)}</div>` : ''}</div></div>
+    <div class="hs-mvs">${(m.moves || []).map(mv).join('')}</div>
+    ${bs ? `<div class="hs-sts">${['hp', 'spa', 'atk', 'spd', 'def', 'spe'].map(k => barra(k, bs[k])).join('')}</div>` : ''}
+    ${m.mega ? `<div class="hs-mega">✦ Mega: <b>${esc(m.mega.name)}</b> · ${(m.mega.types || []).map(t => esc(TYPE_ES[t] || t)).join('/')} · ${esc(m.mega.ability || '')} · Vel ${m.mega.baseSpe}</div>` : ''}
+    ${mine && m.stats ? `<div class="hs-real">Tus stats: ${m.stats.hp} PS · ${m.stats.atk} Atq · ${m.stats.def} Def · ${m.stats.spa} AtE · ${m.stats.spd} DfE · <b>${m.stats.spe} Vel</b></div>` : mine ? '' : '<div class="hs-real">Sus SP no se ven en la hoja: las barras son las stats base.</div>'}`;
+  box.querySelector('.hs-sp').appendChild(spriteImg(m, false));
+  box.classList.toggle('mio', !!mine);
 }

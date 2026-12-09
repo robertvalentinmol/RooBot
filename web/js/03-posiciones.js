@@ -5,6 +5,9 @@ const MODES = {
   inicio:  {t: 'Inicio', d: ''},
   libre:   {t: 'Entrenamiento libre', d: ''},
   ajustes: {t: 'Ajustes', d: ''},
+  info:    {t: 'Información', d: ''},
+  medallas: {t: 'Medallas', d: ''},
+  fondos:  {t: 'Fondo del combate', d: ''},
   sesion:  {t: 'Sesión de hoy', d: '', b: 'Siguiente ▸'},
   progreso: {t: 'Mi progreso', d: '', b: 'Actualizar'},
   estado:  {t: 'Estado de la app', d: 'Ajustes y lo que mide la app de sí misma.', b: 'Actualizar'},
@@ -26,7 +29,7 @@ const PHASE = 'mixto';     // la app elige la fase: busca las posiciones donde m
 // qué botón del menú se marca en cada modo (en la sesión de hoy, siempre «Entrenar»)
 const NAV_OF = {mixto: 'libre', lead: 'libre', medio: 'libre', final: 'libre', critica: 'libre', posiciones: 'libre',
   preview: 'libre', repaso: 'libre', focus: 'libre', amenaza: 'libre', quiz: 'libre',
-  sesion: 'inicio', weak: 'progreso', revision: 'ajustes', estado: 'ajustes'};
+  sesion: 'inicio', weak: 'progreso', revision: 'ajustes', estado: 'ajustes', fondos: 'ajustes'};
 /* entrenar contra una amenaza de la ficha: posiciones contra equipos que la llevan */
 let THREAT = null;
 function rivalFor(){
@@ -36,6 +39,34 @@ function rivalFor(){
 }
 /* «Contra amenazas» suelto: las 3 amenazas principales de la ficha de tu equipo, una tras otra */
 let AMZ_I = 0;
+/* «Posiciones» del entrenamiento libre (v52): además de decisiones críticas, de vez en cuando una de tu punto débil
+   (1 de cada 4, si ya hay datos) o contra tus amenazas (1 de cada 4, si ya tienes la ficha). Antes eran tres modos. */
+let MEZCLA = false, VAR_INFO = null;
+async function infoVariantes(){
+  const team = $('#team').value;
+  if (VAR_INFO && VAR_INFO.team === team && Date.now() - VAR_INFO.t < 600000) return VAR_INFO;
+  const info = {team, t: Date.now(), peor: null, amenazas: []};
+  try { info.peor = (await api('/api/weak')).peor; } catch(e){}
+  try {
+    const f = await api('/api/ficha/start', {team, solo_cache: true});
+    for (const a of f.ready ? (f.ficha.amenazas || []).slice(0, 3) : []) {
+      const r = await api('/api/rivales_con?especie=' + encodeURIComponent(a.base || a.foe));
+      if (r.equipos.length) info.amenazas.push({especie: a.foe, equipos: r.equipos});
+    }
+  } catch(e){}
+  return VAR_INFO = info;
+}
+async function elegirVariante(){
+  const v = await infoVariantes(), r = Math.random();
+  if (v.peor && r < 0.25) return {k2: 'focus:' + v.peor.cat};
+  if (v.amenazas.length && r < 0.5) {
+    const a = v.amenazas[Math.floor(Math.random() * v.amenazas.length)];
+    // el mismo rival un rato (así la siguiente contra él ya está preparada)
+    a.elegido = a.elegido && Math.random() < 0.7 ? a.elegido : a.equipos[Math.floor(Math.random() * a.equipos.length)];
+    return {k2: 'mixto', rival: a.elegido, amenaza: a.especie};
+  }
+  return null;
+}
 async function prepAmenaza(){
   try {
     const f = await api('/api/ficha/start', {team: $('#team').value, solo_cache: true});
@@ -65,10 +96,15 @@ function goNav(k, phase, keepThreat){
   if (k === 'inicio') return showHome();
   if (k === 'libre') return showLibre();
   if (k === 'ajustes') return showAjustes();
+  if (k === 'info') return showInfo();
+  if (k === 'fondos') return showFondos();
+  if (k === 'medallas') return showMedallas();
   leaveHome();
   if (k === 'sesion' && SESSION && SESSION.active) { sessionNext(); return; }
   if (k === 'weak') k = 'progreso';          // «Mi punto débil» está ahora dentro de «Mi progreso»
   if (k === 'critica') k = 'posiciones';     // todas las posiciones son ya decisiones críticas
+  MEZCLA = k === 'posiciones';
+  if (k === 'focus' || k === 'amenaza') { MEZCLA = true; k = 'posiciones'; }   // (modos de antes de la v52)
   $('#kind').value = k === 'posiciones' ? PHASE : k; newExercise();
 }
 function leaveHome(){
@@ -93,6 +129,7 @@ function showPane(p){
 }
 let NAV_WAIT = null;
 async function newExercise(){
+  const hj = document.getElementById('tpHoja'); if (hj) hj.remove();
   relojStop();
   if (BUSY) {
     // aún está calculando lo anterior: en vez de ignorar el clic, se hace en cuanto acabe
@@ -126,10 +163,17 @@ async function newExercise(){
   $('#resultCard').style.display='none';
   try {
     // punto débil: el de ahora (lo elige el servidor); «contra amenazas» son posiciones normales contra esos equipos
-    const k2 = kind === 'focus' ? (SESSION && SESSION.active && FOCUS ? 'focus:' + FOCUS : 'focus') : kind === 'amenaza' ? 'mixto' : kind;
+    let k2 = kind === 'focus' ? (SESSION && SESSION.active && FOCUS ? 'focus:' + FOCUS : 'focus') : kind === 'amenaza' ? 'mixto' : kind;
+    let rival = rivalFor(), variante = null;
+    if (!repaso && MEZCLA && kind === PHASE && !(SESSION && SESSION.active)) {
+      variante = await elegirVariante();
+      if (variante) { k2 = variante.k2; if (variante.rival) rival = variante.rival; }
+    }
     if (kind === 'focus') { setStatus('Buscando una posición en la que importe lo que quieres entrenar…', true); }
     const r = repaso ? await api('/api/review_next', {})
-                     : await api('/api/new', {team:$('#team').value, rival: rivalFor(), kind: k2, realistic: OPT.realistic});
+                     : await api('/api/new', {team:$('#team').value, rival, kind: k2, realistic: OPT.realistic});
+    if (variante && variante.amenaza) r.amenaza = variante.amenaza;
+    if (!variante && MEZCLA) r.focus = null;
     if (r.kind === 'preview') { startPreview(r); $('#newBtn').disabled = false; return; }
     startPosition(r);
   } catch(e){
@@ -185,7 +229,8 @@ async function evaluate(){
             (POS.kind === 'final' ? ', y después el final hasta el último turno…' : '…'), true);
   const choice = PICK[0].choice + ', ' + PICK[1].choice;
   try {
-    const r = await api('/api/evaluate', {id:POS.id, choice, label:jointLabel()});
+    const r = await api('/api/evaluate', {id:POS.id, choice, label:jointLabel(), otraVez: !!POS.otraVez});
+    await verCampo();
     await playTurn(r.events, r.reply, undefined, r.moveInfo);
     showResult(r);
     setStatus(`Pulsa <b>${esc($('#newBtn').textContent)}</b> para seguir.`); loadHistory();
@@ -253,11 +298,24 @@ function showResult(r){
   // el resumen (3 líneas como mucho); la mejor jugada ya está en su recuadro, así que no se repite
   const res = (r.resumen || why.slice(0, 2)).filter((l, i) => !(i === 0 && best && !best.mine && /^(Mejor|Algo mejor):/.test(l)));
   h += `<h4 class="whyhead">Por qué</h4>${resumenHTML(res, why)}${reviewHTML(r.review)}
-    <div class="row vnext"><button class="btn primary" data-next>${SESSION && SESSION.active ? 'Siguiente ▸' : 'Siguiente posición ▸'}</button><span class="muted">Intro = siguiente</span></div>`;
+    <div class="row vnext"><button class="btn primary" data-next>${SESSION && SESSION.active ? 'Siguiente ▸' : 'Siguiente posición ▸'}</button>${r.tone !== 'good' || POS.otraVez ? '<button class="btn" data-otra title="La misma posición: vuelve a elegir (no cuenta para el rating)">↺ Otra vez</button>' : ''}<span class="muted">Intro = siguiente${r.tone !== 'good' || POS.otraVez ? ' · R = otra vez' : ''}</span></div>`;
   box.innerHTML = h;
   wireResult(box);
   const nx = box.querySelector('[data-next]'); if (nx) nx.onclick = () => $('#newBtn').click();
+  const ov = box.querySelector('[data-otra]'); if (ov) ov.onclick = otraVez;
 }
+/* v54: repetir la misma posición (la de antes del turno), sin que cuente: ya has visto la solución */
+function otraVez(){
+  if (!POS || !POS.view || BUSY) return;
+  $('#resultCard').style.display = 'none'; $('#result').style.display = 'none';
+  startPosition(Object.assign({}, POS, {otraVez: true}));
+  $('#log').insertAdjacentHTML('beforeend', '<p class="bo3h">↺ Otra vez: la misma posición. Esta no cuenta para tu rating.</p>');
+  setStatus('Otra vez la misma posición: ¿qué harías ahora?');
+}
+addEventListener('keydown', e => {
+  if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test((e.target || {}).tagName || '') &&
+      document.querySelector('#result [data-otra]') && $('#resultCard').style.display === 'block') { e.preventDefault(); otraVez(); }
+});
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
 function who(ident){ const mine = ident.startsWith('p1'); return (mine?'Tu ':'El rival ') + ident.split(': ').slice(1).join(': '); }
 function pct(hp){ const m = /^(\d+)\/(\d+)/.exec(hp||''); return m ? Math.round(100*(+m[1])/(+m[2])) : (hp&&hp.startsWith('0')?0:null); }
@@ -265,7 +323,8 @@ function elFor(ident, cls){ const s = ident.startsWith('p1')?0:1, slot = ident[2
 /* animación de un Pokémon (golpe, embestida, Mega…). Se quitan las demás (si no, una tapa a la otra) y se alterna
    entre dos nombres de clase: así también se repite en la pantalla de arriba del modo doble pantalla, que sólo ve
    las clases y no que se quiten y se pongan en el mismo instante. */
-const ANIMS = ['enter', 'hit', 'lunge-me', 'lunge-foe', 'megaflash'];
+const ANIMS = ['enter', 'hit', 'lunge-me', 'lunge-foe', 'megaflash', 'embiste', 'carga', 'tiembla'];
+let FUERTE = false;          // el golpe que viene es muy eficaz o crítico: más grande y tiembla el campo
 function replay(el, cls){
   if (!el) return;
   const b = el.dataset.alt === '1' ? '' : '-b';
@@ -273,8 +332,21 @@ function replay(el, cls){
   for (const a of ANIMS) el.classList.remove(a, a + '-b');
   void el.offsetWidth; el.classList.add(cls + b);
 }
-/* ---------------- efectos de los ataques: un proyectil o un golpe del color del tipo ---------------- */
+/* en pantallas estrechas el campo está encima de los botones: antes de jugar el turno se sube a verlo
+   (si no, las animaciones pasan fuera de la pantalla y luego se salta al resultado) */
+async function verCampo(){
+  const f = $('#fieldCard');
+  if (!f || f.offsetParent === null) return;               // modo doble pantalla (abajo): el campo está arriba
+  const r = f.getBoundingClientRect();
+  if (r.top >= 0 && r.bottom <= innerHeight + 4) return;
+  f.scrollIntoView({behavior: 'smooth', block: r.height > innerHeight ? 'start' : 'center'});
+  await sleep(450);
+}
+/* ---------------- efectos de los ataques (v49) ----------------
+   Todo va con clases y estilos en línea (no con element.animate): así también se ven en la pantalla de arriba
+   del modo doble pantalla, que recibe copias del campo. Coordenadas: las del campo (640 × 381). */
 let FX_COLOR = '#ffffff';
+const PROTEGE = /Protect|Detect|Shield|Bunker|Obstruct|Silk Trap|Bulwark|Max Guard/;
 function fxLayer(){
   let l = document.querySelector('#stage #fx');
   if (!l) { l = document.createElement('div'); l.id = 'fx'; $('#stage').appendChild(l); }
@@ -282,33 +354,67 @@ function fxLayer(){
 }
 function centroDe(mon){
   if (!mon) return null;
-  const w = mon.offsetWidth, h = mon.offsetHeight, me = mon.classList.contains('me');
-  return {x: mon.offsetLeft, y: me ? mon.offsetTop + h - h * 1.45 / 2 : mon.offsetTop + h / 2};
+  const h = mon.offsetHeight, me = mon.classList.contains('me');
+  return {x: mon.offsetLeft, y: me ? mon.offsetTop + h - h * 1.45 / 2 : mon.offsetTop + h / 2, me};
 }
-function fxEn(p, cls, color, ms = 600){
-  if (!p) return;
+function fxDiv(cls, p, color, ms, html = ''){
+  if (!p) return null;
   const d = document.createElement('div'); d.className = 'fx ' + cls;
   d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; d.style.setProperty('--c', color);
+  if (html) d.innerHTML = html;
   fxLayer().appendChild(d); setTimeout(() => d.remove(), ms);
+  return d;
+}
+function fxEn(p, cls, color, ms = 600){
+  if (cls === 'golpe') return fxImpacto(p, color, false);
+  if (cls === 'escudo') return fxDiv('escudo', p, color, 1000, '<i></i><i></i>');
+  return fxDiv(cls, p, color, ms);
+}
+/* el golpe: destello, onda y chispas que salen hacia fuera */
+function fxImpacto(p, color, fuerte){
+  const chispas = Array.from({length: 10}, (_, i) => `<b style="--a:${i * 36 + (i % 2) * 14}deg;--d:${48 + (i % 3) * 18}px"></b>`).join('');
+  fxDiv('impacto' + (fuerte ? ' fuerte' : ''), p, color, 750, `<i class="flash"></i><i class="onda"></i>${chispas}`);
+}
+/* el Pokémon se lanza hacia su objetivo (75 % del camino), choca y vuelve */
+function embestir(atk, de, a){
+  if (!atk || !de || !a) return replay(atk, atk && atk.classList.contains('me') ? 'lunge-me' : 'lunge-foe');
+  const k = de.me ? 1.45 : 1;                      // los tuyos están ampliados: el desplazamiento va en su escala
+  atk.style.setProperty('--dx', ((a.x - de.x) * 0.75 / k).toFixed(1) + 'px');
+  atk.style.setProperty('--dy', ((a.y - de.y) * 0.75 / k).toFixed(1) + 'px');
+  replay(atk, 'embiste');
 }
 async function fxAtaque(e, info){
   const atk = elFor(e[1], 'mon'), dst = e[3] && /^p[12][ab]: /.test(e[3]) ? elFor(e[3], 'mon') : null;
   const mi = (info || {})[e[2]] || {};
   FX_COLOR = TYPE_COLORS[mi.type] || '#ffffff';
+  if (atk) atk.style.setProperty('--c', FX_COLOR);
   const de = centroDe(atk), a = dst && dst !== atk ? centroDe(dst) : null;
-  if (/Protect|Detect|Shield|Bunker|Obstruct|Silk Trap|Bulwark|Max Guard/.test(e[2] || '')) return;   // el escudo sale con -singleturn
-  if (mi.category === 'Status') { fxEn(a || de, 'brillo', FX_COLOR, 700); await sleep(450); return; }
+  if (PROTEGE.test(e[2] || '')) return;            // el escudo sale con -singleturn
+  if (mi.category === 'Status') {
+    replay(atk, 'carga'); fxDiv('resplandor', de, FX_COLOR, 600, '<i></i>');
+    fxDiv('aura', a || de, FX_COLOR, 950, '<i></i><i></i><i></i>');
+    await sleep(650); return;
+  }
   if (mi.category === 'Special' && de && a) {
-    // proyectil: aparece en el atacante y viaja hasta el objetivo (el movimiento, un instante después de aparecer)
-    const d = document.createElement('div'); d.className = 'fx orbe'; d.style.setProperty('--c', FX_COLOR);
-    d.style.left = de.x + 'px'; d.style.top = de.y + 'px'; fxLayer().appendChild(d);
+    // se carga de energía y dispara: un proyectil grande con estela, en arco hasta el objetivo
+    replay(atk, 'carga'); fxDiv('resplandor', de, FX_COLOR, 600, '<i></i>'); await sleep(260);
+    // el proyectil se mueve con transform (lo hace la tarjeta gráfica, sin tirones): sale del atacante y, en arco, llega
+    const alto = {x: (de.x + a.x) / 2 - de.x, y: Math.min(de.y, a.y) - 55 - de.y}, fin = {x: a.x - de.x, y: a.y - de.y};
+    const bolas = [0, 1, 2, 3].map(i => {
+      const d = fxDiv('orbe' + (i ? ' estela' : ''), de, FX_COLOR, 900, '<i></i>');
+      if (d) { d.style.setProperty('--n', i); d.style.transitionDelay = (i * 45) + 'ms'; }
+      return d;
+    }).filter(Boolean);
     await sleep(40);
-    d.style.left = a.x + 'px'; d.style.top = a.y + 'px';
-    await sleep(380); d.remove();
+    for (const d of bolas) d.style.transform = `translate(${alto.x}px,${alto.y}px)`;
+    await sleep(210);
+    for (const d of bolas) d.style.transform = `translate(${fin.x}px,${fin.y}px)`;
+    await sleep(230);
+    for (const d of bolas) d.classList.add('fin');
     return;
   }
-  replay(atk, e[1].startsWith('p1') ? 'lunge-me' : 'lunge-foe');
-  await sleep(300);
+  embestir(atk, de, a);
+  await sleep(310);                                // el choque: justo cuando llega
 }
 function floatText(mon, text, kind){
   if (!mon) return;
@@ -319,6 +425,12 @@ function floatText(mon, text, kind){
   $('#mons').appendChild(f); setTimeout(() => f.remove(), 1200);
 }
 async function playTurn(events, reply, header, info){
+  // mientras se ve el turno, lo que la app calcula en segundo plano se aparta (si no, quita procesador y da tirones)
+  api('/api/quieto', {on: true}).catch(() => {});
+  try { return await jugarTurno(events, reply, header, info); }
+  finally { api('/api/quieto', {on: false}).catch(() => {}); }
+}
+async function jugarTurno(events, reply, header, info){
   if (PANE !== 'log' && window.innerWidth > 1180) showPane('log');
   const L = $('#log');
   const add = (html, c='') => { const p=document.createElement('p'); if(c) p.className=c; p.innerHTML=html; L.appendChild(p); L.scrollTop=L.scrollHeight; };
@@ -337,17 +449,21 @@ async function playTurn(events, reply, header, info){
       const p = pct(e[2]); const st = elFor(e[1],'stat'), mon = elFor(e[1],'mon');
       let prev = null;
       if (st && p!==null) { const i=st.querySelector('.bar>i'); prev = parseFloat(i.style.width); i.style.width=p+'%'; i.style.backgroundColor=hpColor(p); st.querySelector('.hpt').textContent = p+'%'; }
-      if (t==='-damage') { replay(mon, 'hit'); if (!(e[3] || '').startsWith('[from]')) fxEn(centroDe(mon), 'golpe', FX_COLOR, 550); }
+      if (t==='-damage') {
+        replay(mon, 'hit');
+        if (!(e[3] || '').startsWith('[from]')) { fxImpacto(centroDe(mon), FX_COLOR, FUERTE); if (FUERTE) replay($('#stage'), 'tiembla'); }
+        FUERTE = false;
+      }
       if (prev !== null && p !== null && prev !== p) floatText(mon, `${p>prev?'+':'−'}${Math.abs(Math.round(p-prev))}%`, p>prev?'heal':'dmg');
       const from = e[3] && e[3].startsWith('[from]') ? ` <span class="dim">(${esc(e[3].slice(7))})</span>` : '';
       add(`${esc(who(e[1]))} ${t==='-damage'?'baja':'sube'} al <b>${p}%</b>${from}`, 'dim'); await sleep(600);
     }
     else if (t==='faint') { const mon=elFor(e[1],'mon'); if(mon) mon.classList.add('fainted'); const st=elFor(e[1],'stat'); if(st) st.style.opacity=.35;
       const txt=`¡${esc(who(e[1]))} se ha debilitado!`; add(`<b class="ko">${txt}</b>`); say(txt); await sleep(700); }
-    else if (t==='-supereffective') { add('¡Es muy eficaz!','se'); say('¡Es muy eficaz!'); }
+    else if (t==='-supereffective') { FUERTE = true; add('¡Es muy eficaz!','se'); say('¡Es muy eficaz!'); }
     else if (t==='-resisted') add('No es muy eficaz…','dim');
     else if (t==='-immune') add(`No afecta a ${esc(who(e[1]))}…`,'dim');
-    else if (t==='-crit') { add('¡Un golpe crítico!','se'); say('¡Un golpe crítico!'); }
+    else if (t==='-crit') { FUERTE = true; add('¡Un golpe crítico!','se'); say('¡Un golpe crítico!'); }
     else if (t==='-miss') add(`¡${esc(who(e[1]))} ha fallado!`,'dim');
     else if (t==='-fail') add('¡Pero ha fallado!','dim');
     else if (t==='-activate' && /Protect|Detect|Spiky|King|Silk|Obstruct|Burning|Baneful/.test(e[2]||'')) { add(`¡${esc(who(e[1]))} se protege!`,'dim'); fxEn(centroDe(elFor(e[1],'mon')), 'escudo', '#7fd4ff', 900); }

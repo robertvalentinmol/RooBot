@@ -19,6 +19,51 @@ function enterReplay(){
 }
 /* tus partidas subidas a Showdown: se buscan solas por tu usuario y se analizan de golpe */
 let MP = null, LOTE = null, LOTEPOLL = null;
+const MPF = {f: 'todas', q: '', re: null, pegar: false};     // v54: filtro de la lista de partidas
+/* v54: las partidas de un Bo3 (mismo rival, seguidas, Bo3) van juntas en una fila */
+function agruparBo3(lista){
+  const out = [];
+  for (const p of lista) {
+    const g = out[out.length - 1];
+    if (p.bo3 && g && g.bo3 && g.partidas.length < 3 && g.rival.toLowerCase() === (p.rival || '').toLowerCase() && g.tMin - p.t < 50 * 60) {
+      g.partidas.push(p); g.tMin = p.t;
+    } else out.push({bo3: !!p.bo3, rival: p.rival || '', partidas: [p], tMin: p.t, t: p.t, fecha: p.fecha});
+  }
+  for (const g of out) {
+    g.partidas.reverse();                       // de la primera a la última
+    const res = g.partidas.map(x => x.gano ?? (x.resumen && x.resumen.resultado ? x.resumen.resultado === 'victoria' : null));
+    g.res1 = res;
+    const w = res.filter(x => x === true).length, l = res.filter(x => x === false).length;
+    g.marcador = g.bo3 && g.partidas.length > 1 ? `${w}-${l}` : '';
+    g.res = g.bo3 && g.partidas.length > 1 ? (w >= 2 ? 'g' : l >= 2 ? 'p' : w > l ? 'g' : l > w ? 'p' : '') : (res[0] === true ? 'g' : res[0] === false ? 'p' : '');
+    g.equipo = (g.partidas.find(x => x.equipo && x.equipo.length) || {}).equipo || [];
+  }
+  return out;
+}
+/* la lista ocupa lo que quede de alto para que la página no tenga que bajar */
+function ajustarLista(){
+  const L = $('#mpLista'); if (!L) return;
+  const z = typeof ZOOM === 'function' ? ZOOM() : 1;
+  L.style.maxHeight = 'none';
+  const sobra = document.documentElement.scrollHeight - innerHeight / z;
+  const alto = L.scrollHeight - Math.max(0, sobra) - 4;
+  L.style.maxHeight = Math.max(110, alto) + 'px';
+}
+addEventListener('resize', () => requestAnimationFrame(ajustarLista));
+function filaGrupo(g){
+  const juego = (p, i) => {
+    const r = p.resumen, gano = g.res1[i];
+    const est = r ? `${r.precision != null ? `<b>${Math.round(r.precision)}</b>` : ''}${r.errores ? `<span class="bad"> · ${r.errores}✗</span>` : ''}` : (p.analizada ? '✓' : '<span class="nueva">nueva</span>');
+    return `<a class="mp-g ${gano === true ? 'g' : gano === false ? 'p' : ''}" href="https://replay.pokemonshowdown.com/${esc(p.id)}" target="_blank" rel="noopener" title="Ver la partida ${i + 1} en Showdown">
+      <i>${gano === true ? 'G' : gano === false ? 'P' : i + 1}</i>${est}</a>`;
+  };
+  const rating = (g.partidas.find(x => x.rating) || {}).rating;
+  return `<div class="mp-row ${g.res}"><div class="mp-f"><b>${esc((g.fecha || '').slice(5, 10).split('-').reverse().join('/'))}</b><small>${esc((g.fecha || '').slice(11, 16))}</small></div>
+    <div class="mp-r"><b>vs ${esc(g.rival)}</b><small>${g.bo3 ? 'Bo3' : 'Bo1'}${rating ? ' · ' + rating : ''}${g.partidas.some(x => x.privada || /pw$/.test(x.id)) ? ' · privada' : ''}</small></div>
+    <div class="mp-eq" data-mons="${esc(g.equipo.join('|'))}"></div>
+    <div class="mp-res">${g.marcador ? `<span class="mk ${g.res}">${g.marcador}</span>` : g.res ? `<span class="mk ${g.res}">${g.res === 'g' ? 'Victoria' : 'Derrota'}</span>` : ''}</div>
+    <div class="mp-js">${g.partidas.map(juego).join('')}</div></div>`;
+}
 async function drawMisPartidas(refrescar){
   const box = $('#misPartidas');
   let aj = {showdown: []};
@@ -32,21 +77,37 @@ async function drawMisPartidas(refrescar){
   if (!LOTE) box.innerHTML = '<div class="empty"><span class="spin" style="display:inline-block"></span> Buscando tus partidas en Showdown…</div>';
   try { MP = await api('/api/mis_partidas' + (refrescar ? '?refrescar=1' : '')); }
   catch(e){ box.innerHTML = `<div class="rv bad">⚠ ${esc(e.message)} <button class="btn sm" id="mpRetry">Reintentar</button></div>`; $('#mpRetry').onclick = () => drawMisPartidas(true); return; }
-  const fila = p => {
-    const r = p.resumen;
-    const estado = r ? `<b>${r.precision ?? '–'}</b> de precisión · ${r.errores ? `<span class="bad">${r.errores} ${r.errores === 1 ? 'error' : 'errores'}</span>` : 'sin errores'}`
-      : (p.analizada ? 'analizada' : '<span class="nueva">nueva</span>');
-    const res = r && r.resultado ? `<span class="${r.resultado === 'victoria' ? 'good' : 'bad'}">${r.resultado === 'victoria' ? 'G' : 'P'}</span>` : '';
-    return `<tr><td class="muted">${esc(p.fecha.slice(5))}</td><td>vs <b>${esc(p.rival)}</b>${p.bo3 ? ' <small class="muted">Bo3</small>' : ''}</td><td class="muted">${p.rating || ''}</td><td>${res}</td><td>${estado}</td>
-      <td><a href="https://replay.pokemonshowdown.com/${esc(p.id)}" target="_blank" rel="noopener" class="muted">ver</a></td></tr>`;
-  };
+  const grupos = agruparBo3(MP.partidas);
   box.innerHTML = `<div class="mp-head"><div><b>Tus partidas de Showdown</b> <span class="muted">(${esc(MP.users.join(', '))} · <a href="#" id="mpChange">cambiar</a>)</span></div>
-      <div class="row">${MP.nuevas ? `<button class="btn primary" id="mpGo">Analizar ${MP.nuevas === 1 ? 'la nueva' : `las ${Math.min(MP.nuevas, 10)} nuevas`}</button>` : '<span class="good">✓ Al día</span>'}
+      <div class="row">${MP.nuevas ? `<button class="btn primary" id="mpGo">Analizar ${MP.nuevas === 1 ? 'la nueva' : (MP.nuevas > 25 ? `25 de las ${MP.nuevas} nuevas` : `las ${MP.nuevas} nuevas`)}</button>` : '<span class="good">✓ Al día</span>'}
       <button class="btn" id="mpRefresh">↻ Buscar</button></div></div>
     <div id="mpLote"></div>` +
-    (MP.partidas.length ? `<table class="mp-list">${MP.partidas.slice(0, 12).map(fila).join('')}</table>`
-      : `<p class="muted">No encuentro partidas tuyas de ${esc(REG_NOMBRE())} subidas a Showdown. Al acabar cada partida pulsa «Upload and share», o usa una extensión del navegador que las suba sola (p. ej. Replaydex).</p>`) +
-    '<h4 class="mp-or">O analiza una repetición concreta</h4>';
+    (MP.partidas.length ? `<div class="mp-fil"><div class="seg" id="mpSeg">${[['todas', 'Todas'], ['g', 'Victorias'], ['p', 'Derrotas'], ['nuevas', 'Sin analizar']].map(([k, t]) => `<button data-f="${k}" class="${MPF.f === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+        <input id="mpBus" placeholder="Pokémon del rival…" value="${esc(MPF.q)}"><span class="muted" id="mpCuenta"></span></div>
+      <div class="mp-lista" id="mpLista"></div>`
+      : `<p class="muted">No encuentro partidas públicas tuyas de ${esc(REG_NOMBRE())} en Showdown. Si son privadas («Don't allow spectators» marcado), pega aquí abajo sus enlaces, todos juntos.</p>`) +
+    `<h4 class="mp-or${MP.partidas.length ? ' plegable' : ''}" id="mpOr">${MP.partidas.length ? (MPF.pegar ? '▾ ' : '▸ ') : ''}O pega enlaces de repeticiones (también privadas, varios a la vez)</h4>`;
+  const rpIn = $('.rp-in');
+  if (rpIn) rpIn.style.display = !MP.partidas.length || MPF.pegar ? '' : 'none';
+  if (MP.partidas.length) $('#mpOr').onclick = () => { MPF.pegar = !MPF.pegar; drawMisPartidas(false); };
+  if (MP.partidas.length) {
+    const pinta = () => {
+      const q = MPF.q.trim().toLowerCase();
+      const vis = grupos.filter(g => (MPF.f === 'todas' || (MPF.f === 'g' && g.res === 'g') || (MPF.f === 'p' && g.res === 'p') || (MPF.f === 'nuevas' && g.partidas.some(x => !x.analizada)))
+        && (!q || g.equipo.some(n => n.toLowerCase().includes(q)) || g.rival.toLowerCase().includes(q)));
+      $('#mpLista').innerHTML = vis.slice(0, 60).map(filaGrupo).join('') || '<p class="muted" style="padding:10px">Ninguna partida con ese filtro.</p>';
+      $('#mpCuenta').textContent = `${vis.length} ${vis.length === 1 ? 'enfrentamiento' : 'enfrentamientos'}`;
+      ajustarLista();
+      for (const el of $('#mpLista').querySelectorAll('.mp-eq[data-mons]')) for (const n of el.dataset.mons.split('|').filter(Boolean)) {
+        const s = document.createElement('span'); s.className = 'hmon'; s.title = n; s.appendChild(iconImg(monFromName(n))); el.appendChild(s);
+      }
+    };
+    for (const b of box.querySelectorAll('#mpSeg [data-f]')) b.onclick = () => { MPF.f = b.dataset.f; for (const x of box.querySelectorAll('#mpSeg [data-f]')) x.classList.toggle('on', x === b); pinta(); };
+    $('#mpBus').oninput = e => { MPF.q = e.target.value; pinta(); };
+    pinta();
+    // los equipos y resultados se van rellenando en segundo plano: se repinta un par de veces
+    if (MP.partidas.some(x => !x.equipo) && !MPF.re) { MPF.re = setTimeout(() => { MPF.re = null; if ($('#mpLista')) drawMisPartidas(false); }, 8000); }
+  }
   $('#mpChange').onclick = e => { e.preventDefault(); api('/api/ajustes', {showdown: []}).then(() => drawMisPartidas(true)); };
   $('#mpRefresh').onclick = () => drawMisPartidas(true);
   if ($('#mpGo')) $('#mpGo').onclick = analizarNuevas;
@@ -58,6 +119,16 @@ async function analizarNuevas(){
     const r = await api('/api/mis_partidas/analizar', {team: $('#team').value});
     if (!r.total) { setStatus('No hay partidas nuevas.'); return; }
     LOTE = r.id; if ($('#mpGo')) $('#mpGo').disabled = true; pollLote();
+  } catch(e){ setStatus('⚠ ' + esc(e.message)); }
+}
+async function analizarEnlaces(texto){
+  try {
+    const r = await api('/api/mis_partidas/enlaces', {team: $('#team').value, texto});
+    const extra = [r.ya ? `${r.ya} ya ${r.ya === 1 ? 'estaba analizada' : 'estaban analizadas'}` : '', r.otras ? `${r.otras} de otra regulación` : ''].filter(Boolean).join(' · ');
+    if (!r.total) { setStatus(`Nada nuevo que analizar${extra ? ': ' + extra : ''}.`); return; }
+    $('#rpSrc').value = ''; $('#misPartidas').style.display = ''; $('#rpReport').innerHTML = '';
+    setStatus(`Analizando ${r.total} ${r.total === 1 ? 'partida' : 'partidas'} seguidas${extra ? ' (' + extra + ')' : ''}: puedes seguir entrenando mientras.`);
+    LOTE = r.id; drawMisPartidas(true);
   } catch(e){ setStatus('⚠ ' + esc(e.message)); }
 }
 function pollLote(){
@@ -80,6 +151,9 @@ function pollLote(){
 async function startReplay(){
   const src = $('#rpSrc').value.trim();
   if (!src) { setStatus('⚠ Pega primero el enlace o el log de la repetición.'); return; }
+  // v54: varios enlaces a la vez (p. ej. las 3 partidas de un Bo3 privado): se analizan seguidas y salen en tu lista
+  const nEnlaces = new Set((src.match(/gen\d+[a-z0-9]+-\d{5,}/gi) || []).map(x => x.toLowerCase())).size;
+  if (nEnlaces > 1) return analizarEnlaces(src);
   $('#rpGo').disabled = true; $('#resultCard').style.display = 'none'; $('#fieldCard').style.display = 'none'; $('#misPartidas').style.display = 'none';
   $('#rpReport').innerHTML = '<div class="empty"><span class="spin" style="display:inline-block"></span> Leyendo la repetición…</div>';
   try {

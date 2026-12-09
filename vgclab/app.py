@@ -37,9 +37,10 @@ from . import revision as revisar
 from . import veredicto as V
 from .veredicto import LOSS_ERROR
 from . import sprites
+from . import logros
 
 WEB = ROOT / "web"
-APP_VERSION = "47"
+APP_VERSION = "54"
 
 
 def toid(s: str) -> str:
@@ -83,6 +84,22 @@ class Repaso:
         """Sólo los errores de la regulación activa (los de otras se guardan, pero no salen)."""
         return [i for i in self.items if reg_de(i) in (None, self.reg)]
 
+    def _contar(self, k: str) -> None:
+        """Contadores para los logros (los errores dominados se borran de la lista, así que se cuentan aparte)."""
+        f = self.path.with_name("repaso_contador.json")
+        try:
+            c = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            c = {}
+        c[k] = c.get(k, 0) + 1
+        f.write_text(json.dumps(c), encoding="utf-8")
+
+    def contadores(self) -> Dict[str, int]:
+        try:
+            return json.loads(self.path.with_name("repaso_contador.json").read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
     def _save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.items, ensure_ascii=False), encoding="utf-8")
@@ -121,11 +138,15 @@ class Repaso:
                 return {}
             antes = {"eleccion": item["eleccion"], "perdida": item["perdida"], "fecha": item["creado"]}
             item["repasos"] = item.get("repasos", 0) + 1
+            self._contar("repasos")
+            if ok:
+                self._contar("repasos_ok")
             item["historial"].append({"fecha": time.strftime("%Y-%m-%d %H:%M"), "eleccion": eleccion,
                                       "perdida": round(loss, 3), "ok": ok})
             if ok:
                 item["nivel"] += 1
                 if item["nivel"] >= len(self.INTERVALOS):
+                    self._contar("dominados")
                     self.items.remove(item)
                     self._save()
                     return {"repaso": True, "ok": True, "dominado": True, "antes": antes}
@@ -655,6 +676,32 @@ class App:
                     app._fg_cv.notify_all()
         return _Ctx()
 
+    def quieto(self, on: bool) -> Dict[str, Any]:
+        """Mientras ves la animación del turno, el trabajo en segundo plano se aparta (como si esperaras algo).
+        Se suelta solo a los 20 s por si la ventana se cierra a medias."""
+        with self._fg_cv:
+            n = getattr(self, "_quieto", 0)
+            if on and n == 0:
+                self._fg += 1
+                self._quieto = 1
+                ficha = self._quieto_ficha = object()
+                threading.Timer(20, lambda: self._soltar_quieto(ficha)).start()
+            elif not on and n:
+                self._soltar_quieto(getattr(self, "_quieto_ficha", None), ya_bloqueado=True)
+        return {"ok": True}
+
+    def _soltar_quieto(self, ficha, ya_bloqueado: bool = False) -> None:
+        def soltar():
+            if getattr(self, "_quieto", 0) and getattr(self, "_quieto_ficha", None) is ficha:
+                self._quieto = 0
+                self._fg -= 1
+                self._fg_cv.notify_all()
+        if ya_bloqueado:
+            soltar()
+        else:
+            with self._fg_cv:
+                soltar()
+
     def _ceder(self) -> None:
         """Lo llama el trabajo en segundo plano entre paso y paso: si estás esperando algo, espera a que acabe."""
         with self._fg_cv:
@@ -921,11 +968,13 @@ class App:
             loss2, 0.0, lambda: self._plan_vs_attack(ours[mine]["choice"], ours[best2]["choice"]), aceptable)
         return {"verdict": verdict, "tone": tone, "pts": pts, "prudent": prudent, "loss": loss2, "best": best2}
 
-    def evaluate(self, pid: str, choice: str, label: str) -> Dict[str, Any]:
+    def evaluate(self, pid: str, choice: str, label: str, otra_vez: bool = False) -> Dict[str, Any]:
         with self._primer_plano():
-            return self._evaluate(pid, choice, label)
+            return self._evaluate(pid, choice, label, otra_vez)
 
-    def _evaluate(self, pid: str, choice: str, label: str) -> Dict[str, Any]:
+    def _evaluate(self, pid: str, choice: str, label: str, otra_vez: bool = False) -> Dict[str, Any]:
+        """otra_vez: repetir la misma posición tras verla resuelta. Se corrige igual, pero no cuenta (ni rating, ni
+        registro, ni errores para repasar): ya sabes la solución."""
         entry = self.positions.get(pid)
         if not entry or "pos" not in entry:
             raise ValueError("Ejercicio caducado; pide uno nuevo")
@@ -998,21 +1047,22 @@ class App:
             resumen = resumen_posicion(ours, q, mine, best, tone, out_mine, out_best, la=la, prudente=prudent, dudosa=dudosa)
         except Exception:
             resumen = why[:2]
-        self._log(entry["pos"]["kind"], entry["rival"], label, ours[best]["label"], pts, loss, secs)
+        if not otra_vez:
+            self._log(entry["pos"]["kind"], entry["rival"], label, ours[best]["label"], pts, loss, secs)
         try:
             cats = classify(ours[mine]["label"], ours[best]["label"], tone == "good" or prudent or dudosa, out_mine, out_best)
         except Exception:
             cats = []
-        if not entry.get("cats_done"):
+        if not entry.get("cats_done") and not otra_vez:
             entry["cats_done"] = True
             self.debil.record("repaso" if entry.get("review_id") else "ejercicio", entry["pos"]["kind"], cats)
         rating = None
-        if not entry.get("review_id") and not entry.get("rated") and not prudent and not dudosa:
+        if not entry.get("review_id") and not entry.get("rated") and not prudent and not dudosa and not otra_vez:
             entry["rated"] = True
             diff = entry.get("difficulty") or difficulty_from(q, [o.get("prior", 0) for o in ours], valid)
             rating = self.rating.update("tactico", diff, pts)
-        review = self._after_eval(entry, "good" if prudent or dudosa else tone, label, ours[best]["label"], loss,
-                                  {"tipo": entry["pos"]["kind"], "pos": entry["pos"]})
+        review = None if otra_vez else self._after_eval(entry, "good" if prudent or dudosa else tone, label, ours[best]["label"], loss,
+                                                       {"tipo": entry["pos"]["kind"], "pos": entry["pos"]})
         core = self._core_matrix(v["exp_res"], mine, best)
         return {"core": core, "verdict": verdict, "tone": tone, "points": pts, "loss": round(loss, 3), "seconds": round(secs),
                 "options": v["options"], "expected": v["expected"], "reply": res["theirs"][jbest]["label"],
@@ -1522,6 +1572,9 @@ class App:
         a.setdefault("showdown", [])
         a.setdefault("reloj", True)
         a.setdefault("sprites", "animados")        # «animados» (3D de Showdown) o «home» (estáticos de HOME, nítidos)
+        a.setdefault("animaciones", True)          # animaciones del combate (aunque el sistema pida reducir movimiento)
+        a.setdefault("letra", 1)                   # tamaño de letra: 1, 1.1 o 1.2
+        a.setdefault("fondo", "bg-elite4drake.jpg")   # fondo del combate: uno oficial (sprites.FONDOS) o «vector» (el dibujado)
         return a
 
     def set_ajustes(self, cambios: Dict[str, Any]) -> Dict[str, Any]:
@@ -1533,6 +1586,12 @@ class App:
             a["showdown"] = [n.strip()[:20] for n in nombres if n and n.strip()][:5]
         if "reloj" in cambios:
             a["reloj"] = bool(cambios["reloj"])
+        if cambios.get("letra") in (1, 1.1, 1.2):
+            a["letra"] = cambios["letra"]
+        if cambios.get("fondo") == "vector" or cambios.get("fondo") in sprites.FONDOS:
+            a["fondo"] = cambios["fondo"]
+        if "animaciones" in cambios:
+            a["animaciones"] = bool(cambios["animaciones"])
         if cambios.get("sprites") in ("animados", "home"):
             a["sprites"] = cambios["sprites"]
         (self.logs / "ajustes.json").write_text(json.dumps(a, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -1594,12 +1653,118 @@ class App:
                                     "t": x.get("uploadtime", 0), "yo": jug[yo], "rival": jug[1 - yo] if len(jug) > 1 else "",
                                     "lado": f"p{yo + 1}", "rating": x.get("rating") or None, "bo3": "bo3" in x.get("format", ""),
                                     "analizada": x["id"] in vistas, "resumen": resumen.get(x["id"])}
+        for p in self._privadas():                  # v54: las privadas que pegaste (Showdown no las enseña en su buscador)
+            if p["id"] not in out:
+                out[p["id"]] = {**p, "analizada": p["id"] in vistas, "resumen": resumen.get(p["id"])}
         if fallos and not out:
             raise ValueError("No he podido hablar con Showdown. ¿Tienes internet?")
-        partidas = sorted(out.values(), key=lambda p: -p["t"])[:40]
+        partidas = sorted(out.values(), key=lambda p: -p["t"])[:200]
+        info = self._info_partidas()
+        for p in partidas:                          # v54: equipo del rival y quién ganó (del log; se va rellenando solo)
+            i = info.get(p["id"]) or {}
+            p["equipo"], p["gano"] = i.get("equipo"), i.get("gano")
+        self._rellenar_info([p for p in partidas if p["id"] not in info][:80])
         res = {"users": users, "partidas": partidas, "nuevas": sum(1 for p in partidas if not p["analizada"])}
         self._mp_cache = (tuple(users), time.time(), res)
         return res
+
+    # v54: el equipo del rival y quién ganó cada partida, sacados del log y guardados en logs/partidas_info.json
+    def _info_partidas(self) -> Dict[str, Any]:
+        try:
+            return json.loads((self.logs / "partidas_info.json").read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    @staticmethod
+    def _info_de_log(log: str, lado: str, yo: str) -> Dict[str, Any]:
+        rival = "p2" if lado == "p1" else "p1"
+        equipo = [m.group(1).split(",")[0].strip() for m in re.finditer(r"^\|poke\|" + rival + r"\|([^|\n]+)", log, re.M)]
+        w = re.search(r"^\|win\|([^|\n]+)", log, re.M)
+        return {"equipo": equipo[:6], "gano": (toid(w.group(1)) == toid(yo)) if w else None}
+
+    def _guardar_info(self, rid: str, datos: Dict[str, Any]) -> None:
+        with self.lock:
+            info = self._info_partidas()
+            info[rid] = datos
+            (self.logs / "partidas_info.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+        cache = getattr(self, "_mp_cache", None)
+        if cache:
+            for x in cache[2]["partidas"]:
+                if x["id"] == rid:
+                    x["equipo"], x["gano"] = datos.get("equipo"), datos.get("gano")
+
+    def _rellenar_info(self, faltan: List[Dict[str, Any]]) -> None:
+        if not faltan or getattr(self, "_info_hilo", None) and self._info_hilo.is_alive():
+            return
+        def trabajo():
+            for p in faltan:
+                try:
+                    log = self._replay_text("https://replay.pokemonshowdown.com/" + p["id"])
+                    self._guardar_info(p["id"], self._info_de_log(log, p.get("lado") or "p1", p.get("yo") or ""))
+                except Exception:
+                    pass
+                time.sleep(0.3)
+        self._info_hilo = threading.Thread(target=trabajo, daemon=True)
+        self._info_hilo.start()
+
+    # v54: repeticiones privadas (o cualquiera) pegadas a la vez: se sacan los enlaces del texto y se analizan seguidas
+    _ID_REPLAY = re.compile(r"(?:replay\.pokemonshowdown\.com/)?\b((?:gen\d+[a-z0-9]+)-\d{5,})(-[a-z0-9]+pw)?(?:\?p=([a-z0-9]+))?", re.I)
+
+    @classmethod
+    def ids_de_texto(cls, texto: str) -> List[str]:
+        """Los ids de repetición que hay en un texto (enlaces públicos, privados «…-xxxpw» o «?p=xxx»), sin repetir."""
+        out: List[str] = []
+        for m in cls._ID_REPLAY.finditer(texto or ""):
+            rid = m.group(1).lower() + ((m.group(2) or "").lower() or (f"-{m.group(3).lower()}pw" if m.group(3) else ""))
+            if rid not in out:
+                out.append(rid)
+        return out
+
+    def _privadas(self) -> List[Dict[str, Any]]:
+        try:
+            todas = json.loads((self.logs / "partidas_privadas.json").read_text(encoding="utf-8"))
+        except Exception:
+            return []
+        return [p for p in todas if p.get("id", "").split("-")[0] in REG.formatos]
+
+    def _guardar_privada(self, p: Dict[str, Any]) -> None:
+        with self.lock:
+            try:
+                todas = json.loads((self.logs / "partidas_privadas.json").read_text(encoding="utf-8"))
+            except Exception:
+                todas = []
+            todas = [x for x in todas if x.get("id") != p["id"]] + [p]
+            (self.logs / "partidas_privadas.json").write_text(json.dumps(todas, ensure_ascii=False), encoding="utf-8")
+
+    @staticmethod
+    def _datos_log(log: str, users: List[str]) -> Dict[str, Any]:
+        """Quién es quién y cuándo, sacado del propio log de la partida."""
+        jug = {m.group(1): m.group(2) for m in re.finditer(r"^\|player\|(p[12])\|([^|\n]+)", log, re.M)}
+        mios = {toid(u) for u in users}
+        lado = "p1" if toid(jug.get("p1", "")) in mios else "p2" if toid(jug.get("p2", "")) in mios else None
+        t = re.search(r"^\|t:\|(\d+)", log, re.M)
+        t = int(t.group(1)) if t else int(time.time())
+        otro = jug.get("p2" if lado == "p1" else "p1", "") if lado else ""
+        return {"lado": lado, "yo": jug.get(lado, "") if lado else "", "rival": otro, "t": t,
+                "fecha": time.strftime("%Y-%m-%d %H:%M", time.localtime(t))}
+
+    def analizar_enlaces(self, my_team: str, texto: str) -> Dict[str, Any]:
+        """Analiza seguidas las repeticiones cuyos enlaces vengan en el texto (las de la regulación activa y aún sin analizar)."""
+        for pid, e in self.positions.items():
+            if e.get("kind") == "lote" and not e["event"].is_set():
+                return {"id": pid, "total": e["total"], "ya": 0, "otras": 0}
+        ids = self.ids_de_texto(texto)
+        if not ids:
+            raise ValueError("No veo enlaces de repeticiones de Showdown en lo que has pegado")
+        vistas = set(self._analizadas())
+        mias = [i for i in ids if i.split("-")[0] in REG.formatos]
+        pendientes = [{"id": i, "lado": None, "rival": "", "fecha": "", "t": 0, "bo3": "bo3" in i.split("-")[0], "privada": True}
+                      for i in mias if i not in vistas][:20]
+        entry = {"kind": "lote", "total": len(pendientes), "done": 0, "actual": None, "hechas": [], "error": None,
+                 "event": threading.Event(), "t0": time.time()}
+        pid = self._register(entry)
+        threading.Thread(target=self._lote, args=(entry, list(reversed(pendientes)), my_team), daemon=True).start()
+        return {"id": pid, "total": entry["total"], "ya": sum(1 for i in mias if i in vistas), "otras": len(ids) - len(mias)}
 
     def analizar_mis_partidas(self, my_team: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:
         """Analiza en segundo plano tus partidas nuevas, una tras otra; sus errores pasan a «Repasar errores»."""
@@ -1607,7 +1772,7 @@ class App:
             if e.get("kind") == "lote" and not e["event"].is_set():
                 return {"id": pid, "total": e["total"]}
         info = self.mis_partidas()
-        pendientes = [p for p in info["partidas"] if not p["analizada"] and (not ids or p["id"] in ids)][:10]
+        pendientes = [p for p in info["partidas"] if not p["analizada"] and (not ids or p["id"] in ids)][:25]
         entry = {"kind": "lote", "total": len(pendientes), "done": 0, "actual": None, "hechas": [], "error": None,
                  "event": threading.Event(), "t0": time.time()}
         pid = self._register(entry)
@@ -1621,6 +1786,16 @@ class App:
                 entry["actual"] = p
                 try:
                     log = self._replay_text("https://replay.pokemonshowdown.com/" + p["id"])
+                    if not p.get("lado"):                  # pegada a mano: quién eres y contra quién, del log
+                        p.update(self._datos_log(log, self.ajustes()["showdown"]))
+                        entry["actual"] = p
+                        if not p["lado"]:
+                            raise ValueError("No juegas en esta partida con tu usuario de Showdown (míralo en Ajustes)")
+                        self._guardar_privada({k: p[k] for k in ("id", "fecha", "t", "yo", "rival", "lado", "bo3")})
+                    try:
+                        self._guardar_info(p["id"], self._info_de_log(log, p["lado"], p.get("yo") or ""))
+                    except Exception:
+                        pass
                     with self.lock:
                         parsed = self.pool.main.call("replay_parse", log=log, ourTeam=ours, side=p["lado"])
                     sub = {"kind": "replay", "parsed": parsed, "turns": [None] * len(parsed["decisions"]), "done": 0,
@@ -2807,15 +2982,17 @@ def make_handler(app: App):
                 self._send(200, (WEB / "sw.js").read_bytes(), "text/javascript; charset=utf-8")
             elif u.path == "/favicon.ico":
                 self._send(200, (WEB / "img" / "roobot.ico").read_bytes(), "image/x-icon", cache=True)
-            elif u.path.startswith("/img/tipos/"):          # iconos de tipo (tuyos, no van en git)
-                f = (WEB / "img" / "tipos" / Path(u.path[11:]).name).resolve()
-                if f.parent == (WEB / "img" / "tipos").resolve() and f.is_file() and f.suffix.lower() == ".png":
+            elif u.path.startswith(("/img/tipos/", "/img/medallas/")):   # iconos de tipo y medallas (tuyos, no van en git)
+                sub = "tipos" if u.path.startswith("/img/tipos/") else "medallas"
+                f = (WEB / "img" / sub / Path(u.path).name).resolve()
+                if f.parent == (WEB / "img" / sub).resolve() and f.is_file() and f.suffix.lower() == ".png":
                     self._send(200, f.read_bytes(), "image/png", cache=True)
                 else:
                     self._send(404, b"no encontrado", "text/plain")
             elif u.path.startswith("/img/"):
                 f = (WEB / "img" / Path(u.path[5:]).name).resolve()
-                types = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon"}
+                types = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon",
+                         ".svg": "image/svg+xml"}
                 if f.parent == (WEB / "img").resolve() and f.is_file() and f.suffix.lower() in types:
                     self._send(200, f.read_bytes(), types[f.suffix.lower()])
                 else:
@@ -2846,6 +3023,12 @@ def make_handler(app: App):
                     self._json({"error": str(e)}, 400)
             elif u.path == "/api/ajustes":
                 self._json(app.ajustes())
+            elif u.path == "/api/logros":
+                self._json(logros.estado(app))
+            elif u.path == "/api/semana":
+                self._json(logros.resumen_semana(app))
+            elif u.path == "/api/fondos":
+                self._json({"fondos": [{"id": k, "nombre": v} for k, v in sprites.FONDOS.items()]})
             elif u.path == "/api/mis_partidas":
                 try:
                     self._json(app.mis_partidas(parse_qs(u.query).get("refrescar", [""])[0] == "1"))
@@ -2896,8 +3079,12 @@ def make_handler(app: App):
                                                 bool(body.get("realistic"))))
                 elif u.path == "/api/ajustes":
                     self._json(app.set_ajustes(body))
+                elif u.path == "/api/quieto":
+                    self._json(app.quieto(bool(body.get("on"))))
                 elif u.path == "/api/preparar":
                     self._json(app.preparar(body.get("team", ""), list(body.get("kinds") or ["mixto"]), body.get("rival") or ""))
+                elif u.path == "/api/mis_partidas/enlaces":
+                    self._json(app.analizar_enlaces(body.get("team", ""), body.get("texto", "")))
                 elif u.path == "/api/mis_partidas/analizar":
                     self._json(app.analizar_mis_partidas(body.get("team", ""), body.get("ids")))
                 elif u.path == "/api/ficha/start":
@@ -2933,7 +3120,7 @@ def make_handler(app: App):
                 elif u.path == "/api/preview_eval":
                     self._json(app.preview_eval(body["id"], [int(x) for x in body["pair"]]))
                 elif u.path == "/api/evaluate":
-                    self._json(app.evaluate(body["id"], body["choice"], body.get("label", "")))
+                    self._json(app.evaluate(body["id"], body["choice"], body.get("label", ""), bool(body.get("otraVez"))))
                 else:
                     self._json({"error": "ruta desconocida"}, 404)
             except Exception as e:

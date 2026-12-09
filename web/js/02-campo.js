@@ -4,8 +4,8 @@ function hpColor(p){ return p>50?'var(--hp-g)':p>20?'var(--hp-y)':'var(--hp-r)';
 function statHTML(m, mine){
   const tags = [];
   if (m.status) tags.push(`<span class="tag st-${m.status}">${ES.status[m.status]||m.status}</span>`);
-  for (const [k,v] of Object.entries(m.boosts||{})) tags.push(`<span class="tag ${v>0?'up':'down'}">${v>0?'+':''}${v} ${ES.boost[k]||k}</span>`);
-  if (m.isMega) tags.push('<span class="tag mega">MEGA</span>');
+  for (const [k,v] of Object.entries(m.boosts||{})) tags.push(`<span class="tag ${v>0?'up':'down'}">${v>0?'▲':'▼'}${Math.abs(v)} ${ES.boost[k]||k}</span>`);
+  if (m.isMega) tags.push('<span class="tag mega">✦ MEGA</span>');
   if (m.firstTurn) tags.push('<span class="tag new" title="Acaba de entrar: Fake Out funciona este turno">⚡ Recién salido</span>');
   if (m.stall) tags.push(`<span class="tag prot" title="Se protegió el turno anterior: si vuelve a usar Protect (o Detect, Wide Guard…) sólo sale el ${m.stallPct} % de las veces">🛡 Protegió · ${m.stallPct} %</span>`);
   if (m.psyProtected) tags.push('<span class="tag psy" title="En el suelo con Campo Psíquico: inmune a Fake Out y a los movimientos con prioridad">🛡 Prioridad</span>');
@@ -13,7 +13,16 @@ function statHTML(m, mine){
   const hpTxt = mine && m.maxhp ? `${m.hp}/${m.maxhp}` : `${m.hpPct}%`;
   return `<div class="nm"><span class="name">${esc(m.name)}</span><small>Nv.50</small></div>
     <div class="bar"><i style="width:${m.hpPct}%;background-color:${hpColor(m.hpPct)}"></i></div>
-    <div class="tags"><span class="hpt">${hpTxt}</span>${tags.join('')}</div>`;
+    <div class="tags"><span class="hpt">${hpTxt}</span>${tags.join('')}</div>${objHab(m)}`;
+}
+/* v54: objeto (con su icono oficial de Showdown) y habilidad, debajo de la barra */
+function itemIco(num){
+  if (num == null) return '';
+  return `<i class="itm" style="background-position:-${(num % 16) * 24}px -${Math.floor(num / 16) * 24}px"></i>`;
+}
+function objHab(m){
+  if (!m.item && !m.ability) return '';
+  return `<div class="oh" title="${esc((m.item || 'Sin objeto') + ' · ' + (m.ability || ''))}">${m.item ? `${itemIco(m.itemNum)}<span class="it">${esc(m.item)}</span>` : '<span class="it muted">Sin objeto</span>'}${m.ability ? `<span class="ab">${esc(m.ability)}</span>` : ''}</div>`;
 }
 function drawField(){
   const v = POS.view, wrap = $('#mons'); wrap.innerHTML = '';
@@ -38,15 +47,20 @@ function drawField(){
   stage.classList.toggle('fx-tr', !!f.trickroom);
   const T = (f.terrain || '').toLowerCase();
   for (const t of ['grassy', 'electric', 'psychic', 'misty']) stage.classList.toggle('fx-' + t, T.startsWith(t));
+  // el campo, sobre el suelo (v52): una capa con su color y su efecto
+  if (!stage.querySelector('.terreno')) { const tr = document.createElement('div'); tr.className = 'terreno'; tr.innerHTML = '<i></i><i></i><i></i>'; stage.prepend(tr); }
   stage.classList.toggle('fx-tw0', !!(v.sides[0].conditions || {}).tailwind); stage.classList.toggle('fx-tw1', !!(v.sides[1].conditions || {}).tailwind);
-  if (f.weather) info.push(['w', `${ES.weather[f.weather]||f.weather} · ${f.weatherTurns} t`]);
-  if (f.terrain) info.push(['w', `${ES.terrain[f.terrain]||f.terrain} · ${f.terrainTurns} t`]);
-  if (f.trickroom) info.push(['w', `Espacio Raro · ${f.trickroom} t`]);
-  for (const [s, who] of [[0,'tuyo'],[1,'rival']]) for (const [c,t] of Object.entries(v.sides[s].conditions||{})) info.push(['', `${ES.cond[c]||c} ${who} · ${t} t`]);
-  if (v.sides[0].megaUsed) info.push(['', 'Tu Mega ya usada']); if (v.sides[1].megaUsed) info.push(['', 'Mega rival ya usada']);
-  $('#fieldinfo').innerHTML = info.map(([c,x])=>`<span class="${c}">${esc(x)}</span>`).join('');
+  // rótulos del campo (v52): icono, color de su tipo y los turnos que quedan aparte
+  const clima = /rain|primordial/.test(W) ? 'lluvia' : /sunny|desolate/.test(W) ? 'sol' : /sand/.test(W) ? 'arena' : /snow|hail/.test(W) ? 'nieve' : '';
+  if (f.weather) info.push([`cl ${clima}`, ES.weather[f.weather]||f.weather, f.weatherTurns]);
+  if (f.terrain) info.push([`te ${['grassy', 'electric', 'psychic', 'misty'].find(t => T.startsWith(t)) || ''}`, ES.terrain[f.terrain]||f.terrain, f.terrainTurns]);
+  if (f.trickroom) info.push(['tr', 'Espacio Raro', f.trickroom]);
+  for (const [s, who] of [[0,'mio'],[1,'riv']]) for (const [c,t] of Object.entries(v.sides[s].conditions||{}))
+    info.push([`co ${who} ${/tailwind/i.test(c) ? 'viento' : /reflect|lightscreen|auroraveil/i.test(c) ? 'muro' : ''}`, `${ES.cond[c]||c} ${s ? 'rival' : 'tuyo'}`, t]);
+  if (v.sides[0].megaUsed) info.push(['mg', 'Tu Mega usada', null]); if (v.sides[1].megaUsed) info.push(['mg riv', 'Mega rival usada', null]);
+  $('#fieldinfo').innerHTML = info.map(([c, x, t]) => `<span class="fch ${c}">${esc(x)}${t != null ? `<b>${esc(t)}</b>` : ''}</span>`).join('');
   const rv = POS.rival.length > 34 ? POS.rival.slice(0, 32) + '…' : POS.rival;
-  $('#kindbadge').textContent = `${POS.focus ? '🎯 ' + POS.focus.label + ' · ' : ''}${POS.review ? '🔁 ' : ''}${ES.kind[POS.kind]||POS.kind} · turno ${POS.turn} · vs ${rv}${POS.realistic ? ' · realista' : ''}`; $('#kindbadge').title = POS.rival;
+  $('#kindbadge').textContent = `${POS.focus ? '🎯 ' + POS.focus.label + ' · ' : ''}${POS.amenaza ? '🛡 vs ' + POS.amenaza + ' · ' : ''}${POS.review ? '🔁 ' : ''}${ES.kind[POS.kind]||POS.kind} · turno ${POS.turn} · vs ${rv}${POS.realistic ? ' · realista' : ''}`; $('#kindbadge').title = POS.rival;
   drawTeamBar();
 }
 /* ---------------- banquillos de ambos equipos ---------------- */
@@ -81,7 +95,7 @@ function drawTeamBar(){
 }
 function showTip(e, m, mine){
   const t = $('#tip');
-  const types = (m.types||[]).map(x=>`<img src="${SD}types/${x}.png" alt="${x}" onerror="this.replaceWith('${x} ')">`).join('');
+  const types = (m.types||[]).map(tipoPill).join('');
   let h = `<b>${esc(m.name)}</b><span class="types">${types}</span><br>`;
   h += `<span class="k">Habilidad:</span> ${esc(m.ability||'?')}<br><span class="k">Objeto:</span> ${esc(m.item||'—')}<br>`;
   if (m.psyProtected) h += `<span style="color:#ff8fd0">En el suelo con Campo Psíquico: inmune a Fake Out y a la prioridad</span><br>`;
@@ -99,7 +113,15 @@ function showTip(e, m, mine){
   t.style.left = Math.min(e.clientX+16, innerWidth-r.width-10)+'px';
   t.style.top = Math.min(e.clientY+16, innerHeight-r.height-10)+'px';
 }
-function hideTip(){ $('#tip').style.display='none'; }
+function hideTip(){ $('#tip').style.display='none'; $('#tip').classList.remove('arriba'); }
+/* v54: un recuadro encima de un elemento (el daño de un ataque) */
+function tipEncima(el, html){
+  const t = $('#tip'), z = typeof ZOOM === 'function' ? ZOOM() : 1;
+  t.innerHTML = html; t.classList.add('arriba'); t.style.display = 'block';
+  const r = el.getBoundingClientRect(), q = t.getBoundingClientRect();
+  t.style.left = Math.max(8, Math.min(r.left + r.width / 2 - q.width / 2, innerWidth / z - q.width - 8)) + 'px';
+  t.style.top = (r.top - q.height - 8 >= 4 ? r.top - q.height - 8 : r.bottom + 8) + 'px';
+}
 
 /* ---------------- controles (como en Showdown) ---------------- */
 function foeName(t){ const f=POS.view.sides[1].pokemon.find(m=>m.active && m.slot===t-1); return f?f.name:'rival '+t; }
@@ -132,6 +154,15 @@ function drawControls(){
         <span class="ty">${esc(TYPE_ES[mv.type] || mv.type)}</span><span>${esc(ES.cat[mv.category] || mv.category)}</span>
         ${info ? `<span>${info}</span>` : ''}<span class="pp">${mv.pp}/${mv.maxpp}</span></div>`;
       b.title = mv.desc || '';
+      // v54: el daño aproximado a cada rival, al pasar el ratón
+      const dm = Object.values(mv.dmg || {});
+      if (dm.length) {
+        b.title = '';
+        const html = `<div class="dmgtip" style="--tc:${col}"><small>Daño aprox. (sin crítico)</small>${dm.map(d => `<span><b>${esc(d.name)}</b><i>${d.lo === d.hi ? d.hi : d.lo + '–' + d.hi} %</i>${d.ko ? `<em class="${d.ko}">${d.ko === 'seguro' ? 'KO' : 'KO posible'}</em>` : ''}</span>`).join('')}${mv.desc ? `<small class="ds">${esc(mv.desc)}</small>` : ''}</div>`;
+        let tm = null;
+        b.onmouseenter = () => { if (b.disabled) return; tm = setTimeout(() => tipEncima(b, html), 250); };
+        b.onmouseleave = () => { clearTimeout(tm); hideTip(); };
+      }
       b.insertAdjacentHTML('beforeend', moveBadge(me, mv));
       b.onclick = () => chooseMove(slot, mv.id);
       grid.appendChild(b);

@@ -22,7 +22,7 @@ def _app(tmp_path):
 
 def test_ajustes_guardan_nombres_con_espacios(tmp_path):
     app = _app(tmp_path)
-    assert app.ajustes() == {"showdown": [], "reloj": True, "sprites": "animados"}
+    assert app.ajustes() == {"showdown": [], "reloj": True, "sprites": "animados", "animaciones": True, "letra": 1, "fondo": "bg-elite4drake.jpg"}
     a = app.set_ajustes({"showdown": "Ho-oh is good, xroob", "reloj": False})
     assert a["showdown"] == ["Ho-oh is good", "xroob"] and a["reloj"] is False
     assert app.ajustes()["showdown"] == ["Ho-oh is good", "xroob"]
@@ -46,7 +46,7 @@ def test_mis_partidas_busca_tus_repeticiones_y_sabe_tu_lado(tmp_path, monkeypatc
     monkeypatch.setattr(urllib.request, "urlopen", falso)
     (tmp_path / "partidas_analizadas.json").write_text(json.dumps(["gen9championsvgc2026regmd-1"]))
     r = app.mis_partidas()
-    assert all("user=xroob" in u for u in pedidas)
+    assert all("user=xroob" in u for u in pedidas if "search.json" in u)      # (las demás: el equipo rival, en segundo plano)
     assert [p["id"] for p in r["partidas"]] == ["gen9championsvgc2026regmd-2", "gen9championsvgc2026regmd-1"]   # la privada no
     assert r["partidas"][0]["lado"] == "p1" and r["partidas"][0]["rival"] == "Otro"
     assert r["partidas"][1]["lado"] == "p2" and r["partidas"][1]["analizada"]
@@ -60,3 +60,35 @@ def test_rating_unico_pesa_por_decisiones(tmp_path):
     g = rt.general()
     assert g["r"] == round((1700 * 3 + 1500 * 1) / 4)
     assert g["n"] == 4 and len(g["hist"]) == 4
+
+
+def test_enlaces_pegados_varios_y_privados():
+    from vgclab.app import App
+    t = ("https://replay.pokemonshowdown.com/gen9championsvgc2026regmdbo3-2726786418-abc123pw\n"
+         "replay.pokemonshowdown.com/gen9championsvgc2026regmdbo3-2726786419?p=zzz9 "
+         "https://replay.pokemonshowdown.com/gen9championsvgc2026regmdbo3-2726786420 "
+         "https://replay.pokemonshowdown.com/gen9championsvgc2026regmdbo3-2726786418-abc123pw")
+    assert App.ids_de_texto(t) == ["gen9championsvgc2026regmdbo3-2726786418-abc123pw",
+                                   "gen9championsvgc2026regmdbo3-2726786419-zzz9pw",
+                                   "gen9championsvgc2026regmdbo3-2726786420"]
+    log = "|j|☆xRoob\n|player|p1|Rival Uno|1\n|player|p2|xRoob|2\n|t:|1794600000\n"
+    d = App._datos_log(log, ["xroob"])
+    assert d["lado"] == "p2" and d["rival"] == "Rival Uno" and d["t"] == 1794600000
+    assert App._datos_log(log, ["otro"])["lado"] is None
+
+
+def test_info_de_log_equipo_rival_y_ganador():
+    from vgclab.app import App
+    log = "|player|p1|xroob|1\n|player|p2|Rival|2\n|poke|p1|Latios, L50|\n|poke|p2|Charizard, L50, F|\n|poke|p2|Whimsicott, L50|\n|win|xroob\n"
+    assert App._info_de_log(log, "p1", "xroob") == {"equipo": ["Charizard", "Whimsicott"], "gano": True}
+    assert App._info_de_log(log, "p2", "Rival") == {"equipo": ["Latios"], "gano": False}
+
+
+def test_logros_y_semana(tmp_path):
+    from vgclab import logros
+    assert len(logros.LOGROS) == 42 and len({x["medalla"] for x in logros.LOGROS}) == 42
+    app = _app(tmp_path)
+    e = logros.estado(app)
+    assert e["total"] == 42 and e["nuevos"] == []
+    s = logros.resumen_semana(app)
+    assert s["ejercicios"] == 0

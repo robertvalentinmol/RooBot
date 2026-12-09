@@ -313,7 +313,9 @@ function card(set, dex, mine) {
 	const c = {
 		name: sp.name, baseSpecies: sp.baseSpecies, spriteid: sp.spriteid, baseSpriteid: dex.species.get(sp.baseSpecies).spriteid,
 		types: sp.types, item: dex.items.get(set.item).name || '', ability: dex.abilities.get(set.ability).name,
-		baseSpe: sp.baseStats.spe, mega: mega ? { name: mega.name, types: mega.types, baseSpe: mega.baseStats.spe, ability: Object.values(mega.abilities)[0] } : null,
+		baseSpe: sp.baseStats.spe, mega: mega ? { name: mega.name, types: mega.types, baseSpe: mega.baseStats.spe, ability: Object.values(mega.abilities)[0],
+			baseStats: mega.baseStats, spriteid: mega.spriteid } : null,
+		baseStats: sp.baseStats, itemNum: set.item ? (dex.items.get(set.item).spritenum ?? null) : null,
 		moves: set.moves.map(m => { const mv = dex.moves.get(m); return { id: mv.id, name: mv.name, type: mv.type, category: mv.category, basePower: mv.basePower,
 			priority: mv.priority, desc: mv.shortDesc || mv.desc || '' }; }),
 	};
