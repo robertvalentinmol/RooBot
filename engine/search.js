@@ -885,7 +885,7 @@ function searchInner(req, encodeLeaf = null) {
 		const snap = JSON.stringify(State.serializeBattle(built.b));
 		const seedsPerWorld = Math.max(1, Math.round(S / worlds.length));
 		for (let k = 0; k < seedsPerWorld; k++) {
-			const seed = seedFor(w * 1000 + k);
+			const seed = seedFor(w * 1000 + k + (req.seedOffset | 0));   // seedOffset: otra tanda independiente (comprobación)
 			for (let i = 0; i < ours.length; i++) {
 				if (onlyRows && !onlyRows.has(i)) continue;
 				if ((task++ % nShards) !== shard) continue;

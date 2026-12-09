@@ -39,7 +39,7 @@ from .veredicto import LOSS_ERROR
 from . import sprites
 
 WEB = ROOT / "web"
-APP_VERSION = "46"
+APP_VERSION = "47"
 
 
 def toid(s: str) -> str:
@@ -673,7 +673,7 @@ class App:
         """Mientras piensas tu jugada, la app ya simula la posición (y, en un final, las mejores jugadas hasta el
         final). Al confirmar sólo falta tu jugada si no estaba entre las candidatas: el veredicto sale casi al momento
         y es el mismo que si se calculara entonces (mismos mundos y semillas)."""
-        pre = {"event": threading.Event()}
+        pre = {"event": threading.Event(), "event2": threading.Event()}
         entry["pre"] = pre
         self._prep_n = gen = getattr(self, "_prep_n", 0) + 1
 
@@ -687,6 +687,19 @@ class App:
                 pre["error"] = str(e)
             finally:
                 pre["event"].set()
+            # la segunda opinión (las 3 mejores jugadas mirando dos turnos), para comprobar un error sin esperar
+            try:
+                with self._prep_lock:
+                    if gen == self._prep_n and pre.get("raw") and not self._is_endgame(entry["pos"]["state"]):
+                        r1 = self.pool.resolve(pre["raw"])
+                        M1, c1 = r1["matrix"], r1["col"]
+                        q1 = [sum(M1[i][j] * c1[j] for j in range(len(c1))) for i in range(len(M1))]
+                        pre["raw2t"] = self._raw_2t(pre["worlds"], [], self.K, self.SEEDS,
+                                                    self._top_filas(q1, set(r1.get("bad_rows", []))))
+            except Exception:
+                pass
+            finally:
+                pre["event2"].set()
             if despues and gen == self._prep_n:       # después, lo siguiente (p. ej. la próxima posición)
                 despues()
         threading.Thread(target=run, daemon=True).start()
@@ -842,6 +855,72 @@ class App:
                     pass
         return out
 
+    OTRA_TANDA = 500      # desplazamiento de semillas de la segunda opinión (otra tanda independiente)
+
+    def _segunda_opinion(self, state, worlds2, raw2, extras, K, seeds, choice_rows, aceptable):
+        """El mismo análisis con otros mundos posibles y otras tiradas. Devuelve su valoración (para V.confirmar)."""
+        if raw2 is None:
+            res2 = self.pool.search(worlds2, K=K, Kopp=K, seeds=seeds, extra_ours=extras, mega_policy="free",
+                                    seed_offset=self.OTRA_TANDA)
+        else:
+            falta = [x for x in extras if not any(o["choice"] == x["choice"] for o in raw2["ours"])]
+            if falta:
+                extra = self.pool.search_raw(worlds2, K=K, Kopp=K, seeds=seeds, extra_ours=falta, mega_policy="free",
+                                             only_rows=list(range(len(raw2["ours"]), len(raw2["ours"]) + len(falta))),
+                                             seed_offset=self.OTRA_TANDA)
+                raw2 = self.pool.merge(raw2, extra)
+            res2 = self.pool.resolve(raw2)
+        ours2, M2, col2 = res2["ours"], res2["matrix"], res2["col"]
+        bad2 = set(res2.get("bad_rows", []))
+        q2 = [sum(M2[i][j] * col2[j] for j in range(len(col2))) for i in range(len(M2))]
+        filas = [i for i, o in enumerate(ours2) if o["choice"] in choice_rows and i not in bad2]
+        if not filas:
+            return None
+        mine2 = max(filas, key=lambda i: q2[i])
+        return self._valorar(state, worlds2, extras, K, res2, mine2, aceptable)
+
+    @staticmethod
+    def _top_filas(q, bad, n=3):
+        return sorted(i for i in sorted((i for i in range(len(q)) if i not in bad), key=lambda i: -q[i])[:n])
+
+    def _raw_2t(self, worlds, extras, K, seeds, filas):
+        return self.pool.search_raw(worlds, K=K, Kopp=K, seeds=seeds, extra_ours=extras, mega_policy="free",
+                                    lookahead={"K2": 3}, only_rows=filas, seed_offset=self.OTRA_TANDA)
+
+    def _opinion_2t(self, worlds, res, q, mine, extras, K, seeds, aceptable, previo=None):
+        """Segunda opinión mirando DOS turnos: tu jugada y las 3 mejores, contra todas las respuestas del rival, y en
+        cada caso un turno más (mini-juego 3×3). Se compara con la estrategia del rival de la primera búsqueda.
+        previo: lo ya calculado mientras pensabas (las 3 mejores); entonces sólo falta tu fila."""
+        ours, col = res["ours"], res["col"]
+        bad = set(res.get("bad_rows", []))
+        filas = sorted(set(self._top_filas(q, bad)) | {mine})
+        mismos = lambda r: [o["choice"] for o in r["ours"]][:len(ours)] == [o["choice"] for o in ours][:len(r["ours"])]
+        fS, fN = {}, {}
+        if previo and mismos(previo):
+            for i in filas:
+                if i < len(previo["ours"]) and any(previo["N"][i]):
+                    fS[i], fN[i] = previo["S"][i], previo["N"][i]
+        falta = [i for i in filas if i not in fS]
+        if falta:
+            extra = self._raw_2t(worlds, extras, K, seeds, falta)
+            if not mismos(extra):
+                return None                            # (no debería pasar: mismos mundos, mismos candidatos)
+            for i in falta:
+                fS[i], fN[i] = extra["S"][i], extra["N"][i]
+        q2 = {}
+        for i in filas:
+            tot = [(fS[i][j] / fN[i][j], col[j]) for j in range(len(col)) if fN[i][j]]
+            w = sum(c for _, c in tot)
+            if w > 0.5:
+                q2[i] = sum(v * c for v, c in tot) / w
+        if mine not in q2 or len(q2) < 2:
+            return None
+        best2 = max(q2, key=q2.get)
+        loss2 = max(0.0, q2[best2] - q2[mine])
+        verdict, tone, pts, prudent = V.veredicto(
+            loss2, 0.0, lambda: self._plan_vs_attack(ours[mine]["choice"], ours[best2]["choice"]), aceptable)
+        return {"verdict": verdict, "tone": tone, "pts": pts, "prudent": prudent, "loss": loss2, "best": best2}
+
     def evaluate(self, pid: str, choice: str, label: str) -> Dict[str, Any]:
         with self._primer_plano():
             return self._evaluate(pid, choice, label)
@@ -878,6 +957,19 @@ class App:
         v = self._valorar(state, worlds, extras, K, res, mine, V.ACEPTABLE, eg_cache)
         q, valid, best, la, loss = v["q"], v["valid"], v["best"], v["la"], v["loss"]
         verdict, tone, pts, prudent = v["verdict"], v["tone"], v["pts"], v["prudent"]
+        dudosa = False
+        if tone == "bad" and not prudent and not la:       # antes de llamarlo error, se repite el cálculo
+            try:
+                previo = None
+                if pre and pre.get("event2"):
+                    pre["event2"].wait(timeout=90)
+                    previo = pre.get("raw2t")
+                v2 = self._opinion_2t(worlds, res, q, mine, extras, K, self.SEEDS, V.ACEPTABLE, previo=previo)
+                if v2:
+                    verdict, tone, pts, dudosa = V.confirmar((verdict, tone, pts, prudent),
+                                                             (v2["verdict"], v2["tone"], v2["pts"], v2["prudent"]))
+            except Exception as e:
+                print("segunda opinión:", e)
         order = sorted(range(len(col)), key=lambda j: -col[j])
         replies = [j for j in order if col[j] >= 0.05][:4] or order[:1]
         rep = [{"choice": res["theirs"][j]["choice"], "w": col[j]} for j in replies]
@@ -903,23 +995,23 @@ class App:
         if prudent:
             why.insert(0, self._prudent_line(loss))
         try:
-            resumen = resumen_posicion(ours, q, mine, best, tone, out_mine, out_best, la=la, prudente=prudent)
+            resumen = resumen_posicion(ours, q, mine, best, tone, out_mine, out_best, la=la, prudente=prudent, dudosa=dudosa)
         except Exception:
             resumen = why[:2]
         self._log(entry["pos"]["kind"], entry["rival"], label, ours[best]["label"], pts, loss, secs)
         try:
-            cats = classify(ours[mine]["label"], ours[best]["label"], tone == "good" or prudent, out_mine, out_best)
+            cats = classify(ours[mine]["label"], ours[best]["label"], tone == "good" or prudent or dudosa, out_mine, out_best)
         except Exception:
             cats = []
         if not entry.get("cats_done"):
             entry["cats_done"] = True
             self.debil.record("repaso" if entry.get("review_id") else "ejercicio", entry["pos"]["kind"], cats)
         rating = None
-        if not entry.get("review_id") and not entry.get("rated") and not prudent:
+        if not entry.get("review_id") and not entry.get("rated") and not prudent and not dudosa:
             entry["rated"] = True
             diff = entry.get("difficulty") or difficulty_from(q, [o.get("prior", 0) for o in ours], valid)
             rating = self.rating.update("tactico", diff, pts)
-        review = self._after_eval(entry, "good" if prudent else tone, label, ours[best]["label"], loss,
+        review = self._after_eval(entry, "good" if prudent or dudosa else tone, label, ours[best]["label"], loss,
                                   {"tipo": entry["pos"]["kind"], "pos": entry["pos"]})
         core = self._core_matrix(v["exp_res"], mine, best)
         return {"core": core, "verdict": verdict, "tone": tone, "points": pts, "loss": round(loss, 3), "seconds": round(secs),
@@ -928,7 +1020,7 @@ class App:
                 "realistic": bool(entry.get("realistic")), "review": review, "experiencia": v["experiencia"],
                 "endgame": bool(la), "value2": round(la["value"], 3) if la else None,
                 "rating": rating, "critical": entry.get("critical"), "cats": cats, "focus": entry.get("focus"),
-                "prudente": prudent}
+                "prudente": prudent, "dudosa": dudosa}
 
     def _move_info(self, sim) -> Dict[str, Any]:
         """Tipo y categoría de los movimientos del turno simulado (para animarlos). Llamar con self.lock tomado."""
@@ -1315,6 +1407,22 @@ class App:
         v = self._valorar(state, worlds, extras, K, res, mine, V.IMPRECISION)
         best, best1, la, loss, lp = v["best"], v["best1"], v["la"], v["loss"], v["lp"]
         verdict, tone, pts, prudent = v["verdict"], v["tone"], v["pts"], v["prudent"]
+        dudosa = False
+        if tone == "bad" and not prudent and not la and not os.environ.get("ROOBOT_SIN_COMPROBAR"):
+            # antes de llamarlo error, otra opinión: otros mundos posibles (de su hoja) y otras tiradas
+            try:
+                if os.environ.get("ROOBOT_COMPROBAR", "2t") == "2t":
+                    v2 = self._opinion_2t(worlds, res, q, mine, extras, K, seeds, V.IMPRECISION)
+                else:                                  # (para comparar: otra tanda con otros mundos)
+                    with self.lock:
+                        w2 = self.pool.main.call("realistic_worlds", state=state, sheet=sheet, n=nw,
+                                                 seed=(wseed * 7919 + 17) % 10 ** 6 + 1)["worlds"]
+                    v2 = self._segunda_opinion(state, w2, None, extras, K, seeds, {x["choice"] for x in extras}, V.IMPRECISION)
+                if v2:
+                    verdict, tone, pts, dudosa = V.confirmar((verdict, tone, pts, prudent),
+                                                             (v2["verdict"], v2["tone"], v2["pts"], v2["prudent"]))
+            except Exception as e:
+                print("segunda opinión:", e)
         order = sorted(range(len(col)), key=lambda j: -col[j])
         reps = [{"choice": res["theirs"][j]["choice"], "w": col[j]} for j in order if col[j] >= 0.05][:4] or \
                [{"choice": res["theirs"][order[0]]["choice"], "w": 1}]
@@ -1332,11 +1440,11 @@ class App:
         if partial:
             why.insert(0, f"Ojo: {d['reason']}. Para no penalizarte, tu jugada se evalúa con la mejor opción posible para ese Pokémon.")
         try:
-            resumen = resumen_posicion(ours, q, mine, best, tone, out_mine, out_best, la=la, prudente=prudent)
+            resumen = resumen_posicion(ours, q, mine, best, tone, out_mine, out_best, la=la, prudente=prudent, dudosa=dudosa)
         except Exception:
             resumen = why[:2]
         try:
-            cats = classify(ours[mine]["label"], ours[best]["label"], tone == "good" or prudent, out_mine, out_best)
+            cats = classify(ours[mine]["label"], ours[best]["label"], tone == "good" or prudent or dudosa, out_mine, out_best)
         except Exception:
             cats = []
         raw = None
@@ -1350,7 +1458,7 @@ class App:
         return {"_raw": raw, "experiencia": v["experiencia"], "turn": d["turn"], "skipped": False, "partial": partial, "verdict": verdict, "tone": tone, "points": pts,
                 "loss": round(loss, 3), "mine": ours[mine]["label"], "best": ours[best]["label"], "why": why, "resumen": resumen,
                 "options": v["options"], "expected": v["expected"], "value": round(res["value"], 3), "realistic": True,
-                "endgame": bool(la), "world": worlds[0], "cats": cats, "prudente": prudent}
+                "endgame": bool(la), "world": worlds[0], "cats": cats, "prudente": prudent, "dudosa": dudosa}
 
     def _analyze_replay(self, entry) -> None:
         parsed = entry["parsed"]

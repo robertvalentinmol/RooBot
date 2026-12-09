@@ -668,7 +668,7 @@ def _ganar(q: float) -> int:
 
 def resumen_posicion(ours: List[Dict[str, Any]], q: Dict[int, float], mine: int, best: int, tone: str,
                      om: Dict[str, Any], ob: Optional[Dict[str, Any]], la: Optional[Dict[str, Any]] = None,
-                     prudente: bool = False) -> List[str]:
+                     prudente: bool = False, dudosa: bool = False) -> List[str]:
     """Como mucho 3 líneas: qué era lo mejor, por qué (quién cae o aguanta) y cuánto se gana con cada una."""
     lab = lambda i: jugada_corta(ours[i]["label"])
     if la:
@@ -679,6 +679,9 @@ def resumen_posicion(ours: List[Dict[str, Any]], q: Dict[int, float], mine: int,
         pb, pm = _ganar(q[best]), _ganar(q[mine])
         cifras = (f"Opciones de ganar: ≈**{pb} %** con la mejor; ≈{pm} % con la tuya." if best != mine and pb != pm
                   else f"Opciones de ganar tras el turno: ≈{pm} %.")
+    if dudosa:
+        return [f"Puede que **{lab(best)}** fuera mejor, pero no está claro.",
+                "Mirando dos turnos la diferencia se reduce o desaparece: no cuenta como fallo."]
     if prudente:
         return [f"Lo mejor según el cálculo: **{lab(best)}**.",
                 "Tu jugada prepara el turno siguiente y el cálculo, que mira un solo turno, puede quedarse corto: no cuenta como fallo."]

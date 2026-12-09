@@ -104,7 +104,7 @@ class EnginePool:
                    mega_policy: str = "asap", extra_ours: Optional[list] = None,
                    extra_theirs: Optional[list] = None, engines: Optional[List["Engine"]] = None,
                    lookahead: Optional[dict] = None, only_rows: Optional[list] = None,
-                   only_cols: Optional[list] = None, endgame: Optional[dict] = None) -> Dict[str, Any]:
+                   only_cols: Optional[list] = None, endgame: Optional[dict] = None, seed_offset: int = 0) -> Dict[str, Any]:
         """Simula las celdas repartiendo el trabajo entre procesos y devuelve las sumas sin resolver
         (S = suma de valores, N = simulaciones por celda). Ver search()."""
         engs = engines or self.engines
@@ -116,7 +116,8 @@ class EnginePool:
                              **({"lookahead": lookahead} if lookahead else {}),
                              **({"endgame": endgame} if endgame else {}),
                              **({"onlyRows": only_rows} if only_rows is not None else {}),
-                             **({"onlyCols": only_cols} if only_cols is not None else {}))
+                             **({"onlyCols": only_cols} if only_cols is not None else {}),
+                             **({"seedOffset": seed_offset} if seed_offset else {}))
             for i, e in enumerate(engs)
         ]
         parts = [f.result() for f in futs]
@@ -174,7 +175,7 @@ class EnginePool:
                mega_policy: str = "asap", extra_ours: Optional[list] = None,
                extra_theirs: Optional[list] = None, engines: Optional[List["Engine"]] = None,
                lookahead: Optional[dict] = None, only_rows: Optional[list] = None,
-               only_cols: Optional[list] = None, endgame: Optional[dict] = None) -> Dict[str, Any]:
+               only_cols: Optional[list] = None, endgame: Optional[dict] = None, seed_offset: int = 0) -> Dict[str, Any]:
         """Rellena la matriz KxK repartiendo el trabajo entre procesos y la resuelve.
 
         extra_ours / extra_theirs: jugadas concretas a incluir sí o sí (especificación por ranura,
@@ -184,7 +185,7 @@ class EnginePool:
         return self.resolve(self.search_raw(worlds, K=K, Kopp=Kopp, seeds=seeds, mega_policy=mega_policy,
                                             extra_ours=extra_ours, extra_theirs=extra_theirs, engines=engines,
                                             lookahead=lookahead, only_rows=only_rows, only_cols=only_cols,
-                                            endgame=endgame))
+                                            endgame=endgame, seed_offset=seed_offset))
 
     def close(self):
         for e in self.engines:

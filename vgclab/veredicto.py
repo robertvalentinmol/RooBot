@@ -90,3 +90,20 @@ def tipos_por_ranura(choice: str, es_estado: Callable[[str], bool], plan_dmg: Se
         else:
             out.append("nada")
     return out
+
+
+DUDOSA = "Dudosa: mirando dos turnos, no está claro que sea un error"
+
+
+def confirmar(v1: Tuple[str, str, int, bool], v2: Tuple[str, str, int, bool]) -> Tuple[str, str, int, bool]:
+    """Antes de llamar «error» a una jugada se mira otra vez, ahora dos turnos (v2: tu jugada y las 3 mejores, con
+    otras tiradas). En tu revisión de 52 jugadas de 1500+ esto bajó los errores falsos de 15 a 10 sin perder aciertos.
+    Sólo es error si las dos veces lo es (con los puntos de la media). Si la segunda no lo ve, es «dudosa»: no cuenta
+    como fallo, no va a tus errores ni mueve el rating. Devuelve (texto, tono, puntos, dudosa)."""
+    t1, tone1, p1, _ = v1
+    _, tone2, p2, prud2 = v2
+    if tone1 != "bad":
+        return t1, tone1, p1, False
+    if tone2 == "bad" and not prud2:
+        return t1, "bad", round((p1 + p2) / 2), False
+    return DUDOSA, "ok", max(70, round((p1 + p2) / 2)), True

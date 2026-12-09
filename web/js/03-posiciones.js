@@ -241,7 +241,7 @@ function showResult(r){
   const mood = r.tone === 'good' ? 'good' : r.tone === 'ok' ? 'ok' : 'bad';
   const said = {
     good: pickOf(['¡Bien visto!', '¡Eso es!', 'Buena lectura.'], POS.id) + (best && !best.mine ? ' Había otra igual de buena.' : ''),
-    ok: r.prudente ? 'Discutible: tu jugada prepara el turno siguiente. ¿Rinde de verdad?' : 'Casi: la diferencia es pequeña.',
+    ok: r.dudosa ? 'Dudosa: mirando dos turnos no está claro que sea un error.' : r.prudente ? 'Discutible: tu jugada prepara el turno siguiente. ¿Rinde de verdad?' : 'Casi: la diferencia es pequeña.',
     bad: pickOf(['Uy, esta costaba.', 'Aquí se escapaba algo.', 'Ésta tenía trampa.'], POS.id),
   }[mood];
   const play = lbl => esc(lbl || '').split(' | ').map(x => `<div>${x.replace(/^([^:]+):/, '<b>$1:</b>')}</div>`).join('');
