@@ -49,7 +49,7 @@ function drawPlan(f){
     `<li><b>${esc(a.foe)}</b>${a.meta ? ` <small class="muted">en el ${a.meta} % de los equipos</small>` : ''}
       <div>Pega fuerte a <b>${a.hits} de tus 6</b>${a.move ? ` (${esc(a.move)} a ${esc(a.target)}: ${dmgTxt(a.dmg)})` : ''}.</div>
       <div class="ans">Respuesta: <b>${esc(a.answer.mon)}</b>${a.answer.move ? ` con ${esc(a.answer.move)}` : ''} (${dmgTxt(a.answer.pct)})</div>
-      <button class="btn sm noprint" data-threat="${esc(a.base || a.foe)}">Entrenar contra él ▸</button></li>`).join('') + '</ul>'
+</li>`).join('') + '</ul>'
     : '<p class="muted">Ningún Pokémon frecuente amenaza a varios de los tuyos a la vez.</p>') + '</div></div>';
   // velocidades
   const sp = (f.speeds || []).slice(0, 16);
@@ -58,7 +58,6 @@ function drawPlan(f){
   h += `<div class="pl-sec"><h4>Mis notas</h4><textarea id="planNotes" placeholder="Tu plan con tus palabras: qué vigilar, qué hacer el turno 1, cómo cerrar…">${esc(f.notes || '')}</textarea><div class="muted noprint" id="notesState" style="font-size:11.5px;margin-top:4px"></div></div>`;
   b.innerHTML = h;
   b.querySelectorAll('.pl-ch').forEach(el => el.appendChild(iconImg(f.cards[+el.dataset.i])));
-  b.querySelectorAll('[data-threat]').forEach(el => el.onclick = () => trainThreat(el.dataset.threat));
   $('#planNotes').oninput = () => {
     clearTimeout(NOTESAVE); $('#notesState').textContent = 'Guardando…';
     NOTESAVE = setTimeout(async () => {

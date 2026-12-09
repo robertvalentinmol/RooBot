@@ -10,8 +10,7 @@ async function loadHistory(){
       html += `<div class="chip rt"><div class="big"><b>${rt.general.r}</b><span>rating</span></div>${wk(rt.general.week).trim()}</div>`;
     }
     $('#hist').innerHTML = html;
-    $('#repasoCnt').textContent = rp.pendientes ? rp.pendientes : '';
-    $('#repasoCnt').title = rp.total ? `${rp.pendientes} pendientes de ${rp.total} guardados` : '';
+
   } catch(e){}
 }
 /* selectores de equipo por secciones: tus equipos, los de torneos (y ladder) y el resto de la regulación */
@@ -33,8 +32,7 @@ function fillTeams(teams){
   }
 }
 /* añadir un equipo tuyo desde pokepast.es (o el texto de Showdown) */
-function addTeamForm(box){
-  const f = box.querySelector('#eqAdd');
+function addTeamForm(f){
   if (!f) return;
   f.innerHTML = `<textarea id="eqSrc" rows="3" placeholder="Enlace de pokepast.es (https://pokepast.es/…) o el equipo en texto de Showdown"></textarea>
     <div class="row"><input id="eqName" placeholder="Nombre (opcional)" maxlength="80"><button class="btn primary" id="eqGo">Añadir</button><button class="btn" id="eqCancel">Cancelar</button></div>
@@ -48,7 +46,8 @@ function addTeamForm(box){
       fillTeams((await api('/api/teams')).teams);
       $('#team').value = r.path; try { localStorage.setItem('vgclab.team', r.path); } catch(e){}
       setStatus(`Equipo añadido: <b>${esc(r.name)}</b>${r.notas && r.notas.length ? ' · ' + esc(r.notas.join('; ')) : ''}`);
-      showHome();
+      f.hidden = true; f.innerHTML = '';
+      PLAN = null; enterPlan();
     } catch(e){ msg.className = 'bad'; msg.textContent = e.message || String(e); $('#eqGo').disabled = false; }
   };
 }
@@ -61,18 +60,18 @@ async function init(){
   fillTeams(teams);
   $('.brand').onclick = () => goNav('inicio');
   if (saved && teams.some(t=>t.path===saved)) mine.value = saved;
-  mine.onchange = () => { try { localStorage.setItem('vgclab.team', mine.value); } catch(e){} };
+  mine.onchange = () => {
+    try { localStorage.setItem('vgclab.team', mine.value); } catch(e){}
+    if ($('#planCard').style.display === 'block') { PLAN = null; enterPlan(); }
+  };
+  $('#eqNew2').onclick = () => addTeamForm($('#eqAdd2'));
   $('#newBtn').onclick = () => {
     if (SESSION && SESSION.active) return sessionNext();
     newExercise();
   };
   $('#rpGo').onclick = startReplay;
   $('#rival').addEventListener('change', () => { THREAT = null; });
-  $('#log').addEventListener('click', e => {
-    if (!e.target.closest('[data-unthreat]')) return;
-    e.preventDefault(); THREAT = null; const p = e.target.closest('.threat'); if (p) p.remove();
-    setStatus('Vuelves a rivales al azar.');
-  });
+
   $('#planRefresh').onclick = () => startPlan(true);
   $('#planPrint').onclick = () => window.print();
   $('#planSheet').onclick = teamListPDF;

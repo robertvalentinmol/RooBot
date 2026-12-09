@@ -39,7 +39,7 @@ from .veredicto import LOSS_ERROR
 from . import sprites
 
 WEB = ROOT / "web"
-APP_VERSION = "41"
+APP_VERSION = "42"
 
 
 def toid(s: str) -> str:
@@ -978,13 +978,15 @@ class App:
                 out.append(t["path"])
         return {"especie": base, "equipos": out}
 
-    def ficha_start(self, team: str, refresh: bool = False) -> Dict[str, Any]:
+    def ficha_start(self, team: str, refresh: bool = False, solo_cache: bool = False) -> Dict[str, Any]:
         if not team:
-            raise ValueError("Elige tu equipo arriba")
+            raise ValueError("Elige tu equipo en «Mi equipo»")
         key = self._ficha_key(team)
         f = self._plan_dir() / f"{key}.json"
         if f.exists() and not refresh:
             return {"ready": True, "ficha": json.loads(f.read_text(encoding="utf-8"))}
+        if solo_cache:
+            return {"ready": False, "ninguna": True}
         for pid, e in list(self.positions.items()):
             if e.get("kind") == "ficha" and e.get("key") == key and not e["event"].is_set():
                 return {"ready": False, "id": pid, "total": e["total"]}
@@ -2394,7 +2396,7 @@ def make_handler(app: App):
                 elif u.path == "/api/mis_partidas/analizar":
                     self._json(app.analizar_mis_partidas(body.get("team", ""), body.get("ids")))
                 elif u.path == "/api/ficha/start":
-                    self._json(app.ficha_start(body.get("team", ""), bool(body.get("refresh"))))
+                    self._json(app.ficha_start(body.get("team", ""), bool(body.get("refresh")), bool(body.get("solo_cache"))))
                 elif u.path == "/api/ficha/notes":
                     self._json(app.ficha_notes(body.get("key", ""), body.get("notes", "")))
                 elif u.path == "/api/session/save":

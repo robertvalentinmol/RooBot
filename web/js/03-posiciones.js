@@ -5,6 +5,7 @@ const MODES = {
   inicio:  {t: 'Entrenar', d: ''},
   sesion:  {t: 'Entrenar', d: 'La sesión de hoy.', b: 'Siguiente ▸'},
   progreso: {t: 'Mi progreso', d: '', b: 'Actualizar'},
+  estado:  {t: 'Estado de la app', d: 'Ajustes y lo que mide la app de sí misma.', b: 'Actualizar'},
   mixto:   {t: 'Posiciones', d: 'Elige la jugada de tus dos Pokémon.', b: 'Nueva posición'},
   lead:    {t: 'Posiciones', d: 'Turno 1: qué hacen tus leads.', b: 'Nueva posición'},
   medio:   {t: 'Posiciones', d: 'Un turno del medio de la partida.', b: 'Nueva posición'},
@@ -15,29 +16,21 @@ const MODES = {
   quiz:    {t: 'Velocidades y daños', d: '¿Quién se mueve antes? ¿Te deja KO?', b: 'Nueva pregunta'},
   replay:  {t: 'Tus partidas', d: 'Se buscan solas en Showdown; también puedes pegar una.', b: 'Actualizar'},
   revision: {t: 'Revisar la app', d: 'Tú decides quién tiene razón.', b: 'Siguiente desacuerdo'},
-  plan:    {t: 'Ficha del equipo', d: 'Cómo juega tu equipo y su hoja para el torneo.', b: 'Crear ficha'},
+  plan:    {t: 'Mi equipo', d: 'Con qué equipo entrenas, cómo juega y su hoja para el torneo.', b: 'Ver la ficha'},
 };
 const PHASES = ['mixto', 'lead', 'medio', 'final'];
 const PHASE = 'mixto';     // la app elige la fase: busca las posiciones donde más cuesta equivocarse
-const NAV_OF = {mixto: 'posiciones', lead: 'posiciones', medio: 'posiciones', final: 'posiciones', focus: 'progreso',
-  sesion: 'inicio', critica: 'posiciones', weak: 'progreso', revision: 'progreso'};
+// menú de 4: todo lo de entrenar cuelga de «Entrenar»
+const NAV_OF = {mixto: 'inicio', lead: 'inicio', medio: 'inicio', final: 'inicio', focus: 'inicio', posiciones: 'inicio', preview: 'inicio',
+  repaso: 'inicio', quiz: 'inicio', sesion: 'inicio', critica: 'inicio', weak: 'progreso', revision: 'progreso', estado: 'progreso'};
 /* entrenar contra una amenaza de la ficha: posiciones contra equipos que la llevan */
 let THREAT = null;
 function rivalFor(){
   if (THREAT && THREAT.equipos.length) return THREAT.equipos[Math.floor(Math.random() * THREAT.equipos.length)];
   return $('#rival').value;
 }
-async function trainThreat(especie){
-  try {
-    const r = await api('/api/rivales_con?especie=' + encodeURIComponent(especie));
-    if (!r.equipos.length) { setStatus(`No hay equipos con ${esc(especie)} en esta regulación.`); return; }
-    $('#rival').value = '';
-    THREAT = r;
-    goNav('posiciones', null, true);
-  } catch(e){ setStatus('⚠ ' + esc(e.message)); }
-}
 function threatNote(){
-  return THREAT ? `<p class="threat">🎯 Contra equipos con <b>${esc(THREAT.especie)}</b> (${THREAT.equipos.length}) · <a href="#" data-unthreat>quitar</a></p>` : '';
+  return THREAT ? `<p class="threat">🎯 Contra equipos con <b>${esc(THREAT.especie)}</b>, una amenaza de tu equipo.</p>` : '';
 }
 function goNav(k, phase, keepThreat){
   relojStop();
@@ -58,7 +51,6 @@ function markNav(kind){
   const m = MODES[kind] || MODES.mixto;
   const nav = NAV_OF[kind] || kind;
   for (const b of document.querySelectorAll('#rail .nav')) b.classList.toggle('on', b.dataset.kind === nav);
-  if (document.querySelector('#navMore .nav.on')) $('#navMore').open = true;
   $('#modeTitle').textContent = m.t; $('#modeDesc').textContent = m.d;
   if (m.b) $('#newBtn').textContent = m.b;
 }
@@ -89,7 +81,8 @@ async function newExercise(){
   if (kind === 'quiz') { showReplayMode(false); showPlanMode(false); showProgress(false); return newQuiz(); }
   if (kind === 'replay') { showPlanMode(false); showProgress(false); return enterReplay(); }
   if (kind === 'plan') { showProgress(false); return enterPlan(); }
-  if (kind === 'progreso') return enterProgress();
+  if (kind === 'progreso') return enterProgress(false);
+  if (kind === 'estado') return enterProgress(true);
   if (kind === 'revision') { showQuizMode(false); showReplayMode(false); showPlanMode(false); showProgress(false); return nextRevision(); }
   if (kind === 'sesion') return enterSession();
   showProgress(false);
@@ -201,24 +194,6 @@ function whyShort(lines, n = 3){
   return `<div class="why"><ul>${lines.map((l, i) => `<li${i >= n ? ' class="more"' : ''}>${md(l)}</li>`).join('')}</ul>` +
     (lines.length > n ? `<button class="morebtn" data-label="Ver las ${lines.length} razones">Ver las ${lines.length} razones</button>` : '') + '</div>';
 }
-function valueBar(q, lo, hi){
-  const pos = x => ((x-lo)/(hi-lo))*100, zero = pos(0), a = Math.min(zero, pos(q)), w = Math.abs(pos(q) - zero);
-  return `<div class="vbar" style="--z:${zero}%"><i style="left:${a}%;width:${Math.max(1,w)}%;background:${q>=0?'var(--good)':'var(--bad)'}"></i></div><small class="muted">${q>=0?'+':''}${q.toFixed(2)}</small>`;
-}
-/* tabla con las primeras N filas (más la tuya) y un botón para ver el resto */
-function topTable(head, rows, rowHTML, n){
-  const keep = new Set(rows.slice(0, n)); rows.forEach(o => { if (o.mine) keep.add(o); });
-  const extra = rows.length - keep.size;
-  return `<table>${head}${rows.map((o, i) => rowHTML(o, i, keep.has(o) ? '' : 'more')).join('')}</table>` +
-    (extra > 0 ? `<button class="morebtn" data-label="Ver las ${rows.length}">Ver las ${rows.length}</button>` : '');
-}
-const LEGEND_POS = `<details class="legend" data-key="legendPos" data-def="0"><summary>¿Qué significan los números?</summary>
-<ul><li><b>Valor</b>: cómo te va con cada opción contra la estrategia del rival, de −1 a +1, tras simular el turno muchas veces. 0 = igualado; ±0,1 ventaja pequeña; ±0,3 clara; ±0,5 o más grande (≈ un KO de diferencia).</li>
-<li><b>Equil.</b>: con qué frecuencia jugaría esa opción la estrategia óptima. Si hay varias con %, a veces conviene mezclar para no ser predecible.</li>
-<li><b>Pérdida</b> = valor de la mejor − valor de la tuya. Menos de 0,03 (o una jugada que la estrategia óptima usa) → correcta; menos de 0,20 → aceptable; de 0,20 a 0,35 → error; más → error grave. <b>Puntos</b>: 100 hasta 0,05 de pérdida y bajan hasta 0 en 0,50. La escala está comprobada con 160 partidas de jugadores de 1500+: por debajo de 0,20 la posición no empeora después de forma apreciable (es un matiz dentro del margen del cálculo); a partir de 0,20 sí.</li>
-<li><b>Lo que esperaba el rival</b>: con qué frecuencia jugaría cada respuesta su estrategia óptima.</li>
-<li>Diferencias de 0,03–0,05 son ruido de la simulación: fíjate en las razones del «¿Por qué?».</li></ul></details>`;
-
 function ratingHTML(rt){
   if (!rt) return '';
   const up = rt.delta >= 0;
@@ -228,7 +203,6 @@ function showResult(r){
   if (r.seconds !== undefined) sessionRecord({points: r.points, tone: r.tone});
   $('#resultCard').style.display='block';
   const box = $('#result'); box.style.display='block';
-  const qs = r.options.map(o=>o.q), lo=Math.min(...qs,-0.1), hi=Math.max(...qs,0.1);
   const best = r.options.find(o => o.best), mineO = r.options.find(o => o.mine);
   const mood = r.tone === 'good' ? 'good' : r.tone === 'ok' ? 'ok' : 'bad';
   const said = {
@@ -243,33 +217,7 @@ function showResult(r){
   if (best && !best.mine) h += `<div class="vplays"><div class="vp best"><span>Mejor jugada</span>${play(best.label)}</div><div class="vp"><span>Tu jugada</span>${play(mineO && mineO.label)}</div></div>`;
   const why = (r.why || []).filter(l => !/^La mejor jugada era/.test(l));
   h += `<h4 class="whyhead">Por qué</h4><div class="sumwhy">${whyShort(why, 2)}</div>${reviewHTML(r.review)}
-    <div class="row vnext"><button class="btn primary" data-next>${SESSION && SESSION.active ? 'Siguiente ▸' : 'Siguiente posición ▸'}</button><span class="muted">Intro = siguiente</span></div>
-    <h4 class="dethead">Detalles</h4>`;
-  h += sec('opts', 'Tus opciones', topTable(
-    r.endgame ? '<tr><th>Opción</th><th style="width:100px">Valor 1 turno</th><th style="width:130px">Ganas (hasta el final)</th><th style="width:52px">Equil.</th></tr>'
-           : '<tr><th>Opción</th><th style="width:110px">Valor</th><th style="width:52px">Equil.</th></tr>', r.options,
-    (o, i, cls) => `<tr class="${cls} ${o.mine?'mine':''} ${o.best?'best':''}"><td>${o.best?'★ ':''}${esc(o.label)}${o.mine?' <b style="color:var(--gold)">(tú)</b>':''}</td>
-      <td>${valueBar(o.q, lo, hi)}</td>${r.endgame ? `<td>${o.q2 === undefined ? '<small style="color:var(--muted)">—</small>' : `<div class="pbar"><div class="vbar"><i style="left:0;width:${Math.round((o.q2 + 1) * 50)}%;background:${o.q2 >= 0 ? 'var(--good)' : 'var(--bad)'}"></i></div><small>${Math.round((o.q2 + 1) * 50)} %</small></div>`}</td>` : ''}
-      <td>${Math.round(((r.endgame && o.eq2 !== undefined) ? o.eq2 : o.eq)*100)}%</td></tr>`, 5), false, `${r.options.length} jugadas valoradas`).replace('data-key="opts"', 'data-key="opts2"');
-  if (r.core) {
-    const C = r.core, all = C.m.flat(), lo3 = Math.min(...all), hi3 = Math.max(...all);
-    const cell = v => { const t = hi3 > lo3 ? (v - lo3) / (hi3 - lo3) : 0.5; const c = v >= 0 ? `rgba(63,208,127,${0.12 + 0.4 * Math.min(1, v / Math.max(0.01, hi3))})` : `rgba(242,95,92,${0.12 + 0.4 * Math.min(1, v / Math.min(-0.01, lo3))})`;
-      return `<td class="cm" style="background:${c}">${v >= 0 ? '+' : ''}${v.toFixed(2)}</td>`; };
-    h += sec('core', 'La matriz de la decisión', `<div class="mxwrap"><table class="coremx"><tr><th>Tu jugada · frecuencia óptima</th>${C.cols.map(c => `<th title="${esc(c.label)}">${esc(c.label)}<small>${Math.round(c.p * 100)} %</small></th>`).join('')}</tr>` +
-      C.rows.map((rw, i) => `<tr class="${rw.mine ? 'mine' : ''}"><td>${rw.best ? '★ ' : ''}${esc(rw.label)}${rw.mine ? ' <b style="color:var(--gold)">(tú)</b>' : ''} <small class="muted">${Math.round(rw.p * 100)} %</small></td>${C.m[i].map(cell).join('')}</tr>`).join('') +
-      `</table></div><p class="note">Filas: tus jugadas y con qué frecuencia las juega la estrategia óptima. Columnas: lo que puede hacer él (y cuánto lo juega la suya). Casillas: cómo te va (−1 a +1). Si ninguna fila es la mejor en todas las columnas, no hay jugada segura: hay que leerle o mezclar en esas proporciones.</p>`,
-      false, `${C.rows.filter(x => x.p >= 0.15).length} jugadas en la mezcla`);
-  }
-  if ((r.experiencia || []).length) {
-    const ex = r.experiencia;
-    h += sec('exp', 'Lo que suelen jugar los jugadores fuertes aquí', `<table>${ex.map(e => `<tr><td>${esc(e.label)}</td><td style="width:120px"><div class="pbar"><div class="vbar"><i style="left:0;width:${e.p}%;background:var(--gold)"></i></div><small>${e.p}%</small></div></td></tr>`).join('')}</table>
-      <p class="note">Aprendido de miles de decisiones de jugadores de 1500+. No es el cálculo: es la «experiencia». Cuando el cálculo ve una diferencia clara manda el cálculo; en jugadas casi iguales, o con beneficio a largo plazo (cambiar, proteger, preparar), pesa también esto.</p>`,
-      false, `${ex[0].p} %: ${esc(ex[0].label)}`);
-  }
-  const top = r.expected[0];
-  h += sec('expected', 'Lo que esperaba el rival', `<table>${r.expected.slice(0,5).map(e => `<tr><td>${esc(e.label)}</td><td style="width:120px"><div class="pbar"><div class="vbar"><i style="left:0;width:${Math.round(e.p*100)}%;background:var(--blue)"></i></div><small>${Math.round(e.p*100)}%</small></div></td></tr>`).join('')}</table>`,
-    false, top ? `${Math.round(top.p*100)} %: ${esc(top.label)}` : '');
-  h += LEGEND_POS;
+    <div class="row vnext"><button class="btn primary" data-next>${SESSION && SESSION.active ? 'Siguiente ▸' : 'Siguiente posición ▸'}</button><span class="muted">Intro = siguiente</span></div>`;
   box.innerHTML = h;
   wireResult(box);
   const nx = box.querySelector('[data-next]'); if (nx) nx.onclick = () => $('#newBtn').click();
@@ -361,23 +309,3 @@ function verdictHTML(r, extra){
 }
 
 /* leyenda de los números del team preview */
-const LEGEND_TP = `<details class="legend" id="legendTP"><summary>¿Qué significan los números?</summary>
-<h5>Valor (+0,57, −0,21…)</h5>
-<p>Cómo va el combate <b>tras el primer turno</b> con ese lead, de −1 a +1. La app monta la partida con tus leads y los 2 de atrás más lógicos contra cada lead probable del rival, simula el turno 1 (unas 6 jugadas tuyas contra 6 suyas, varias veces cada una por críticos, velocidad y fallos) y puntúa cómo queda: vida restante, debilitados, estados, cambios de características y Viento Afín, Espacio Raro o pantallas. Supone que los dos jugáis el turno de forma óptima, sin adivinar la jugada del otro, y hace la media según lo probable que es cada lead suyo.</p>
-<ul><li><b>0</b>: igualado · <b>±0,1</b>: ventaja pequeña · <b>±0,3</b>: clara · <b>±0,5 o más</b>: grande</li>
-<li>Referencia: <b>+0,55 ≈ ir un KO por delante</b> tras el turno 1.</li>
-<li>No es una probabilidad de ganar. Solo ve el primer turno: un plan que rinde en el turno 3 cuenta solo en parte.</li></ul>
-<h5>Columnas «Tú» y «Mejor»</h5>
-<p>El mismo valor contra <b>un lead suyo concreto</b>, con tu pareja y con la mejor. Ahí ves contra qué lead del rival pierdes más.</p>
-<h5>Golpes graves (1,6)</h5>
-<p>Cuántas veces un Pokémon de su lead puede quitarle <b>la mitad de la vida o más</b> a uno de tus dos leads <b>con un solo ataque</b>. Por cada lead suyo hay 4 cruces posibles (sus 2 contra tus 2), así que va de 0 a 4, con la media según la probabilidad de cada lead suyo. <b>Cuanto más bajo, menos debilidades.</b></p>
-<ul><li>Daño real del simulador: Megas evolucionadas, tirada media y precisión del ataque; sin críticos, clima, campos ni Intimidación.</li>
-<li>Es orientativo y no decide el ranking: el mejor lead puede recibir más golpes graves si a cambio pega más fuerte o es más rápido; eso ya lo recoge el valor.</li></ul>
-<h5>Probabilidad de sus leads (51 %, «lead 100 %»)</h5>
-<p>Es una <b>estimación</b>, no datos de uso reales. Puntúa cada pareja del rival por lo bien que encaja contra tu equipo (cobertura, amenazas, velocidad) y por su sinergia: Fake Out, Viento Afín, clima con quien lo aprovecha, Espacio Raro, Indeedee… El porcentaje de cada carta es la suma de las parejas en las que aparece; «lead 100 %» es que sale en todos los leads probables.</p>
-<h5>Pérdida, puntos y veredicto</h5>
-<ul><li><b>Pérdida</b> = valor del mejor lead − valor del tuyo (p. ej. +0,57 − 0,47 = 0,10).</li>
-<li><b>Puntos</b> = 100 × (1 − pérdida / 0,4): con 0,10 de pérdida, 75 puntos; con 0,4 o más, 0.</li>
-<li><b>Veredicto</b>: menos de 0,03 → correcto (mínimo 90 puntos) · menos de 0,10 → aceptable · 0,10 o más → mejorable.</li></ul>
-<p class="muted">Con diferencias de 0,02–0,03 los dos leads son prácticamente equivalentes (las simulaciones tienen algo de ruido). Fíjate más en el puesto del ranking y en el «¿Por qué?» que en la cifra exacta.</p>
-</details>`;

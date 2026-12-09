@@ -1,23 +1,37 @@
 /* RooBot · sesión guiada y Mi progreso. Los archivos de web/js se cargan en orden (ver index.html). */
 /* ---------------- sesión guiada ---------------- */
 let SESSION = null;
-const SESS_PLAN = [['repaso', 4], ['mixto', 6], ['preview', 1], ['quiz', 5]];      // unos 15 minutos
-const SESS_NAMES = {repaso: 'Tus errores pendientes', mixto: 'Posiciones críticas', critica: 'Posiciones críticas', preview: 'Team preview completo', quiz: 'Velocidades y daños'};
+// unos 15 minutos: tus errores, tu punto débil, tus amenazas (de la ficha de tu equipo), posiciones, un team preview y velocidades
+const SESS_PLAN = [['repaso', 4], ['focus', 2], ['amenaza', 2], ['mixto', 3], ['preview', 1], ['quiz', 4]];
+const SESS_NAMES = {repaso: 'Tus errores pendientes', focus: 'Tu punto débil', amenaza: 'Contra tus amenazas', mixto: 'Posiciones críticas',
+  critica: 'Posiciones críticas', preview: 'Team preview completo', quiz: 'Velocidades y daños'};
 function showSessionCard(on){
   $('#sessCard').style.display = on ? 'block' : 'none';
   if (on) for (const id of ['#fieldCard', '#controlsCard', '#resultCard', '#quizCard', '#replayCard', '#planCard', '#progCard']) $(id).style.display = 'none';
 }
 async function enterSession(){
   clearTimeout(RPPOLL);
-  let h = {};
-  try { h = await api('/api/history'); } catch(e){}
-  startSession(h);
+  let h = {}, w = {}, amenaza = null;
+  setStatus('Preparando tu sesión…', true);
+  try { [h, w] = await Promise.all([api('/api/history'), api('/api/weak').catch(() => ({}))]); } catch(e){}
+  // la amenaza principal de tu equipo, si ya tienes su ficha (no se calcula aquí: tarda)
+  try {
+    const f = await api('/api/ficha/start', {team: $('#team').value, solo_cache: true});
+    const top = f.ready && (f.ficha.amenazas || [])[0];
+    if (top) { const r = await api('/api/rivales_con?especie=' + encodeURIComponent(top.base || top.foe)); if (r.equipos.length) amenaza = r; }
+  } catch(e){}
+  startSession(h, w, amenaza);
 }
-function startSession(h){
+function startSession(h, w, amenaza){
   const pend = ((h || {}).repaso || {}).pendientes || 0;
-  const blocks = SESS_PLAN.map(([kind, n]) => ({kind, n: kind === 'repaso' ? Math.min(n, pend) : n, done: 0, pts: [], ok: 0}))
+  const peor = (w || {}).peor;
+  const n0 = {repaso: Math.min(4, pend), focus: peor ? 2 : 0, amenaza: amenaza ? 2 : 0};
+  // lo que no se puede (sin errores, sin datos o sin ficha) pasa a posiciones críticas
+  const libres = SESS_PLAN.reduce((a, [k, n]) => a + (k in n0 && k !== 'repaso' ? n - n0[k] : 0), 0);
+  const blocks = SESS_PLAN.map(([kind, n]) => ({kind, n: kind in n0 ? n0[kind] : kind === 'mixto' ? n + libres : n, done: 0, pts: [], ok: 0}))
     .filter(b => b.n > 0);
-  SESSION = {active: true, len: 'diaria', blocks, i: 0, t0: Date.now(), awaiting: false, ratingStart: (h.rating || {}), errors: 0};
+  if (peor) { FOCUS = peor.cat; try { localStorage.setItem('vgclab.focus', FOCUS); } catch(e){} }
+  SESSION = {active: true, len: 'diaria', blocks, i: 0, t0: Date.now(), awaiting: false, ratingStart: (h.rating || {}), errors: 0, amenaza};
   showSessionCard(false);
   sessionNext();
 }
@@ -41,7 +55,8 @@ function sessionNext(){
   SESSION.awaiting = true;
   drawSessBar();
   if (b.kind === 'quiz') { QKIND = 'mix'; }
-  $('#kind').value = b.kind;
+  THREAT = b.kind === 'amenaza' ? SESSION.amenaza : null;
+  $('#kind').value = b.kind === 'amenaza' ? 'mixto' : b.kind;
   newExercise();
   $('#newBtn').textContent = 'Siguiente ▸';
 }
@@ -57,6 +72,7 @@ function sessionRecord(res){
 }
 async function sessionEnd(early){
   if (!SESSION) return;
+  THREAT = null;
   SESSION.active = false; SESSION.awaiting = false;
   drawSessBar();  let h = {};
   try { h = await api('/api/history'); } catch(e){}
@@ -84,14 +100,16 @@ function showProgress(on){
   if (on) for (const id of ['#fieldCard', '#controlsCard', '#resultCard', '#quizCard', '#replayCard', '#planCard']) $(id).style.display = 'none';
   else { $('#fieldCard').style.display = ''; $('#controlsCard').style.display = ''; }
 }
-async function enterProgress(){
+async function enterProgress(estado){
   clearTimeout(RPPOLL);  showQuizMode(false); showPlanMode(false); showReplayMode(false);
   showProgress(true);
-  setStatus('Tu progreso.');
+  PROG_ESTADO = !!estado;
+  $('#progCard .card-h').textContent = PROG_ESTADO ? 'Ajustes y estado' : 'Mi progreso';
+  setStatus('');
   try {
     const [P, w] = await Promise.all([api('/api/progress'), api('/api/weak').catch(() => null)]);
     drawProgress(P);
-    if (w) { $('#prog').insertAdjacentHTML('afterbegin', `<div class="pchart weakbox"><h4>Tu punto débil</h4>${weakHTML(w)}</div>`); wireWeak($('#prog')); }
+    if (w && !PROG_ESTADO) { $('#prog').insertAdjacentHTML('afterbegin', `<div class="pchart weakbox"><h4>Tu punto débil</h4>${weakHTML(w)}</div>`); }
     for (const b of document.querySelectorAll('#prog [data-go]')) b.onclick = () => goNav(b.dataset.go);
   }
   catch(e){ $('#prog').innerHTML = `<div class="rv bad">⚠ ${esc(e.message)}</div>`; }
@@ -137,12 +155,9 @@ function drawProgress(P){
   const sign = x => x > 0 ? `<em class="up">+${x}</em>` : x < 0 ? `<em class="down">${x}</em>` : '<span class="muted">=</span>';
   const AD = P.alDia || {};
   let h = (AD.regulacion && (!AD.juez || !AD.calibrada)) ? `<div class="rv saved">⚠ El juez aún no está ${AD.juez ? 'medido' : 'aprendido'} con partidas de ${esc(AD.regulacion)}: ejecuta <b>mantenimiento.bat → 1</b> con internet (1–1,5 h).</div>` : '';
-  h += `<div class="tiles">
-    <div class="tile"><span>Rating</span><b>${S.general ? S.general.r : 1500}</b><small>${sign(S.general ? S.general.week : 0)} esta semana · posiciones y team preview</small></div>
-    <div class="tile"><span>Esta semana</span><b>${cur.n || 0}</b><small>ejercicios${cur.pts !== null && cur.pts !== undefined ? ` · ${cur.pts} puntos de media` : ''}</small></div></div>`;
   const rp = (P.ratings || {});
   const mk = list => list.map(x => ({y: x.r, xl: fmtD(x.t), tip: `<b>${Math.round(x.r)}</b> · ${esc(x.t)}`}));
-  h += `<div class="pchart"><h4>Tu rating</h4>${lineChart(mk(rp.general || []), {label: 'Rating por decisión', empty: 'Haz algunas posiciones o team previews y verás tu curva.'})}</div>`;
+  h += `<div class="pchart"><h4>Tu rating · <b>${S.general ? S.general.r : 1500}</b> <small>${sign(S.general ? S.general.week : 0)} esta semana</small></h4>${lineChart(mk(rp.general || []), {label: 'Rating por decisión', empty: 'Haz algunas posiciones o team previews y verás tu curva.'})}</div>`;
   const userPart = h; h = '';          // a partir de aquí, el estado técnico de la app (plegado al final)
   const J = P.juez, JN = {vivos: 'Pokémon vivos', ps: 'vida restante', estados: 'estados alterados', 'ataque+': 'subidas de ataque', 'velocidad+': 'subidas de velocidad',
     'defensa+': 'subidas de defensa', viento_afin: 'Viento Afín', espacio_raro: 'Espacio Raro a favor', pantallas: 'pantallas', mega_por_usar: 'Mega por usar',
@@ -205,15 +220,29 @@ function drawProgress(P){
       '<p class="note">Un cambio del criterio es bueno si baja los errores falsos sin perder aciertos de la app. Se repite en la rutina mensual y en los experimentos.</p></div>';
   }
   const tech = h; h = userPart;
-  if ((P.sesiones || []).length) h += `<div class="pchart"><h4>Sesiones de entrenamiento</h4><table class="ptab"><tr><th>Fecha</th><th>Min.</th><th>Bloques</th><th>Fallos</th><th>Rating táctico</th></tr>` +
-    P.sesiones.slice().reverse().slice(0, 5).map(r => `<tr><td>${esc(r.fecha)}${r.incompleta === '1' ? ' <small class="muted">(incompleta)</small>' : ''}</td><td>${esc(r.minutos)}</td><td><small>${esc(r.bloques)}</small></td><td>${esc(r.fallos)}</td><td>${sign(Math.round(+r.dTactico || 0))}</td></tr>`).join('') + '</table></div>';
-  if ((P.partidas || []).length) h += `<div class="pchart"><h4>Partidas analizadas</h4><table class="ptab"><tr><th>Fecha</th><th>Rival</th><th>Resultado</th><th>Precisión</th></tr>` +
+  if (PROG_ESTADO) return drawEstado(P, tech);
+  if ((P.partidas || []).length) h += `<div class="pchart"><h4>Tus partidas analizadas</h4><table class="ptab"><tr><th>Fecha</th><th>Rival</th><th>Resultado</th><th>Precisión</th></tr>` +
     P.partidas.slice().reverse().slice(0, 5).map(r => `<tr><td>${esc(r.fecha)}</td><td>${esc(r.rival)}</td><td>${esc(r.resultado || '–')}</td><td><b>${esc(r.precision)}</b></td></tr>`).join('') + '</table></div>';
-  const CBs = P.calibracion;
-  h += `<details class="sec appstate" style="margin-top:18px"><summary>Estado de la app<small>${CBs && CBs.acuerdo != null ? `acuerdo con 1500+: ${CBs.acuerdo} %` : 'calibración, juez y experimentos'}</small></summary><div class="body"><div class="row" style="margin:0 0 12px"><button class="btn" data-go="revision">⚖ Revisar desacuerdos de la app</button></div>${tech}</div></details>`;
+  h += '<p class="estado-lnk"><a href="#" data-go="estado">⚙ Estado de la app y ajustes</a></p>';
   $('#prog').innerHTML = h;
 }
 
+/* «Estado de la app»: ajustes (usuario de Showdown, reloj) y el estado del juez, la calibración y los experimentos */
+let PROG_ESTADO = false;
+function drawEstado(P, tech){
+  let h = `<div class="pchart"><h4>Ajustes</h4><div class="pl-form">
+      <label>Tu usuario de Showdown (varios, separados por comas)<input id="ajUser" value="${esc((AJ.showdown || []).join(', '))}"></label>
+      <label>Reloj de torneo (45 s por turno, 90 s el team preview)<select id="ajReloj"><option value="1"${AJ.reloj ? ' selected' : ''}>Encendido</option><option value="0"${AJ.reloj ? '' : ' selected'}>Apagado</option></select></label>
+    </div><div class="muted" id="ajState" style="font-size:12px"></div></div>`;
+  const CBs = P.calibracion;
+  h += `<details class="sec appstate" open style="margin-top:18px"><summary>Lo que mide la app<small>${CBs && CBs.acuerdo != null ? `acuerdo con 1500+: ${CBs.acuerdo} %` : 'calibración, juez y experimentos'}</small></summary><div class="body"><div class="row" style="margin:0 0 12px"><button class="btn" data-go="revision">⚖ Revisar desacuerdos de la app</button></div>${tech}</div></details>`;
+  $('#prog').innerHTML = h;
+  const guardar = async () => {
+    try { AJ = Object.assign(AJ, await api('/api/ajustes', {showdown: $('#ajUser').value, reloj: $('#ajReloj').value === '1'})); $('#ajState').textContent = 'Guardado ✓'; }
+    catch(e){ $('#ajState').textContent = '⚠ ' + e.message; }
+  };
+  $('#ajUser').onchange = guardar; $('#ajReloj').onchange = guardar;
+}
 // evolución con el banco de prueba fijo: las únicas calibraciones comparables entre sí
 function calibBankHTML(CB){
   const bt = h => h.banco === true ? 'ladder' : h.banco;

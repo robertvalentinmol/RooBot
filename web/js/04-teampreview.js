@@ -130,57 +130,18 @@ async function evaluateTP(){
   } catch(e){ setStatus('⚠ ' + esc(e.message)); }
   BUSY = false; drawTPControls();
 }
-const LEGEND_SEL = `<details class="legend" data-key="legendSel" data-def="0"><summary>¿Cómo se puntúa la selección?</summary>
-<p>Cada una de tus 15 selecciones de 4 con cada lead posible (90 opciones) se puntúa con tres cosas, contra lo que suele traer el rival (sus leads probables con sus 2 de atrás):</p>
-<ul><li><b>Turno 1</b> (40 %): el valor del lead tras simular el primer turno contra cada lead suyo, como en el modo de leads (−1 a +1).</li>
-<li><b>Partidas</b> (40 %): partidas enteras simuladas con esos 4 (32 por selección), jugadas por el jugador heurístico en los dos bandos y con las mismas semillas para todas las selecciones. Cuenta el % de victorias y lo que queda en pie al final.</li>
-<li><b>1 contra 1</b> (20 %): para cada Pokémon que suele traer, lo bien que le responde el mejor de tus 4 en la matriz.</li></ul>
-<h5>Matriz «quién gana a quién»</h5>
-<p>En cada casilla: <b>golpes que necesitas tú · golpes que necesita él</b> para el KO con el mejor ataque (daño medio, Megas evolucionadas, sin críticos ni clima). Si los dos necesitáis los mismos golpes, gana el más rápido. Verde: ganas; rojo: pierdes; gris: empate. Tus 4 van marcados y los que suele traer el rival llevan su %.</p>
-<p>Es un cálculo 1 contra 1: no ve apoyo (Fake Out, redirección, Viento Afín), daño en área ni la Mega a mitad de partida. Por eso no decide solo: las partidas simuladas sí lo recogen.</p>
-<h5>Veredicto</h5>
-<ul><li><b>Pérdida</b> = total de la mejor − total de la tuya. Menos de 0,04 → correcta · menos de 0,10 → aceptable · más → mejorable. <b>Puntos</b> = 100 × (1 − pérdida / 0,4).</li></ul>
-<p class="muted">Las partidas simuladas tienen ruido (unos ±0,05 en el total): dos selecciones a menos de esa distancia son prácticamente equivalentes. Fíjate en el ranking y en las debilidades sin cubrir.</p></details>`;
-function matrixHTML(r){
-  const M = r.matrix, mineS = new Set(TP.sel), bestS = new Set(r.best);
-  const sym = v => v >= 1 ? 'w2' : v > 0 ? 'w1' : v === 0 ? 'eq' : v > -1 ? 'l1' : 'l2';
-  let h = '<div class="mxwrap"><table class="mx"><tr><th></th>' + TP.theirs.map((m, j) =>
-    `<th title="${esc(m.name)}"><div class="mxh">${esc(m.name)}</div><small>${M.presence[j] >= 0.05 ? Math.round(M.presence[j] * 100) + ' %' : '–'}</small></th>`).join('') + '</tr>';
-  TP.ours.forEach((m, i) => {
-    h += `<tr class="${mineS.has(i) ? 'msel' : ''}"><td class="mxn">${bestS.has(i) ? '★ ' : ''}${esc(m.name)}</td>`;
-    M.d[i].forEach((c, j) => {
-      const mv = M.moves && M.moves[i] ? M.moves[i][j] : '', tmv = M.tmoves && M.tmoves[i] ? M.tmoves[i][j] : '';
-      const tip = `${m.name} contra ${TP.theirs[j].name}: tú ${c.hu < 99 ? `necesitas ${c.hu} golpe${c.hu > 1 ? 's' : ''} (${Math.round(c.off * 100)} % por golpe${mv ? ' con ' + mv : ''})` : 'no le haces casi nada'}; él ${c.ht < 99 ? `necesita ${c.ht} (${Math.round(c.thr * 100)} %${tmv ? ' con ' + tmv : ''})` : 'no te hace casi nada'}. ${c.spd > 0 ? 'Eres más rápido.' : c.spd < 0 ? 'Él es más rápido.' : 'Misma velocidad.'}`;
-      h += `<td class="mxc ${sym(c.v)} ${M.presence[j] >= 0.2 ? '' : 'rare'}" title="${esc(tip)}">${c.hu < 99 ? c.hu : '–'}·${c.ht < 99 ? c.ht : '–'}</td>`;
-    });
-    h += '</tr>';
-  });
-  return h + '</table></div><p class="note">Casillas: golpes que necesitas · golpes que necesita él. Filas resaltadas: tus 4. ★: la mejor selección. Pasa el ratón por una casilla para el detalle.</p>';
-}
 function showTPResultFull(r){
   sessionRecord({points: r.points, tone: r.tone});
   $('#resultCard').style.display = 'block';
   const box = $('#result'); box.style.display = 'block';
-  const qs = r.ranking.map(o => o.q), lo = Math.min(...qs, -0.1), hi = Math.max(...qs, 0.1);
   let h = verdictHTML(r, `Ganas el ${Math.round(r.mine.win * 100)} % de las partidas simuladas`);
+  const bo = r.ranking.find(o => o.best), mo = r.ranking.find(o => o.mine);
+  if (bo && mo && !mo.best) h += `<div class="vplays"><div class="vp best"><span>Mejor selección</span>${esc(bo.label)}</div><div class="vp"><span>La tuya</span>${esc(mo.label)}</div></div>`;
   h += reviewHTML(r.review);
   const juego = (TP.bo3 || {}).juego || 1;
   if (juego < 3 && !(SESSION && SESSION.active)) h += `<div class="row bo3"><button class="btn primary" data-bo3>Partida ${juego + 1} del Bo3 ▸</button><span class="muted">mismo rival: te digo qué trajo y eliges otra vez</span></div>`;
   h += sec('whySel', '¿Por qué?', `<div class="tabs2"><button class="on">Tu selección</button><button>El lead</button></div>` +
     `<div class="tabp">${whyBody(r.why)}</div><div class="tabp" hidden>${whyBody(r.whyLead)}</div>`, true);
-  h += sec('mx', 'Quién gana a quién (1 contra 1)', matrixHTML(r), false,
-    r.weak.mine.length ? `${r.weak.mine.length} amenaza${r.weak.mine.length > 1 ? 's' : ''} sin respuesta en tus 4` : 'todas cubiertas');
-  h += sec('rankSel', 'Ranking de selecciones', topTable(
-    '<tr><th>Selección (lead · atrás)</th><th style="width:62px">Turno 1</th><th style="width:62px">Partidas</th><th style="width:52px">1 vs 1</th><th style="width:110px">Total</th></tr>', r.ranking,
-    (o, i, cls) => `<tr class="${cls} ${o.mine ? 'mine' : ''} ${o.best ? 'best' : ''}"><td>${o.rank}. ${o.best ? '★ ' : ''}${esc(o.label)}${o.mine ? ' <b style="color:var(--gold)">(tú)</b>' : ''}</td>
-      <td>${o.lead >= 0 ? '+' : ''}${o.lead.toFixed(2)}</td><td>${Math.round(o.win * 100)} %</td><td>${o.cover >= 0 ? '+' : ''}${o.cover.toFixed(2)}</td><td>${valueBar(o.q, lo, hi)}</td></tr>`, 6),
-    false, `tu selección: puesto ${r.ranking.find(o => o.mine).rank} de 90`);
-  h += sec('rivalSel', 'Contra lo que suele traer', '<table><tr><th>Su lead (y atrás)</th><th>Prob.</th><th>Turno 1 tú / mejor</th><th>Victorias tú / mejor</th></tr>' +
-    r.rivalLeads.map(x => `<tr><td>${esc(x.label)}<div class="tags2">${x.back.map(i => `<span>${esc(TP.theirs[i].name)}</span>`).join('')}</div></td><td>${Math.round(x.p * 100)} %</td>
-      <td><b style="color:${x.mine >= 0 ? 'var(--good)' : 'var(--bad)'}">${x.mine >= 0 ? '+' : ''}${x.mine.toFixed(2)}</b> / ${x.best >= 0 ? '+' : ''}${x.best.toFixed(2)}</td>
-      <td><b>${Math.round(x.winMine * 100)} %</b> / ${Math.round(x.winBest * 100)} %</td></tr>`).join('') + '</table>', false,
-    r.rivalLeads[0] ? `más probable: ${esc(r.rivalLeads[0].label)}` : '');
-  h += LEGEND_SEL;
   box.innerHTML = h;
   wireResult(box);
   const b3 = box.querySelector('[data-bo3]');
@@ -198,7 +159,6 @@ function showTPResult(r){
   sessionRecord({points: r.points, tone: r.tone});
   $('#resultCard').style.display = 'block';
   const box = $('#result'); box.style.display = 'block';
-  const qs = r.ranking.map(o=>o.q), lo = Math.min(...qs, -0.1), hi = Math.max(...qs, 0.1);
   let h = verdictHTML(r, `${r.points} puntos`);
   h += reviewHTML(r.review);
   // las dos explicaciones, en pestañas (empieza por la del mejor lead)
@@ -207,15 +167,6 @@ function showTPResult(r){
                     : [[`Por qué ${r.bestLabel} es mejor`, r.whyBest], ['Qué falla en tu lead', r.why]];
   h += sec('whyTP', '¿Por qué?', `<div class="tabs2">${tabs.map((t, i) => `<button class="${i ? '' : 'on'}">${esc(t[0])}</button>`).join('')}</div>` +
     tabs.map((t, i) => `<div class="tabp"${i ? ' hidden' : ''}>${whyBody(t[1])}</div>`).join(''), true);
-  h += sec('rank', 'Ranking de leads', topTable(
-    '<tr><th>Lead</th><th style="width:110px">Valor</th><th style="width:60px" title="Golpes de ≥50 % que reciben de sus leads probables">Golpes graves</th></tr>', r.ranking,
-    (o, i, cls) => `<tr class="${cls} ${o.mine?'mine':''} ${o.best?'best':''}"><td>${i+1}. ${o.best?'★ ':''}${esc(o.label)}${o.mine?' <b style="color:var(--gold)">(tú)</b>':''}</td><td>${valueBar(o.q, lo, hi)}</td><td>${o.severe}</td></tr>`, 5),
-    false, `tu lead: puesto ${r.ranking.findIndex(o => o.mine) + 1} de ${r.ranking.length}`);
-  h += sec('rivalLeads', 'Contra sus leads probables', '<table><tr><th>Su lead</th><th>Prob.</th><th>Tú</th><th>Mejor</th></tr>' +
-    r.rivalLeads.map(x => `<tr><td>${esc(x.label)}<div class="tags2">${x.tags.slice(0,2).map(t=>`<span>${esc(t)}</span>`).join('')}</div></td><td>${Math.round(x.p*100)} %</td>
-      <td style="color:${x.mine>=0?'var(--good)':'var(--bad)'}">${x.mine>=0?'+':''}${x.mine.toFixed(2)}</td><td>${x.best>=0?'+':''}${x.best.toFixed(2)}</td></tr>`).join('') + '</table>',
-    false, r.rivalLeads[0] ? `más probable: ${esc(r.rivalLeads[0].label)}` : '');
-  h += LEGEND_TP.replace('id="legendTP"', 'data-key="legendTP" data-def="0"');
   box.innerHTML = h;
   wireResult(box);
 }

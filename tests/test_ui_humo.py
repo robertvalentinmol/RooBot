@@ -47,15 +47,21 @@ def test_pantallas_sin_errores(servidor, ancho, alto):
         libre = "document.querySelector('#overlay').classList.contains('hide')"
         pg.goto(servidor)
         pg.wait_for_selector(".hero", timeout=30000)
-        pg.click('#rail .nav[data-kind="posiciones"]')
+        # «Práctica libre» de la portada: posiciones y team preview
+        pg.evaluate("document.querySelector('.libre').open = true")
+        pg.click('.libre [data-go="posiciones"]')
         pg.wait_for_function("document.querySelector('#controls .slot') && " + libre, timeout=180000)
         pg.evaluate("for (const s of [0,1]) if (!PICK[s]) PICK[s] = POS.view.options[s][0]; drawControls()")
         pg.keyboard.press("Enter")
         pg.wait_for_function("document.querySelector('#result .vbadge')", timeout=180000)
-        pg.click('#rail .nav[data-kind="preview"]')
+        pg.evaluate("goNav('preview')")
         pg.wait_for_function("document.querySelector('#tp').classList.contains('on') && " + libre, timeout=180000)
-        for k in ("progreso", "replay", "plan", "repaso", "quiz", "inicio"):
+        # el menú de 4 entradas, «Estado de la app» y la práctica libre restante
+        for k in ("progreso", "replay", "plan", "inicio"):
             pg.evaluate(f"document.querySelector('#rail .nav[data-kind=\"{k}\"]').click()")
+            pg.wait_for_timeout(2500)
+        for k in ("estado", "repaso", "quiz", "inicio"):
+            pg.evaluate(f"goNav('{k}')")
             pg.wait_for_timeout(2500)
         b.close()
     assert not errores, errores

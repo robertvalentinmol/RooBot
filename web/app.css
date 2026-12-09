@@ -878,16 +878,7 @@ option{color:var(--ink)}
 @media (min-width:1700px){
   .ctrl select{max-width:340px}
   #team{min-width:300px}
-  body.home main{max-width:1640px}
-  #homeCard{display:grid;grid-template-columns:minmax(0,1fr) 460px;column-gap:20px;align-items:start;
-    grid-template-areas:"last last" "head head" "hero side" "tiles side" "replay side"}
-  #homeCard>.hlast{grid-area:last}
-  #homeCard>.hhead{grid-area:head}
-  #homeCard>.hero{grid-area:hero}
-  #homeCard>.htiles{grid-area:tiles}
-  #homeCard>.hrow2{grid-area:side;grid-template-columns:1fr;margin-top:0;align-self:stretch;grid-auto-rows:min-content}
-  #homeCard>.hreplay{grid-area:replay}
-  #homeCard .racha{flex-wrap:nowrap}
+  body.home main{max-width:1280px}
 }
 /* sin campo (velocidades, fichas, progreso, analizar partida): fuera la columna del registro, el contenido a lo ancho */
 body:not(.home) main:has(>section>#fieldCard[style*="none"]){grid-template-columns:minmax(0,1fr) !important;grid-template-areas:"main" !important;max-width:1320px}
@@ -997,3 +988,20 @@ body:not(.home) main:has(>section>#fieldCard[style*="none"])>aside{display:none}
 .row.bo3{margin:2px 0 14px}
 #log .bo3h{color:var(--gold)}
 #controls .bo3h{margin:4px 0 0;color:var(--gold);font-size:13.5px}
+
+/* v42: app más simple */
+.cic.dos{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
+@media (max-width:900px){.cic.dos{grid-template-columns:1fr}}
+.hline{display:flex;flex-wrap:wrap;gap:8px 26px;align-items:baseline;margin:16px 2px 4px;color:var(--muted);font-size:14px}
+.hline b{color:var(--ink);font-size:16px}.hline .cnt{font:600 22px/1 var(--display);color:var(--gold)}
+.hline em{font-style:normal;font-weight:700}.hline em.up{color:var(--good)}.hline em.down{color:var(--bad)}
+.libre{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
+.libre summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:14px}
+.libre-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.navmini{margin-top:6px}
+.navmini .nav{font-size:12.5px;opacity:.75}
+.eqsel{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin-bottom:10px}
+.eqsel .ctrl{flex:1 1 320px}
+.eqsel select{width:100%;max-width:none}
+.estado-lnk{margin:18px 0 0;font-size:13px}.estado-lnk a{color:var(--muted)}
+.wk-row{grid-template-columns:minmax(150px,1.3fr) 2fr 70px}
