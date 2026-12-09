@@ -87,6 +87,12 @@ Se abre en tu navegador (http://127.0.0.1:8765, sólo accesible desde tu PC). Tu
 
 **Reloj de torneo** (v41): como en el juego, **45 s por turno** en las posiciones y **90 s en el team preview**. Si se acaba, pasa lo mismo que en el juego: quien no había elegido usa su primer movimiento (en el team preview se completan tus 4 con los primeros de tu equipo) y se corrige igual. Pulsa la barra del reloj para apagarlo y «⏱ Reloj apagado» para encenderlo (se recuerda en `logs\ajustes.json`).
 
+**Explicaciones cortas** (v46): tras cada ejercicio, el «Por qué» son como mucho 3 líneas: qué era lo mejor, qué cambia de verdad (quién cae y quién aguanta, con su porcentaje) y tus opciones de ganar con cada jugada. En un final calculado hasta el último turno es el % de victorias exacto; en el resto, «≈» porque lo estima el juez tras el turno. Todo lo demás (razones por Pokémon, partidas de ejemplo, la respuesta del rival que más castiga) está en «Ver detalle».
+
+**Animaciones del turno** (v46): el que ataca se lanza hacia delante (físicos) o lanza un proyectil del color del tipo (especiales); el golpe destella en el objetivo con ese color y lo sacude; los de estado brillan; Protect y compañía sacan un escudo. También se ven en la pantalla de arriba del modo doble pantalla.
+
+**Ajustes** (v46, en la barra lateral): **sprites animados 3D** (los de Showdown, que se mueven pero se ven pixelados al ampliarlos) o **estáticos de HOME** (los de Pokémon HOME, nítidos y sin animación; los tuyos se ven de frente y en espejo). Se descargan del repositorio público de PokeAPI a `web\sprites\home` (`mantenimiento.bat` → 2 baja los de tus equipos; si falta alguno con internet, se baja solo). Si no hay de HOME para un Pokémon, sale el animado. Ahí están también el reloj de torneo, tu usuario de Showdown y el enlace al estado de la app.
+
 **Team preview completo** (v45): eliges tus 4 y los 2 primeros salen de lead. La nota mezcla el turno 1 de tu lead (40 %), las partidas simuladas de tus 4 (40 %) y cómo cubren a los que suele traer el rival (20 %). Cómo se calcula:
 - Primero, una tanda de unas 32 partidas por cada grupo de 4, para cribar.
 - Mientras piensas, las 3 mejores opciones se vuelven a simular con **4 tandas** y **cada una con su lead**.

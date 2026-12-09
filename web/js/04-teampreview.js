@@ -145,8 +145,10 @@ function showTPResultFull(r){
   h += reviewHTML(r.review);
   const juego = (TP.bo3 || {}).juego || 1;
   if (juego < 3 && !(SESSION && SESSION.active)) h += `<div class="row bo3"><button class="btn primary" data-bo3>Partida ${juego + 1} del Bo3 ▸</button><span class="muted">mismo rival: te digo qué trajo y eliges otra vez</span></div>`;
-  h += sec('whySel', '¿Por qué?', `<div class="tabs2"><button class="on">Tu selección</button><button>El lead</button></div>` +
-    `<div class="tabp">${whyBody(r.why)}</div><div class="tabp" hidden>${whyBody(r.whyLead)}</div>`, true);
+  const res = (r.resumen || []).filter((l, i) => !(i === 0 && bo && mo && !mo.best && /^(Mejor|Algo mejor):/.test(l)));
+  h += `<h4 class="whyhead">Por qué</h4><div class="resumen">${res.map(l => `<p>${md(l)}</p>`).join('')}</div>` +
+    `<details class="detalle"><summary>Ver detalle</summary><div class="tabs2"><button class="on">Tu selección</button><button>El lead</button></div>` +
+    `<div class="tabp">${whyBody(r.why)}</div><div class="tabp" hidden>${whyBody(r.whyLead)}</div></details>`;
   box.innerHTML = h;
   wireResult(box);
   const b3 = box.querySelector('[data-bo3]');

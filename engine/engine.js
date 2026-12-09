@@ -85,6 +85,8 @@ const handlers = {
 		return PS.Teams.export(sets);
 	},
 	// categoría de cada movimiento (Physical / Special / Status) para el veredicto prudente
+	// tipo, categoría y objetivo de unos movimientos (por nombre): para las animaciones del turno
+	move_info: (r) => { const dex = dexFor(r.format); const out = {}; for (const n of r.names || []) { const m = dex.moves.get(n); out[n] = m.exists ? {type: m.type, category: m.category, target: m.target} : null; } return out; },
 	move_kinds: (r) => { const dex = dexFor(r.format); const out = {}; for (const id of r.ids || []) { const m = dex.moves.get(id); out[id] = m.exists ? m.category : null; } return out; },
 	calc: (r) => damage.calc(r),
 	stats: (r) => damage.stats(r),

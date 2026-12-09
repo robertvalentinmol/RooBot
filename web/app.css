@@ -30,16 +30,29 @@ header{position:sticky; top:0; z-index:10;
 .me0{left:128px;bottom:-12px}
 .me1{left:272px;bottom:-16px}
 .mon.enter img{animation:enter .55s cubic-bezier(.2,.9,.3,1.2)}
+.mon.enter-b img{animation:enterB .55s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes enterB{from{opacity:0;transform:translateY(14px) scale(.6)}to{opacity:1;transform:none}}
 @keyframes enter{from{opacity:0;transform:translateY(14px) scale(.6)}to{opacity:1;transform:none}}
 .mon.hit img{animation:hit .4s}
 @keyframes hit{0%,100%{transform:translateX(0);filter:drop-shadow(0 4px 3px #0005)}
   20%{transform:translateX(-6px);filter:brightness(2.2) drop-shadow(0 4px 3px #0005)}
   45%{transform:translateX(6px)}70%{transform:translateX(-3px);filter:brightness(1.6)}}
-.mon.lunge-me img{animation:lungeMe .45s ease-in-out}
-.mon.lunge-foe img{animation:lungeFoe .45s ease-in-out}
-@keyframes lungeMe{50%{transform:translate(18px,-14px)}}
-@keyframes lungeFoe{50%{transform:translate(-18px,12px)}}
+.mon.hit-b img{animation:hitB .4s}
+@keyframes hitB{0%,100%{transform:translateX(0);filter:drop-shadow(0 4px 3px #0005)}
+  20%{transform:translateX(-6px);filter:brightness(2.2) drop-shadow(0 4px 3px #0005)}
+  45%{transform:translateX(6px)}70%{transform:translateX(-3px);filter:brightness(1.6)}}
+/* v46: la embestida se ve (antes 18 px) */
+.mon.lunge-me img{animation:lungeMe .5s cubic-bezier(.3,0,.3,1)}
+.mon.lunge-me-b img{animation:lungeMeB .5s cubic-bezier(.3,0,.3,1)}
+.mon.lunge-foe img{animation:lungeFoe .5s cubic-bezier(.3,0,.3,1)}
+.mon.lunge-foe-b img{animation:lungeFoeB .5s cubic-bezier(.3,0,.3,1)}
+@keyframes lungeMe{45%{transform:translate(46px,-34px) scale(1.06)}}
+@keyframes lungeMeB{45%{transform:translate(46px,-34px) scale(1.06)}}
+@keyframes lungeFoe{45%{transform:translate(-46px,30px) scale(1.06)}}
+@keyframes lungeFoeB{45%{transform:translate(-46px,30px) scale(1.06)}}
 .mon.megaflash img{animation:mega .9s}
+.mon.megaflash-b img{animation:megaB .9s}
+@keyframes megaB{0%{filter:brightness(1)}30%{filter:brightness(3) saturate(0) drop-shadow(0 0 14px #c79bff)}100%{filter:brightness(1) drop-shadow(0 0 0 #c79bff)}}
 @keyframes mega{0%{filter:brightness(1)}30%{filter:brightness(3) saturate(0) drop-shadow(0 0 14px #c79bff)}100%{filter:brightness(1) drop-shadow(0 0 0 #c79bff)}}
 .mon.fainted img, .mon.fainted .ph{animation:faint .7s forwards}
 @keyframes faint{to{opacity:0;transform:translateY(30px)}}
@@ -1077,3 +1090,50 @@ body:not(.home) main:has(>section>#fieldCard[style*="none"])>aside{display:none}
 .lib-t p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.45}
 .lib-t small{margin-top:auto;padding-top:8px;font-size:12.5px;color:var(--muted)}
 .lib-nota{margin:16px 2px 0;font-size:13px}
+
+/* v46: explicaciones cortas y detalle plegado */
+.resumen{display:grid;gap:6px;margin:4px 0 10px}
+.resumen p{margin:0;font-size:14.5px;line-height:1.5}
+.resumen p:first-child{font-size:15px}
+details.detalle{margin:4px 0 12px;border-top:1px solid var(--line);padding-top:8px}
+details.detalle>summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:600;list-style:none}
+details.detalle>summary::before{content:"▸ "}
+details.detalle[open]>summary::before{content:"▾ "}
+details.detalle .why{margin-top:8px;font-size:13px}
+
+/* v46: efectos de los ataques (color del tipo en --c) */
+#fx{position:absolute;inset:0;pointer-events:none;z-index:5}
+.fx{position:absolute;transform:translate(-50%,-50%);pointer-events:none}
+.fx.orbe{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle,#fff 0 25%,var(--c) 55%,transparent 72%);
+  box-shadow:0 0 18px 6px var(--c);transition:left .38s cubic-bezier(.4,0,.6,1),top .38s cubic-bezier(.4,0,.6,1)}
+.fx.golpe{width:90px;height:90px;border-radius:50%;
+  background:radial-gradient(circle,#fff 0 12%,var(--c) 30%,transparent 62%);animation:fxGolpe .55s ease-out forwards}
+@keyframes fxGolpe{from{opacity:1;transform:translate(-50%,-50%) scale(.25)}60%{opacity:.9}to{opacity:0;transform:translate(-50%,-50%) scale(1.5)}}
+.fx.brillo{width:80px;height:80px;border-radius:50%;border:3px solid var(--c);box-shadow:0 0 16px var(--c),inset 0 0 14px var(--c);
+  animation:fxBrillo .7s ease-out forwards}
+@keyframes fxBrillo{from{opacity:0;transform:translate(-50%,-50%) scale(.4)}35%{opacity:1}to{opacity:0;transform:translate(-50%,-50%) scale(1.35)}}
+.fx.escudo{width:118px;height:118px;border-radius:50%;border:2px solid #bfeaff;
+  background:radial-gradient(circle,transparent 50%,#7fd4ff55 70%,#bfeaffaa 100%);box-shadow:0 0 20px #7fd4ff99;animation:fxEscudo .9s ease-out forwards}
+@keyframes fxEscudo{from{opacity:0;transform:translate(-50%,-50%) scale(.6)}25%{opacity:1;transform:translate(-50%,-50%) scale(1)}75%{opacity:1}to{opacity:0}}
+
+/* v46: sprites estáticos de HOME (Ajustes): nítidos, sin «pixelado» */
+img.home{image-rendering:auto !important}
+img.home.espejo{scale:-1 1}     /* «scale» se suma a las animaciones (que usan transform) */
+.mon img.home{width:112px;height:auto}
+.mon.me img.home{width:118px}
+
+/* v46: página de Ajustes */
+.hp.aj{margin-bottom:14px;max-width:880px}
+.aj-ops{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:700px){.aj-ops{grid-template-columns:1fr}}
+.aj-op{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:14px 16px;border-radius:14px;cursor:pointer;
+  font:inherit;color:var(--ink);border:1px solid var(--line);background:#0b0f1680;transition:border-color .15s}
+.aj-op:hover{border-color:#ffcb3d88}
+.aj-op.on{border-color:var(--gold);background:linear-gradient(135deg,#ffcb3d1c,#ffcb3d08)}
+.aj-op b{font:600 17px/1.2 var(--display)}
+.aj-op small{color:var(--muted);font-size:12.5px;line-height:1.4}
+.aj-prev{display:grid;place-items:center;width:100%;height:150px;border-radius:10px;background:#0b0f16;margin-bottom:6px;overflow:hidden}
+.aj-prev img{max-height:140px;max-width:140px;image-rendering:pixelated;transform:scale(1.6)}
+.aj-prev img.home{transform:none;width:140px;height:auto}
+.aj-f{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-size:13.5px;color:var(--muted)}
+.aj-f input,.aj-f select{max-width:420px}

@@ -213,3 +213,42 @@ function weakHTML(w){
     if (cats.length > 5) h += '</details>';
   return h;
 }
+
+/* ---------------- Ajustes: cómo se ven los sprites, el reloj y tu usuario de Showdown ---------------- */
+async function showAjustes(){
+  const box = enterPage('ajustes');
+  let poke = null;
+  try { poke = ((await api('/api/team?path=' + encodeURIComponent($('#team').value))).pokemon || [])[0]; } catch(e){}
+  if (!$('.nav[data-kind="ajustes"].on')) return;
+  const m = monFromName(poke || 'Pikachu');
+  const op = (v, t, d) => `<button class="aj-op${AJ.sprites === v ? ' on' : ''}" data-sprites="${v}"><span class="aj-prev" data-v="${v}"></span><b>${t}</b><small>${d}</small></button>`;
+  box.innerHTML = `
+    <div class="hhead lib"><div><small>Se guardan en tu PC (logs\\ajustes.json)</small><h3>Ajustes</h3></div></div>
+    <div class="hp aj">
+      <div class="hp-h">Sprites de los Pokémon</div>
+      <div class="aj-ops">${op('animados', 'Animados 3D', 'Los de Showdown: se mueven, pero se ven pixelados al ampliarlos.')}${op('home', 'Estáticos de HOME', 'Los de Pokémon HOME: nítidos, sin animación. Tus Pokémon, de frente y en espejo.')}</div>
+    </div>
+    <div class="hp aj">
+      <div class="hp-h">Partida</div>
+      <label class="aj-f">Reloj de torneo (45 s por turno, 90 s el team preview)
+        <select id="ajReloj2"><option value="1"${AJ.reloj ? ' selected' : ''}>Encendido</option><option value="0"${AJ.reloj ? '' : ' selected'}>Apagado</option></select></label>
+      <label class="aj-f">Tu usuario de Showdown (varios, separados por comas)
+        <input id="ajUser2" value="${esc((AJ.showdown || []).join(', '))}"></label>
+      <div class="row"><button class="btn primary" id="ajSave2">Guardar</button><span id="ajState2" class="muted"></span></div>
+    </div>
+    <p class="estado-lnk"><a href="#" id="ajEstado">⚙ Estado de la app (juez, calibración y revisión) ▸</a></p>`;
+  // la vista previa de cada estilo, con el primer Pokémon de tu equipo
+  for (const el of box.querySelectorAll('.aj-prev')) {
+    const antes = AJ.sprites; AJ.sprites = el.dataset.v; el.appendChild(spriteImg(m, false)); AJ.sprites = antes;
+  }
+  for (const b of box.querySelectorAll('[data-sprites]')) b.onclick = async () => {
+    try { AJ = Object.assign(AJ, await api('/api/ajustes', {sprites: b.dataset.sprites})); } catch(e){ return; }
+    for (const x of box.querySelectorAll('[data-sprites]')) x.classList.toggle('on', x === b);
+    $('#ajState2').textContent = 'Sprites: ' + (AJ.sprites === 'home' ? 'estáticos de HOME' : 'animados 3D') + ' ✓';
+  };
+  $('#ajSave2').onclick = async () => {
+    try { AJ = Object.assign(AJ, await api('/api/ajustes', {showdown: $('#ajUser2').value, reloj: $('#ajReloj2').value === '1'})); $('#ajState2').textContent = 'Guardado ✓'; }
+    catch(e){ $('#ajState2').textContent = '⚠ ' + e.message; }
+  };
+  $('#ajEstado').onclick = ev => { ev.preventDefault(); goNav('estado'); };
+}

@@ -4,6 +4,7 @@ function setStatus(html, spin){ $('#status').innerHTML = (spin?'<span class="spi
 const MODES = {
   inicio:  {t: 'Inicio', d: ''},
   libre:   {t: 'Entrenamiento libre', d: ''},
+  ajustes: {t: 'Ajustes', d: ''},
   sesion:  {t: 'Sesión de hoy', d: '', b: 'Siguiente ▸'},
   progreso: {t: 'Mi progreso', d: '', b: 'Actualizar'},
   estado:  {t: 'Estado de la app', d: 'Ajustes y lo que mide la app de sí misma.', b: 'Actualizar'},
@@ -25,7 +26,7 @@ const PHASE = 'mixto';     // la app elige la fase: busca las posiciones donde m
 // qué botón del menú se marca en cada modo (en la sesión de hoy, siempre «Entrenar»)
 const NAV_OF = {mixto: 'libre', lead: 'libre', medio: 'libre', final: 'libre', critica: 'libre', posiciones: 'libre',
   preview: 'libre', repaso: 'libre', focus: 'libre', amenaza: 'libre', quiz: 'libre',
-  sesion: 'inicio', weak: 'progreso', revision: 'progreso', estado: 'progreso'};
+  sesion: 'inicio', weak: 'progreso', revision: 'ajustes', estado: 'ajustes'};
 /* entrenar contra una amenaza de la ficha: posiciones contra equipos que la llevan */
 let THREAT = null;
 function rivalFor(){
@@ -63,6 +64,7 @@ function goNav(k, phase, keepThreat){
   if (SESSION && SESSION.active && k !== 'sesion') SESSION.awaiting = false;   // fuera de la sesión: no cuenta
   if (k === 'inicio') return showHome();
   if (k === 'libre') return showLibre();
+  if (k === 'ajustes') return showAjustes();
   leaveHome();
   if (k === 'sesion' && SESSION && SESSION.active) { sessionNext(); return; }
   if (k === 'weak') k = 'progreso';          // «Mi punto débil» está ahora dentro de «Mi progreso»
@@ -184,7 +186,7 @@ async function evaluate(){
   const choice = PICK[0].choice + ', ' + PICK[1].choice;
   try {
     const r = await api('/api/evaluate', {id:POS.id, choice, label:jointLabel()});
-    await playTurn(r.events, r.reply);
+    await playTurn(r.events, r.reply, undefined, r.moveInfo);
     showResult(r);
     setStatus(`Pulsa <b>${esc($('#newBtn').textContent)}</b> para seguir.`); loadHistory();
   } catch(e){ setStatus('⚠ '+esc(e.message)); BUSY=false; drawControls(); }
@@ -215,6 +217,10 @@ function wireResult(box){
   else card.scrollTop = 0;
 }
 function listBody(items){ return `<ul>${items.map(l=>`<li>${md(l)}</li>`).join('')}</ul>`; }
+function resumenHTML(lines, detalle){
+  return `<div class="resumen">${(lines || []).map(l => `<p>${md(l)}</p>`).join('')}</div>` +
+    (detalle && detalle.length ? `<details class="detalle"><summary>Ver detalle</summary>${whyBody(detalle)}</details>` : '');
+}
 function whyBody(lines){ return lines && lines.length ? `<div class="why">${listBody(lines)}</div>` : ''; }
 /* resumen: las primeras razones a la vista y el resto con «Ver todas» */
 function whyShort(lines, n = 3){
@@ -244,7 +250,9 @@ function showResult(r){
       <span class="muted"><b>${r.points}</b> puntos${flagsHTML({endgame:r.endgame})}</span></div>`;
   if (best && !best.mine) h += `<div class="vplays"><div class="vp best"><span>Mejor jugada</span>${play(best.label)}</div><div class="vp"><span>Tu jugada</span>${play(mineO && mineO.label)}</div></div>`;
   const why = (r.why || []).filter(l => !/^La mejor jugada era/.test(l));
-  h += `<h4 class="whyhead">Por qué</h4><div class="sumwhy">${whyShort(why, 2)}</div>${reviewHTML(r.review)}
+  // el resumen (3 líneas como mucho); la mejor jugada ya está en su recuadro, así que no se repite
+  const res = (r.resumen || why.slice(0, 2)).filter((l, i) => !(i === 0 && best && !best.mine && /^(Mejor|Algo mejor):/.test(l)));
+  h += `<h4 class="whyhead">Por qué</h4>${resumenHTML(res, why)}${reviewHTML(r.review)}
     <div class="row vnext"><button class="btn primary" data-next>${SESSION && SESSION.active ? 'Siguiente ▸' : 'Siguiente posición ▸'}</button><span class="muted">Intro = siguiente</span></div>`;
   box.innerHTML = h;
   wireResult(box);
@@ -254,7 +262,54 @@ const sleep = ms => new Promise(r=>setTimeout(r,ms));
 function who(ident){ const mine = ident.startsWith('p1'); return (mine?'Tu ':'El rival ') + ident.split(': ').slice(1).join(': '); }
 function pct(hp){ const m = /^(\d+)\/(\d+)/.exec(hp||''); return m ? Math.round(100*(+m[1])/(+m[2])) : (hp&&hp.startsWith('0')?0:null); }
 function elFor(ident, cls){ const s = ident.startsWith('p1')?0:1, slot = ident[2]==='a'?0:1; return document.querySelector(`.${cls}[data-side="${s}"][data-slot="${slot}"]`); }
-function replay(el, cls){ if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+/* animación de un Pokémon (golpe, embestida, Mega…). Se quitan las demás (si no, una tapa a la otra) y se alterna
+   entre dos nombres de clase: así también se repite en la pantalla de arriba del modo doble pantalla, que sólo ve
+   las clases y no que se quiten y se pongan en el mismo instante. */
+const ANIMS = ['enter', 'hit', 'lunge-me', 'lunge-foe', 'megaflash'];
+function replay(el, cls){
+  if (!el) return;
+  const b = el.dataset.alt === '1' ? '' : '-b';
+  el.dataset.alt = b ? '1' : '0';
+  for (const a of ANIMS) el.classList.remove(a, a + '-b');
+  void el.offsetWidth; el.classList.add(cls + b);
+}
+/* ---------------- efectos de los ataques: un proyectil o un golpe del color del tipo ---------------- */
+let FX_COLOR = '#ffffff';
+function fxLayer(){
+  let l = document.querySelector('#stage #fx');
+  if (!l) { l = document.createElement('div'); l.id = 'fx'; $('#stage').appendChild(l); }
+  return l;
+}
+function centroDe(mon){
+  if (!mon) return null;
+  const w = mon.offsetWidth, h = mon.offsetHeight, me = mon.classList.contains('me');
+  return {x: mon.offsetLeft, y: me ? mon.offsetTop + h - h * 1.45 / 2 : mon.offsetTop + h / 2};
+}
+function fxEn(p, cls, color, ms = 600){
+  if (!p) return;
+  const d = document.createElement('div'); d.className = 'fx ' + cls;
+  d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; d.style.setProperty('--c', color);
+  fxLayer().appendChild(d); setTimeout(() => d.remove(), ms);
+}
+async function fxAtaque(e, info){
+  const atk = elFor(e[1], 'mon'), dst = e[3] && /^p[12][ab]: /.test(e[3]) ? elFor(e[3], 'mon') : null;
+  const mi = (info || {})[e[2]] || {};
+  FX_COLOR = TYPE_COLORS[mi.type] || '#ffffff';
+  const de = centroDe(atk), a = dst && dst !== atk ? centroDe(dst) : null;
+  if (/Protect|Detect|Shield|Bunker|Obstruct|Silk Trap|Bulwark|Max Guard/.test(e[2] || '')) return;   // el escudo sale con -singleturn
+  if (mi.category === 'Status') { fxEn(a || de, 'brillo', FX_COLOR, 700); await sleep(450); return; }
+  if (mi.category === 'Special' && de && a) {
+    // proyectil: aparece en el atacante y viaja hasta el objetivo (el movimiento, un instante después de aparecer)
+    const d = document.createElement('div'); d.className = 'fx orbe'; d.style.setProperty('--c', FX_COLOR);
+    d.style.left = de.x + 'px'; d.style.top = de.y + 'px'; fxLayer().appendChild(d);
+    await sleep(40);
+    d.style.left = a.x + 'px'; d.style.top = a.y + 'px';
+    await sleep(380); d.remove();
+    return;
+  }
+  replay(atk, e[1].startsWith('p1') ? 'lunge-me' : 'lunge-foe');
+  await sleep(300);
+}
 function floatText(mon, text, kind){
   if (!mon) return;
   const f = document.createElement('div'); f.className = `float ${kind}`; f.textContent = text;
@@ -263,7 +318,7 @@ function floatText(mon, text, kind){
   f.style.left = left + 'px'; f.style.top = (381 - bottom - (me ? 150 : 100)) + 'px';
   $('#mons').appendChild(f); setTimeout(() => f.remove(), 1200);
 }
-async function playTurn(events, reply, header){
+async function playTurn(events, reply, header, info){
   if (PANE !== 'log' && window.innerWidth > 1180) showPane('log');
   const L = $('#log');
   const add = (html, c='') => { const p=document.createElement('p'); if(c) p.className=c; p.innerHTML=html; L.appendChild(p); L.scrollTop=L.scrollHeight; };
@@ -276,13 +331,13 @@ async function playTurn(events, reply, header){
     if (t==='move') {
       const txt = `<span class="big">${esc(who(e[1]))}</span> usa <b>${esc(e[2])}</b>!`;
       add(txt); say(txt);
-      replay(elFor(e[1],'mon'), e[1].startsWith('p1') ? 'lunge-me' : 'lunge-foe'); await sleep(650);
+      await fxAtaque(e, info); await sleep(250);
     }
     else if (t==='-damage' || t==='-heal') {
       const p = pct(e[2]); const st = elFor(e[1],'stat'), mon = elFor(e[1],'mon');
       let prev = null;
       if (st && p!==null) { const i=st.querySelector('.bar>i'); prev = parseFloat(i.style.width); i.style.width=p+'%'; i.style.backgroundColor=hpColor(p); st.querySelector('.hpt').textContent = p+'%'; }
-      if (t==='-damage') replay(mon, 'hit');
+      if (t==='-damage') { replay(mon, 'hit'); if (!(e[3] || '').startsWith('[from]')) fxEn(centroDe(mon), 'golpe', FX_COLOR, 550); }
       if (prev !== null && p !== null && prev !== p) floatText(mon, `${p>prev?'+':'−'}${Math.abs(Math.round(p-prev))}%`, p>prev?'heal':'dmg');
       const from = e[3] && e[3].startsWith('[from]') ? ` <span class="dim">(${esc(e[3].slice(7))})</span>` : '';
       add(`${esc(who(e[1]))} ${t==='-damage'?'baja':'sube'} al <b>${p}%</b>${from}`, 'dim'); await sleep(600);
@@ -295,9 +350,9 @@ async function playTurn(events, reply, header){
     else if (t==='-crit') { add('¡Un golpe crítico!','se'); say('¡Un golpe crítico!'); }
     else if (t==='-miss') add(`¡${esc(who(e[1]))} ha fallado!`,'dim');
     else if (t==='-fail') add('¡Pero ha fallado!','dim');
-    else if (t==='-activate' && /Protect|Detect|Spiky|King|Silk|Obstruct|Burning|Baneful/.test(e[2]||'')) add(`¡${esc(who(e[1]))} se protege!`,'dim');
+    else if (t==='-activate' && /Protect|Detect|Spiky|King|Silk|Obstruct|Burning|Baneful/.test(e[2]||'')) { add(`¡${esc(who(e[1]))} se protege!`,'dim'); fxEn(centroDe(elFor(e[1],'mon')), 'escudo', '#7fd4ff', 900); }
     else if (t==='-activate' && /Psychic Terrain/.test(e[2]||'')) { const txt = `¡El Campo Psíquico protege a ${esc(who(e[1]).replace(/^Tu |^El rival /,''))}!`; add(`<b>${txt}</b>`); say(txt); }
-    else if (t==='-singleturn' && /Protect|Detect|Spiky|King|Silk|Obstruct|Burning|Baneful/.test(e[2]||'')) add(`${esc(who(e[1]))} se prepara para protegerse.`,'dim');
+    else if (t==='-singleturn' && /Protect|Detect|Spiky|King|Silk|Obstruct|Burning|Baneful/.test(e[2]||'')) { add(`${esc(who(e[1]))} se prepara para protegerse.`,'dim'); fxEn(centroDe(elFor(e[1],'mon')), 'escudo', '#7fd4ff', 900); await sleep(300); }
     else if (t==='-mega') { const txt=`¡${esc(who(e[1]))} ha megaevolucionado!`; add(`<b style="color:#c79bff">${txt}</b>`); say(txt); await sleep(300); }
     else if (t==='detailschange') {
       const mon = elFor(e[1],'mon'), name = e[2].split(',')[0];

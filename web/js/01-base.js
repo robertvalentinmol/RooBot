@@ -19,12 +19,12 @@ function spriteIdFromName(name){ const i=name.indexOf('-'); if(i<0) return toID(
 const monFromName = name => ({name, spriteid:spriteIdFromName(name), baseSpriteid:toID(name.split('-')[0])});
 
 let POS = null, PICK = [null, null], PEND = [null, null], BUSY = false;
-const APP_VERSION = '45';
+const APP_VERSION = '46';
 const OPT = {realistic: true};   // siempre como en torneo: del rival, sólo su hoja abierta
 const FIRST_TURN_MOVES = ['fakeout', 'firstimpression', 'matblock'];
 
 /* ajustes guardados en logs/ajustes.json (usuario de Showdown, reloj) */
-let AJ = {reloj: true, showdown: []};
+let AJ = {reloj: true, showdown: [], sprites: 'animados'};
 /* reloj de torneo: como en el juego, 45 s por turno y 90 s el team preview */
 const RELOJ_S = {pos: 45, tp: 90};
 let RELOJ = null;
@@ -126,6 +126,20 @@ function overlay(html){ const o=$('#overlay'); if (html===null) { o.classList.ad
 /* ---------------- sprites con alternativas ---------------- */
 function spriteImg(m, back){
   const id = m.spriteid, base = m.baseSpriteid || id;
+  if (AJ.sprites === 'home') return homeImg(m, back, () => spriteAnimado(m, back));
+  return spriteAnimado(m, back);
+}
+/* estáticos de HOME (Ajustes): nítidos, sólo de frente; los tuyos, en espejo. Si falta, el animado de siempre. */
+function homeImg(m, espejo, alternativa){
+  const ids = [m.spriteid, m.baseSpriteid].filter((x, i, a) => x && a.indexOf(x) === i);
+  const img = new Image(); let k = 0;
+  img.alt = m.name; img.draggable = false; img.className = 'home' + (espejo ? ' espejo' : '');
+  img.onerror = () => { k++; if (k < ids.length) img.src = SD + `home/${ids[k]}.png`; else img.replaceWith(alternativa()); };
+  img.src = SD + `home/${ids[0]}.png`;
+  return img;
+}
+function spriteAnimado(m, back){
+  const id = m.spriteid, base = m.baseSpriteid || id;
   const list = back
     ? [`ani-back/${id}.gif`,`gen5-back/${id}.png`,`ani-back/${base}.gif`,`gen5-back/${base}.png`]
     : [`ani/${id}.gif`,`gen5/${id}.png`,`dex/${id}.png`,`ani/${base}.gif`,`gen5/${base}.png`,`dex/${base}.png`];
@@ -143,6 +157,10 @@ function spriteImg(m, back){
   return img;
 }
 function iconImg(m){ // mini para botones de cambio y previsualización
+  if (AJ.sprites === 'home') return homeImg(m, false, () => iconAnimado(m));
+  return iconAnimado(m);
+}
+function iconAnimado(m){
   const img = new Image(); const ids=[`gen5/${m.spriteid}.png`,`dex/${m.spriteid}.png`,`gen5/${m.baseSpriteid}.png`,`ani/${m.spriteid}.gif`]; let k=0;
   img.onerror=()=>{k++; if(k<ids.length) img.src=SD+ids[k]; else img.style.visibility='hidden';};
   img.src=SD+ids[0]; img.alt=m.name; img.draggable=false; return img;

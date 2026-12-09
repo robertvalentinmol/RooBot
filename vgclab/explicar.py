@@ -171,8 +171,6 @@ def explain_position(res: Dict[str, Any], q: List[float], mine: int, best: int,
         if safe:
             lines.append(("Y mantienes" if hits else "Mantienes") + " a salvo a " + " y ".join(safe) + " casi siempre.")
         return lines
-    lines.append(f"La mejor jugada era **{ours[best]['label']}**. La tuya rinde **{loss:.2f}** menos de valor "
-                 f"(escala de −1 a +1) contra la estrategia del rival.")
     a_slots, b_slots = split_joint(ours[mine]["label"]), split_joint(ours[best]["label"])
     ob = out_best or out_mine
     for a, b in zip(a_slots, b_slots):
@@ -187,8 +185,8 @@ def explain_position(res: Dict[str, Any], q: List[float], mine: int, best: int,
     if cand:
         j = max(cand, key=lambda j: M[best][j] - M[mine][j])
         if M[best][j] - M[mine][j] >= 0.1:
-            lines.append(f"Lo que más castiga tu jugada es que el rival haga «{theirs[j]['label']}» "
-                         f"(lo juega un {pct(col[j])}): tu jugada se queda en **{M[mine][j]:+.2f}** y la mejor en {M[best][j]:+.2f}.")
+            lines.append(f"Lo que más castiga tu jugada: que el rival haga «{jugada_corta(theirs[j]['label'])}» "
+                         f"(lo hace el {pct(col[j])} de las veces).")
     return lines
 
 
@@ -223,9 +221,9 @@ def explain_endgame(ours, q, la, mine: int, best1: int, best: int, lines_: Dict[
         res = "ganas" if line.get("won") is True else ("pierdes" if line.get("won") is False else "sin terminar")
         return " · ".join(steps) + f" ⇒ **{res}**"
     if lines_.get("best"):
-        out.append("Línea esperada con la mejor (contra su respuesta más probable): " + fmt(lines_["best"]))
+        out.append("Una partida de ejemplo con la mejor (si el rival responde lo más probable): " + fmt(lines_["best"]))
     if lines_.get("mine"):
-        out.append("Con la tuya: " + fmt(lines_["mine"]))
+        out.append("Una de ejemplo con la tuya (es sólo una de muchas): " + fmt(lines_["mine"]))
     return out
 
 
@@ -607,3 +605,97 @@ def explain_selection(setup, D, presence, mine_S, mine_L, best_S, best_L, leadv,
         lines.append(f"Los 4 son los mejores, pero el lead no: con ellos conviene abrir con **{' + '.join(O[i]['name'] for i in best_L)}** "
                      f"({leadv[blk]:+.2f} en el turno 1 frente a {leadv[lk]:+.2f}).")
     return lines
+
+
+# ---------------------------------------------------------------- resumen corto (v46): 3 líneas como mucho
+def jugada_corta(label: str) -> str:
+    """«Rillaboom: Wood Hammer → Rillaboom | Zangoose: Close Combat → Rillaboom» → «Wood Hammer + Close Combat a Rillaboom»."""
+    slots = [s for s in split_joint(label) if s["kind"] != "pass"]
+    if len(slots) == 2 and all(s["kind"] == "move" for s in slots) and slots[0]["target"] \
+            and slots[0]["target"] == slots[1]["target"] and not any(s["mega"] for s in slots):
+        return f"{slots[0]['move']} + {slots[1]['move']} a {slots[0]['target']}"
+    parts = []
+    for s in slots:
+        if s["kind"] == "move":
+            parts.append(f"{s['mon']}: {s['move']}" + (f" a {s['target']}" if s["target"] else "") + (" (Mega)" if s["mega"] else ""))
+        elif s["kind"] == "switch":
+            parts.append(f"cambiar {s['mon']} por {s['to']}")
+        elif s.get("label"):
+            parts.append(s["label"])
+    return " · ".join(parts) or label
+
+
+def _claves(om: Dict[str, Any], ob: Dict[str, Any], n: int = 2) -> List[str]:
+    """Lo que cambia de verdad entre tu jugada (om) y la mejor (ob): quién cae y quién aguanta."""
+    facts = []
+    for side in (0, 1):
+        for a, b in zip(om["mons"][side], ob["mons"][side]):
+            if not a or not b or a["start"] <= 0:
+                continue
+            dko = b["ko"] - a["ko"]
+            if side == 1 and dko >= 0.3:
+                facts.append((dko, f"cae su **{a['name']}** ({pct(b['ko'])} frente a {pct(a['ko'])})"))
+            elif side == 0 and -dko >= 0.3:
+                facts.append((-dko, f"tu **{a['name']}** aguanta (cae el {pct(b['ko'])} frente al {pct(a['ko'])})"))
+    if not facts:
+        for side in (0, 1):
+            for a, b in zip(om["mons"][side], ob["mons"][side]):
+                if not a or not b or a["start"] <= 0:
+                    continue
+                d = (a["end"] - b["end"]) if side == 1 else (b["end"] - a["end"])
+                if d >= 0.15:
+                    txt = (f"su **{a['name']}** acaba al {pct(b['end'])} (con la tuya, al {pct(a['end'])})" if side == 1
+                           else f"tu **{a['name']}** acaba al {pct(b['end'])} (con la tuya, al {pct(a['end'])})")
+                    facts.append((d / 2, txt))
+    facts.sort(key=lambda f: -f[0])
+    return [t for _, t in facts[:n]]
+
+
+def _logros(om: Dict[str, Any]) -> Optional[str]:
+    """Lo mejor que consigue una jugada buena."""
+    kos = sorted((m for m in om["mons"][1] if m and m["start"] > 0 and m["ko"] >= 0.3), key=lambda m: -m["ko"])
+    if kos:
+        return "Dejas KO a " + " y a ".join(f"su **{m['name']}** el {pct(m['ko'])}" for m in kos[:2]) + " de las veces."
+    vivos = [m for m in om["mons"][0] if m and m["active"] and m["start"] > 0]
+    if vivos and all(m["ko"] < 0.15 for m in vivos):
+        return "Tus Pokémon aguantan el turno casi siempre."
+    return None
+
+
+def _ganar(q: float) -> int:
+    return round(50 * (q + 1))          # valor −1…+1 = 2·P(ganar) − 1
+
+
+def resumen_posicion(ours: List[Dict[str, Any]], q: Dict[int, float], mine: int, best: int, tone: str,
+                     om: Dict[str, Any], ob: Optional[Dict[str, Any]], la: Optional[Dict[str, Any]] = None,
+                     prudente: bool = False) -> List[str]:
+    """Como mucho 3 líneas: qué era lo mejor, por qué (quién cae o aguanta) y cuánto se gana con cada una."""
+    lab = lambda i: jugada_corta(ours[i]["label"])
+    if la:
+        w = lambda i: round(100 * max(0.0, min(1.0, (la["q2"][i] + 1) / 2)))
+        cifras = (f"Ganas el **{w(best)} %** (con la tuya, el {w(mine)} %)." if best != mine and w(best) != w(mine)
+                  else f"Ganas el **{w(mine)} %** de las veces, calculado hasta el final.")
+    else:
+        pb, pm = _ganar(q[best]), _ganar(q[mine])
+        cifras = (f"Opciones de ganar: ≈**{pb} %** con la mejor; ≈{pm} % con la tuya." if best != mine and pb != pm
+                  else f"Opciones de ganar tras el turno: ≈{pm} %.")
+    if prudente:
+        return [f"Lo mejor según el cálculo: **{lab(best)}**.",
+                "Tu jugada prepara el turno siguiente y el cálculo, que mira un solo turno, puede quedarse corto: no cuenta como fallo."]
+    if tone == "good" or best == mine:
+        out = ["**Buena jugada**, de las mejores aquí."]
+        lg = _logros(om)
+        if lg:
+            out.append(lg)
+        out.append(cifras)
+        return out
+    out = [f"{'Algo mejor' if tone == 'ok' else 'Mejor'}: **{lab(best)}**."]
+    claves = _claves(om, ob) if ob else []
+    if claves:
+        out.append("Así " + " y ".join(claves) + ".")
+    elif ob:
+        w = _wasted(om, ob)
+        if w:
+            out.append(w[0])
+    out.append(cifras)
+    return out[:3]

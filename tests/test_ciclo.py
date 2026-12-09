@@ -22,10 +22,12 @@ def _app(tmp_path):
 
 def test_ajustes_guardan_nombres_con_espacios(tmp_path):
     app = _app(tmp_path)
-    assert app.ajustes() == {"showdown": [], "reloj": True}
+    assert app.ajustes() == {"showdown": [], "reloj": True, "sprites": "animados"}
     a = app.set_ajustes({"showdown": "Ho-oh is good, xroob", "reloj": False})
     assert a["showdown"] == ["Ho-oh is good", "xroob"] and a["reloj"] is False
     assert app.ajustes()["showdown"] == ["Ho-oh is good", "xroob"]
+    assert app.set_ajustes({"sprites": "home"})["sprites"] == "home"
+    assert app.set_ajustes({"sprites": "otra cosa"})["sprites"] == "home"      # sólo valores conocidos
 
 
 def test_mis_partidas_busca_tus_repeticiones_y_sabe_tu_lado(tmp_path, monkeypatch):

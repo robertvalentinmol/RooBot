@@ -5,6 +5,8 @@
   carpeta se va llenando sola mientras usas la app con internet).
 - `python -m vgclab.sprites` (mantenimiento.bat, opción 2) descarga de una vez los de todos tus equipos, los tipos y
   las categorías, para tenerlo todo aunque luego no haya conexión.
+- Los «estáticos de HOME» (web/sprites/home, se eligen en Ajustes) son las imágenes de Pokémon HOME del repositorio
+  público de PokeAPI (512 × 512, nítidas). Se piden por número de PokeAPI: vgclab/pokeapi_ids.json traduce el nombre.
 """
 from __future__ import annotations
 
@@ -21,7 +23,29 @@ from typing import Optional, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 DIR = ROOT / "web" / "sprites"
 REMOTE = "https://play.pokemonshowdown.com/sprites/"
-FOLDERS = {"ani", "ani-back", "gen5", "gen5-back", "dex", "types", "categories"}
+FOLDERS = {"ani", "ani-back", "gen5", "gen5-back", "dex", "types", "categories", "home"}
+HOME_REMOTE = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/home/"
+_IDS: Optional[dict] = None
+
+
+def pokeapi_id(name: str) -> Optional[int]:
+    """«froslass-mega.png» → 10285 (número de PokeAPI). Sin forma conocida, el de la especie."""
+    global _IDS
+    if _IDS is None:
+        import json
+        try:
+            _IDS = json.loads((Path(__file__).parent / "pokeapi_ids.json").read_text(encoding="utf-8"))
+        except Exception:
+            _IDS = {}
+    stem = Path(name).stem.lower()
+    base, _, forma = stem.partition("-")
+    n = lambda x: re.sub(r"[^a-z0-9]", "", x)
+    # Showdown abrevia algunas formas: «-f» = female, «-m» = male, «-four» = family-of-four, «-fmega» = female-mega
+    alias = {"f": "female", "m": "male", "four": "familyoffour", "fmega": "femalemega", "mmega": "malemega"}
+    for cand in (n(stem), n(base) + alias.get(n(forma), "\0"), n(base)):
+        if cand in _IDS:
+            return _IDS[cand]
+    return None
 TYPES = {".gif": "image/gif", ".png": "image/png"}
 UA = {"User-Agent": "RooBot (uso personal; cache local de sprites)"}
 _NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -39,7 +63,14 @@ def _split(sub: str) -> Optional[Tuple[str, str]]:
 
 
 def _fetch(folder: str, name: str, timeout: float = 6.0) -> Optional[bytes]:
-    req = urllib.request.Request(REMOTE + folder + "/" + name, headers=UA)
+    if folder == "home":
+        n = pokeapi_id(name)
+        if n is None:
+            raise urllib.error.HTTPError(name, 404, "sin número de PokeAPI", None, None)
+        url = f"{HOME_REMOTE}{n}.png"
+    else:
+        url = REMOTE + folder + "/" + name
+    req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
@@ -94,7 +125,7 @@ def main() -> None:
         eng.close()
     jobs = []
     for i in ids:
-        for folder, ext in (("ani", "gif"), ("ani-back", "gif"), ("gen5", "png"), ("gen5-back", "png"), ("dex", "png")):
+        for folder, ext in (("ani", "gif"), ("ani-back", "gif"), ("gen5", "png"), ("gen5-back", "png"), ("dex", "png"), ("home", "png")):
             jobs.append((folder, f"{i}.{ext}"))
     jobs += [("types", f"{t}.png") for t in TYPE_NAMES] + [("categories", f"{c}.png") for c in ("Physical", "Special", "Status")]
     todo = [j for j in jobs if not (DIR / j[0] / j[1]).is_file()]

@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, quote, urlparse
 
 from .engine_client import EnginePool
-from .explicar import explain_endgame, duel_matrix, explain_selection, selection_weaknesses, explain_position, explain_preview, explain_best, classify, CATEGORIAS, _k
+from .explicar import explain_endgame, duel_matrix, explain_selection, selection_weaknesses, explain_position, explain_preview, explain_best, classify, CATEGORIAS, _k, resumen_posicion
 from .rutas import ROOT
 from .regulacion import REG, carpetas_de_otras
 from .pantallas import Buzon, servir_eventos
@@ -39,7 +39,7 @@ from .veredicto import LOSS_ERROR
 from . import sprites
 
 WEB = ROOT / "web"
-APP_VERSION = "45"
+APP_VERSION = "46"
 
 
 def toid(s: str) -> str:
@@ -890,6 +890,7 @@ class App:
                 if sim.get("ok"):
                     jbest = j
                     break
+            move_info = self._move_info(sim)
             out_mine = self.pool.main.call("outcome", state=state, ours=choice, theirs=rep, seeds=out_seeds)
             out_best = None if best == mine else \
                 self.pool.main.call("outcome", state=state, ours=ours[best]["choice"], theirs=rep, seeds=out_seeds)
@@ -901,6 +902,10 @@ class App:
             why = explain_endgame(ours, q, la, mine, v["best1"], best, self._endgame_lines(state, res, la, mine, best)) + why
         if prudent:
             why.insert(0, self._prudent_line(loss))
+        try:
+            resumen = resumen_posicion(ours, q, mine, best, tone, out_mine, out_best, la=la, prudente=prudent)
+        except Exception:
+            resumen = why[:2]
         self._log(entry["pos"]["kind"], entry["rival"], label, ours[best]["label"], pts, loss, secs)
         try:
             cats = classify(ours[mine]["label"], ours[best]["label"], tone == "good" or prudent, out_mine, out_best)
@@ -919,11 +924,21 @@ class App:
         core = self._core_matrix(v["exp_res"], mine, best)
         return {"core": core, "verdict": verdict, "tone": tone, "points": pts, "loss": round(loss, 3), "seconds": round(secs),
                 "options": v["options"], "expected": v["expected"], "reply": res["theirs"][jbest]["label"],
-                "events": (sim or {}).get("events", []), "value": round(res["value"], 3), "why": why,
+                "events": (sim or {}).get("events", []), "moveInfo": move_info, "value": round(res["value"], 3), "why": why, "resumen": resumen,
                 "realistic": bool(entry.get("realistic")), "review": review, "experiencia": v["experiencia"],
                 "endgame": bool(la), "value2": round(la["value"], 3) if la else None,
                 "rating": rating, "critical": entry.get("critical"), "cats": cats, "focus": entry.get("focus"),
                 "prudente": prudent}
+
+    def _move_info(self, sim) -> Dict[str, Any]:
+        """Tipo y categoría de los movimientos del turno simulado (para animarlos). Llamar con self.lock tomado."""
+        nombres = sorted({e[2] for e in (sim or {}).get("events", []) if e and e[0] == "move" and len(e) > 2})
+        if not nombres:
+            return {}
+        try:
+            return self.pool.main.call("move_info", names=nombres) or {}
+        except Exception:
+            return {}
 
     # ------------------------------------------------------------------ veredicto prudente
     def _move_kind(self, mid: str) -> Optional[str]:
@@ -950,10 +965,9 @@ class App:
 
     @staticmethod
     def _prudent_line(loss: float) -> str:
-        return (f"**Discutible, no error.** Tu jugada prepara el turno siguiente (proteger, cambiar, estado, velocidad…) y el "
-                f"cálculo, que mira un solo turno, la ve peor (pérdida {loss:.2f}). En la revisión de jugadas de 1500+ este tipo "
-                f"de desacuerdo casi nunca era un error de verdad, así que no cuenta como fallo ni baja tu rating. "
-                f"Pregúntate si el plan rinde de verdad el turno que viene.")
+        return ("**Discutible, no error.** Tu jugada prepara el turno siguiente (proteger, cambiar, estado, velocidad…) y el "
+                "cálculo, que mira un solo turno, la ve algo peor. Con jugadores de 1500+ este tipo de desacuerdo casi nunca "
+                "era un error, así que no cuenta como fallo ni baja tu rating.")
 
     def _log(self, tipo, rival, eleccion, mejor, pts, loss, secs) -> None:
         with open(self.logs / "ejercicios.csv", "a", newline="", encoding="utf-8") as f:
@@ -1318,6 +1332,10 @@ class App:
         if partial:
             why.insert(0, f"Ojo: {d['reason']}. Para no penalizarte, tu jugada se evalúa con la mejor opción posible para ese Pokémon.")
         try:
+            resumen = resumen_posicion(ours, q, mine, best, tone, out_mine, out_best, la=la, prudente=prudent)
+        except Exception:
+            resumen = why[:2]
+        try:
             cats = classify(ours[mine]["label"], ours[best]["label"], tone == "good" or prudent, out_mine, out_best)
         except Exception:
             cats = []
@@ -1330,7 +1348,7 @@ class App:
                    "la": ({"rows": la["rows"], "cols": la["cols"], "endgame": True,
                            "sub2": [[round(x, 4) for x in r] for r in la["sub"]]} if la else None)}
         return {"_raw": raw, "experiencia": v["experiencia"], "turn": d["turn"], "skipped": False, "partial": partial, "verdict": verdict, "tone": tone, "points": pts,
-                "loss": round(loss, 3), "mine": ours[mine]["label"], "best": ours[best]["label"], "why": why,
+                "loss": round(loss, 3), "mine": ours[mine]["label"], "best": ours[best]["label"], "why": why, "resumen": resumen,
                 "options": v["options"], "expected": v["expected"], "value": round(res["value"], 3), "realistic": True,
                 "endgame": bool(la), "world": worlds[0], "cats": cats, "prudente": prudent}
 
@@ -1395,6 +1413,7 @@ class App:
             a = {}
         a.setdefault("showdown", [])
         a.setdefault("reloj", True)
+        a.setdefault("sprites", "animados")        # «animados» (3D de Showdown) o «home» (estáticos de HOME, nítidos)
         return a
 
     def set_ajustes(self, cambios: Dict[str, Any]) -> Dict[str, Any]:
@@ -1406,6 +1425,8 @@ class App:
             a["showdown"] = [n.strip()[:20] for n in nombres if n and n.strip()][:5]
         if "reloj" in cambios:
             a["reloj"] = bool(cambios["reloj"])
+        if cambios.get("sprites") in ("animados", "home"):
+            a["sprites"] = cambios["sprites"]
         (self.logs / "ajustes.json").write_text(json.dumps(a, ensure_ascii=False, indent=1), encoding="utf-8")
         return a
 
@@ -2342,6 +2363,29 @@ class App:
         threading.Thread(target=run, daemon=True).start()
         return {"ok": True}
 
+    def _resumen_preview(self, tone, mine, best, leadv, cover, R, Th, best_label, weak_m) -> List[str]:
+        """Como mucho 3 líneas: la mejor selección y en qué falla la tuya (turno 1, partidas o cobertura)."""
+        pc = lambda x: round(100 * x)
+        if tone == "good" or mine is best:
+            return ["**Buena selección**, de las mejores contra este rival.",
+                    f"Ganas el **{pc(mine['win'])} %** de las partidas simuladas."]
+        wl, wg, wc = self.SEL_W
+        partes = {"partidas": wg * (best["game"] - mine["game"]), "lead": wl * (leadv[best["lk"]] - leadv[mine["lk"]]),
+                  "cobertura": wc * (cover[best["sk"]] - cover[mine["sk"]])}
+        top = R[0]
+        frases = {
+            "partidas": f"Con esos 4 ganas el **{pc(best['win'])} %** de las partidas simuladas; con los tuyos, el {pc(mine['win'])} %.",
+            "lead": f"Tu lead sale peor en el turno 1 contra su lead más probable (**{' + '.join(Th[i]['name'] for i in top['pair'])}**, "
+                    f"el {pc(top['p'])} % de las veces).",
+            "cobertura": ("Con los tuyos no respondes bien a " + " ni a ".join(f"**{Th[w['j']]['name']}**" for w in weak_m[:2]) + "."
+                          if weak_m else "Los tuyos cubren peor lo que suele traer el rival."),
+        }
+        orden = sorted(partes, key=lambda k: -partes[k])
+        out = [f"{'Algo mejor' if tone == 'ok' else 'Mejor'}: **{best_label}**.", frases[orden[0]]]
+        if partes[orden[1]] >= 0.03:
+            out.append(frases[orden[1]])
+        return out
+
     def _preview_eval_full(self, e, sel: List[int]) -> Dict[str, Any]:
         """Team preview completo: tus 4 y tu lead contra lo que suele traer el rival."""
         secs = time.time() - e["t0"]
@@ -2403,6 +2447,7 @@ class App:
                        "mine": round(vals[mine["lk"]][_k(r["pair"])], 3), "best": round(vals[best["lk"]][_k(r["pair"])], 3),
                        "winMine": round(win_rival(mine, n, r), 3), "winBest": round(win_rival(best, n, r), 3)}
                       for n, r in enumerate(R)]
+        resumen = self._resumen_preview(tone, mine, best, leadv, cover, R, Th, label(best), weak_m)
         self._log("preview", e["rival"], label(mine), label(best), pts, loss, secs)
         rating = None
         if not e.get("review_id") and not e.get("rated"):
@@ -2418,7 +2463,7 @@ class App:
         return {"full": True, "rating": rating, "review": review, "realistic": e.get("realistic", False),
                 "verdict": verdict, "tone": tone, "points": pts,
                 "loss": round(loss, 3), "seconds": round(secs), "value": round(mine["total"], 3),
-                "why": why, "whyLead": why_lead, "ranking": ranking, "rivalLeads": rival_rows,
+                "why": why, "whyLead": why_lead, "resumen": resumen, "ranking": ranking, "rivalLeads": rival_rows,
                 "best": best["L"] + [x for x in best["S"] if x not in best["L"]], "bestLabel": label(best),
                 "mine": {"lead": round(leadv[mine["lk"]], 3), "win": round(mine["win"], 3), "cover": round(cover[mine["sk"]], 3)},
                 "bestStats": {"lead": round(leadv[best["lk"]], 3), "win": round(best["win"], 3), "cover": round(cover[best["sk"]], 3)},
