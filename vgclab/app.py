@@ -27,28 +27,22 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
-from .engine_client import EngineError, EnginePool
-from .explicar import explain_endgame, duel_matrix, explain_selection, selection_weaknesses, explain_lookahead, explain_position, explain_preview, explain_best, classify, CATEGORIAS, _k
+from .engine_client import EnginePool
+from .explicar import explain_endgame, duel_matrix, explain_selection, selection_weaknesses, explain_position, explain_preview, explain_best, classify, CATEGORIAS, _k
 from .rutas import ROOT
 from .regulacion import REG, carpetas_de_otras
 from .pantallas import Buzon, servir_eventos
 from . import revision as revisar
+from . import veredicto as V
+from .veredicto import LOSS_ERROR
 from . import sprites
 
 WEB = ROOT / "web"
 APP_VERSION = "35"
 # análisis a 2 turnos: respuestas por bando en el turno siguiente, semillas y mezcla con la valoración de 1 turno
 # umbrales de pérdida (escala −1…+1) para llamar «error» a una jugada: validados viendo si la posición empeora después
-LOSS_ERROR = 0.20
-LOSS_GRAVE = 0.35
-# Veredicto prudente (v33). En tu revisión de 55 desacuerdos con jugadores de 1500+, cuando el jugador hizo una
-# jugada «de plan» (proteger, cambiar, estado, preparar, control de velocidad) en una ranura donde la app prefería
-# atacar, la app sólo tenía razón 1 de cada 28 veces: el cálculo de un turno infravalora lo que rinde después.
+# Veredicto prudente (v33): jugadas «de plan» (proteger, cambiar, estado, control de velocidad) frente a atacar.
 PLAN_DMG = {"icywind", "electroweb", "bulldoze", "rocktomb", "mudshot", "snarl", "strugglebug", "nuzzle"}
-VEREDICTO_PRUDENTE = "Discutible: jugada de plan que el cálculo de un turno infravalora"
-LOOK_K2 = int(os.environ.get("ROOBOT_LOOK_K2", "3"))
-LOOK_SEEDS = int(os.environ.get("ROOBOT_LOOK_SEEDS", "8"))
-LOOK_BLEND = float(os.environ.get("ROOBOT_LOOK_BLEND", "1.0"))   # la página comprueba que el servidor es de su misma versión
 
 
 class Repaso:
@@ -275,6 +269,8 @@ def difficulty_from(q: List[float], prior: List[float], valid: List[int]) -> flo
 
 
 class App:
+    K, SEEDS, N_WORLDS = 8, 16, 4      # jugadas candidatas por bando, semillas y mundos posibles por decisión
+
     def __init__(self, workers: int, rivals: List[str], logs: Path):
         self.buzon = Buzon()            # modo doble pantalla: ventana de arriba ↔ ventana de abajo
         self.pool = EnginePool(workers)
@@ -288,6 +284,7 @@ class App:
         self.debil = Debilidades(self.logs)
         self.rating = Rating(self.logs / "rating.json")
         self.quiz_pending: Dict[str, Dict[str, Any]] = {}
+        self._prep_lock = threading.Lock()   # la preparación «mientras piensas», de una posición en una
 
     # ------------------------------------------------------------------ equipos
     def team_files(self) -> List[Dict[str, str]]:
@@ -328,6 +325,8 @@ class App:
             raise ValueError(f"Tu equipo no es válido para {REG.nombre}: " + "; ".join(v["problems"][:3]))
         rival_file = self._pick_rival(my_team, rival)
         theirs = self._read_team(rival_file)
+        if kind == "lectura":     # sesiones guardadas de antes de la v35: las lecturas pasan a decisiones críticas
+            kind = "critica"
         focus = None
         if kind.startswith("focus"):
             # ejercicios dirigidos: posiciones en las que importa esa categoría (o tu punto más débil)
@@ -348,15 +347,15 @@ class App:
                     break
             if pos is None:
                 raise ValueError(f"No encuentro posiciones de «{CATEGORIAS[focus]}» con tu equipo; prueba otra categoría")
-        elif kind in ("critica", "lectura"):
-            pos, crit = self._critical_position(ours, theirs, my_team, rival, kind)
+        elif kind == "critica":
+            pos, crit = self._critical_position(ours, theirs)
         else:
             if kind == "mixto":
                 kind = random.choice(["lead", "medio", "final"])
             with self.lock:
                 pos = self.pool.main.call("gen_position", ours=ours, theirs=theirs, kind=kind, maxAlive=2)
         out = self._present(pos, ours, theirs, my_team, rival_file, realistic)
-        if kind in ("critica", "lectura"):
+        if kind == "critica":
             self.positions[out["id"]].update({"difficulty": crit["difficulty"], "critical": crit})
             out["critical"] = crit
         if focus:
@@ -364,7 +363,7 @@ class App:
             out["focus"] = {"cat": focus, "label": CATEGORIAS[focus]}
         return out
 
-    def _critical_position(self, ours, theirs, my_team, rival, mode: str = "critica"):
+    def _critical_position(self, ours, theirs):
         """Busca una posición en la que equivocarse cuesta: la jugada que más tienta pierde bastante o casi
         todas las opciones son claramente peores que la mejor. Los finales ya decididos se descartan."""
         best_pos, best_crit = None, None
@@ -388,20 +387,7 @@ class App:
             qs = sorted((q[i] for i in valid), reverse=True)
             spread = qs[0] - qs[len(qs) // 2]
             diff = difficulty_from(q, prior, valid)
-            crit = {"difficulty": round(diff), "trap": round(trap, 3), "spread": round(spread, 3), "kind": k, "mode": mode}
-            if mode == "lectura":
-                # 50/50 de verdad: el equilibrio mezcla 2+ jugadas y lo que pasa depende mucho de lo que haga él
-                row = res["row"]
-                sup = [i for i in valid if row[i] >= 0.2]
-                cs = [j for j in range(len(col)) if col[j] >= 0.15]
-                rng_ = max((M[i][j] for i in sup for j in cs), default=0) - min((M[i][j] for i in sup for j in cs), default=0)
-                score = (len(sup) >= 2) * (len(cs) >= 2) * rng_
-                crit.update({"difficulty": round(max(diff, 1300 + 600 * min(1.0, rng_ / 0.8))), "range": round(rng_, 3)})
-                if best_crit is None or score > best_crit.get("score", 0):
-                    best_pos, best_crit = pos, dict(crit, score=score)
-                if score >= 0.35 and max(row[i] for i in valid) <= 0.75:
-                    return pos, crit
-                continue
+            crit = {"difficulty": round(diff), "trap": round(trap, 3), "spread": round(spread, 3), "kind": k, "mode": "critica"}
             if best_crit is None or diff > best_crit["difficulty"]:
                 best_pos, best_crit = pos, crit
             if trap >= LOSS_ERROR or (spread >= 0.35 and diff >= 1400):
@@ -435,10 +421,58 @@ class App:
         pid = self._register({"pos": pos, "rival": Path(rival_file).stem, "t0": time.time(), "ours": ours, "theirs": theirs,
                               "my_team": my_team, "rival_file": rival_file, "realistic": realistic,
                               "review_id": review["id"] if review else None})
+        self._preparar(self.positions[pid])
         return {"id": pid, "kind": pos["kind"], "turn": pos["turn"], "rival": Path(rival_file).stem,
                 "preview": pos["preview"], "hiddenBench": hidden, "view": view, "theirsSheet": sheet,
                 "sheets": {"ours": my_sheet, "theirs": sheet}, "realistic": realistic,
                 "review": self._review_info(review)}
+
+    # ------------------------------------------------------------------ mientras piensas
+    def _mundos(self, entry) -> List[Dict[str, Any]]:
+        state = entry["pos"]["state"]
+        if not entry.get("realistic"):
+            return [state]
+        # lo que tú sabes: su hoja abierta (sin SP ni naturaleza) y los Pokémon que ya ha sacado
+        with self.lock:
+            return self.pool.main.call("realistic_worlds", state=state, sheet=entry["theirs"], n=self.N_WORLDS,
+                                       seed=random.randint(1, 10 ** 6))["worlds"]
+
+    def _preparar(self, entry) -> None:
+        """Mientras piensas tu jugada, la app ya simula la posición (y, en un final, las mejores jugadas hasta el
+        final). Al confirmar sólo falta tu jugada si no estaba entre las candidatas: el veredicto sale casi al momento
+        y es el mismo que si se calculara entonces (mismos mundos y semillas)."""
+        pre = {"event": threading.Event()}
+        entry["pre"] = pre
+        self._prep_n = gen = getattr(self, "_prep_n", 0) + 1
+
+        def run():
+            try:
+                with self._prep_lock:                  # de una en una; si ya hay otra posición más nueva, ésta se salta
+                    if gen != self._prep_n:
+                        return
+                    self._preparar_ya(entry, pre, gen)
+            except Exception as e:  # si falla, se calcula al confirmar como siempre
+                pre["error"] = str(e)
+            finally:
+                pre["event"].set()
+        threading.Thread(target=run, daemon=True).start()
+
+    def _preparar_ya(self, entry, pre, gen) -> None:
+        worlds = self._mundos(entry)
+        raw = self.pool.search_raw(worlds, K=self.K, Kopp=self.K, seeds=self.SEEDS, mega_policy="free")
+        pre.update(worlds=worlds, raw=raw)
+        if not self._is_endgame(entry["pos"]["state"]) or gen != self._prep_n:
+            return
+        # en un final, además, las mejores jugadas contra sus respuestas probables jugadas hasta el final
+        res = self.pool.resolve(raw)
+        M, col = res["matrix"], res["col"]
+        bad = set(res["bad_rows"])
+        q = [sum(M[i][j] * col[j] for j in range(len(col))) for i in range(len(M))]
+        valid = [i for i in range(len(q)) if i not in bad]
+        if valid:
+            best = max(valid, key=lambda i: q[i])
+            top = [best] + sorted((i for i in valid if i != best), key=lambda i: -q[i])[:5]
+            pre["eg"] = self._endgame_cells(worlds, [], self.K, top, self._endgame_cols(col))
 
     @staticmethod
     def _is_endgame(state) -> bool:
@@ -461,37 +495,102 @@ class App:
                 "cols": [{"label": res["theirs"][j]["label"], "p": round(col[j], 3)} for j in cols],
                 "m": [[round(M[i][j], 3) for j in cols] for i in rows]}
 
-    def _lookahead(self, worlds, extras, K, res, q, mine, best, valid, deep, endgame: bool = False) -> Dict[str, Any]:
-        """Refina las mejores jugadas mirando un turno más (cambios forzados + turno siguiente) o, en un
-        final, jugando la partida hasta el final."""
-        col = res["col"]
+    EG = {"K2": 3, "maxTurns": 10}    # finales: mini-juego de 3x3 por turno, hasta 10 turnos
+    EG_SEEDS = 12
+
+    @staticmethod
+    def _endgame_rows(q, mine, best, valid) -> List[int]:
         rows: List[int] = []
         for i in [mine, best] + sorted(valid, key=lambda i: -q[i])[:4]:
             if i not in rows:
                 rows.append(i)
-        rows = rows[:5]
+        return rows[:5]
+
+    @staticmethod
+    def _endgame_cols(col) -> List[int]:
         order = sorted(range(len(col)), key=lambda j: -col[j])
-        cols = [j for j in order if col[j] >= 0.03][:5] or order[:1]
-        if endgame:
-            res2 = self.pool.search(worlds, K=K, Kopp=K, seeds=(24 if deep else 12),
-                                    extra_ours=extras, mega_policy="free",
-                                    endgame={"K2": 3, "maxTurns": 10}, only_rows=rows, only_cols=cols)
-        else:
-            res2 = self.pool.search(worlds, K=K, Kopp=K, seeds=(LOOK_SEEDS * 2 if deep else LOOK_SEEDS),
-                                    extra_ours=extras, mega_policy="free",
-                                    lookahead={"K2": LOOK_K2}, only_rows=rows, only_cols=cols)
-        if [o["choice"] for o in res2["ours"]] != [o["choice"] for o in res["ours"]]:
-            raise ValueError("candidatos distintos en la búsqueda a 2 turnos")
-        # a 2 turnos la valoración tiene más ruido: se mezcla con la de 1 turno (en los finales manda la de verdad)
-        alpha = 1.0 if endgame else LOOK_BLEND
-        M1 = res["matrix"]
-        sub = [[alpha * res2["matrix"][i][j] + (1 - alpha) * M1[i][j] for j in cols] for i in rows]
+        return [j for j in order if col[j] >= 0.03][:5] or order[:1]
+
+    def _endgame_cells(self, worlds, extras, K, rows, cols, cache: Optional[Dict] = None) -> Dict:
+        """Valor (jugando hasta el final) de las celdas rows × cols: {(i, j): (suma, n)}. Con caché sólo se simulan
+        las que faltan (cada celda usa siempre las mismas semillas, así que da lo mismo cuándo se calcule)."""
+        cache = cache if cache is not None else {}
+        falta = [(i, j) for i in rows for j in cols if (i, j) not in cache]
+        if falta:
+            fr = sorted({i for i, _ in falta})
+            fc = sorted({j for _, j in falta})
+            raw = self.pool.search_raw(worlds, K=K, Kopp=K, seeds=self.EG_SEEDS, extra_ours=extras, mega_policy="free",
+                                       endgame=self.EG, only_rows=fr, only_cols=fc)
+            for i in fr:
+                for j in fc:
+                    if (i, j) not in cache:
+                        cache[(i, j)] = (raw["S"][i][j], raw["N"][i][j], i in raw["bad_rows"], j in raw["bad_cols"])
+        return cache
+
+    def _endgame(self, worlds, extras, K, res, q, mine, best, valid, cache: Optional[Dict] = None) -> Dict[str, Any]:
+        """En un final (≤ 2 Pokémon por bando) refina las mejores jugadas jugando la partida hasta el final."""
+        rows = self._endgame_rows(q, mine, best, valid)
+        cols = self._endgame_cols(res["col"])
+        cells = self._endgame_cells(worlds, extras, K, rows, cols, cache)
+
+        def val(i, j):
+            S_, N_, bi, bj = cells[(i, j)]
+            return S_ / N_ if N_ else (-1.0 if bi else (1.0 if bj else 0.0))
+        sub = [[val(i, j) for j in cols] for i in rows]
         from .solver import regret_matching
         row2, col2, v2 = regret_matching(sub)
         q2 = {i: sum(sub[a][b] * col2[b] for b in range(len(cols))) for a, i in enumerate(rows)}
-        return {"rows": rows, "cols": cols, "sub": sub, "row2": dict(zip(rows, row2)), "endgame": endgame,
-                "sub2_raw": [[res2["matrix"][i][j] for j in cols] for i in rows],
+        return {"rows": rows, "cols": cols, "sub": sub, "row2": dict(zip(rows, row2)), "endgame": True,
                 "col2": dict(zip(cols, col2)), "q2": q2, "value": v2, "best": max(rows, key=lambda i: q2[i])}
+
+    def _valorar(self, state, worlds, extras, K, res, mine, aceptable: str, eg_cache: Optional[Dict] = None) -> Dict[str, Any]:
+        """Lo común a un ejercicio y a un turno de «Analizar partida»: valor de cada jugada (en un final, jugando
+        hasta el final), experiencia, pérdida y veredicto."""
+        ours, M, row, col = res["ours"], res["matrix"], res["row"], res["col"]
+        bad = set(res.get("bad_rows", []))
+        q = [sum(M[i][j] * col[j] for j in range(len(col))) for i in range(len(M))]
+        valid = [i for i in range(len(q)) if i not in bad]
+        best = best1 = max(valid, key=lambda i: q[i])
+        la = None
+        if self._is_endgame(state):
+            try:
+                la = self._endgame(worlds, extras, K, res, q, mine, best, valid, eg_cache)
+            except Exception as e:  # si falla, se queda el análisis de 1 turno
+                print("final:", e)
+        if la:
+            # en un final manda la matriz jugada hasta el final (sólo las mejores jugadas y respuestas probables)
+            best = la["best"]
+            loss = max(0.0, la["q2"][best] - la["q2"][mine])
+            eq_mine = la["row2"][mine]
+            exp_res = dict(res)
+            exp_res["matrix"] = [list(r) for r in M]
+            for a, i in enumerate(la["rows"]):
+                for b, j in enumerate(la["cols"]):
+                    exp_res["matrix"][i][j] = la["sub"][a][b]
+            exp_res["row"] = [la["row2"].get(i, 0.0) for i in range(len(M))]
+            exp_res["col"] = [la["col2"].get(j, 0.0) for j in range(len(col))]
+            q_exp = [la["q2"].get(i, -9.0) for i in range(len(M))]
+            qm = dict(la["q2"])
+        else:
+            loss = max(0.0, q[best] - q[mine])
+            eq_mine = row[mine]
+            exp_res, q_exp = res, q
+            qm = {i: q[i] for i in valid}
+        # experiencia: lo que suelen jugar los jugadores fuertes (desempata y aporta lo que el cálculo no ve)
+        lp = self._policy_lp(worlds[0], ours)
+        best, loss = V.ajuste_experiencia(qm, mine, best, loss, eq_mine, lp, self._policy_cfg())
+        verdict, tone, pts, prudent = V.veredicto(
+            loss, eq_mine, lambda: self._plan_vs_attack(ours[mine]["choice"], ours[best]["choice"]), aceptable)
+        options = sorted(({"label": ours[i]["label"], "q": round(q[i], 3), "eq": round(row[i], 3), "mine": i == mine,
+                           "best": i == best,
+                           **({"q2": round(la["q2"][i], 3), "eq2": round(la["row2"][i], 3)} if la and i in la["q2"] else {})}
+                          for i in valid), key=lambda o: (-o.get("q2", -9), -o["q"]))
+        expected = sorted(({"label": res["theirs"][j]["label"], "p": round(col[j], 3)} for j in range(len(col)) if col[j] >= 0.03),
+                          key=lambda o: -o["p"])
+        return {"q": q, "valid": valid, "bad": bad, "best": best, "best1": best1, "la": la, "loss": loss,
+                "eq_mine": eq_mine, "exp_res": exp_res, "q_exp": q_exp, "lp": lp, "verdict": verdict, "tone": tone,
+                "pts": pts, "prudent": prudent, "options": options, "expected": expected,
+                "experiencia": self._exp_summary(lp, valid, ours) if lp else None}
 
     def _endgame_lines(self, state, res, la, mine, best) -> Dict[str, Any]:
         """Líneas esperadas (hasta el final) con la mejor jugada y con la tuya, contra su respuesta más probable."""
@@ -509,90 +608,38 @@ class App:
                     pass
         return out
 
-    def evaluate(self, pid: str, choice: str, label: str, deep: bool = False, tournament: bool = False,
-                 timeout: bool = False, look: bool = False) -> Dict[str, Any]:
+    def evaluate(self, pid: str, choice: str, label: str) -> Dict[str, Any]:
         entry = self.positions.get(pid)
         if not entry or "pos" not in entry:
             raise ValueError("Ejercicio caducado; pide uno nuevo")
         state = entry["pos"]["state"]
         secs = time.time() - entry["t0"]
-        K, seeds, n_worlds, out_seeds = (10, 40, 6, 12) if deep else (8, 16, 4, 6)
-        if entry.get("realistic"):
-            # lo que tú sabes: su hoja abierta (sin SP ni naturaleza) y los Pokémon que ya ha sacado
-            with self.lock:
-                worlds = self.pool.main.call("realistic_worlds", state=state, sheet=entry["theirs"], n=n_worlds,
-                                             seed=random.randint(1, 10 ** 6))["worlds"]
+        K, out_seeds = self.K, 6
+        extras = [{"choice": choice, "label": label}]
+        pre = entry.get("pre")
+        if pre:
+            pre["event"].wait(timeout=120)
+        eg_cache = None
+        if pre and pre.get("raw"):
+            worlds, raw = pre["worlds"], pre["raw"]
+            if not any(o["choice"] == choice for o in raw["ours"]):
+                # tu jugada no estaba entre las candidatas: sólo se simula su fila
+                extra = self.pool.search_raw(worlds, K=K, Kopp=K, seeds=self.SEEDS, extra_ours=extras, mega_policy="free",
+                                             only_rows=[len(raw["ours"])])
+                raw = self.pool.merge(raw, extra)
+            res = self.pool.resolve(raw)
+            eg_cache = dict(pre.get("eg") or {})
         else:
-            worlds = [state]
-        res = self.pool.search(worlds, K=K, Kopp=K, seeds=seeds, extra_ours=[{"choice": choice, "label": label}],
-                               mega_policy="free")
-        ours, M, row, col = res["ours"], res["matrix"], res["row"], res["col"]
+            worlds = self._mundos(entry)
+            res = self.pool.search(worlds, K=K, Kopp=K, seeds=self.SEEDS, extra_ours=extras, mega_policy="free")
+        ours, col = res["ours"], res["col"]
         bad = set(res.get("bad_rows", []))
         mine = next((i for i, o in enumerate(ours) if o["choice"] == choice), None)
         if mine is None or mine in bad:
             raise ValueError("Esa combinación no es legal en esta posición")
-        q = [sum(M[i][j] * col[j] for j in range(len(col))) for i in range(len(M))]
-        valid = [i for i in range(len(q)) if i not in bad]
-        best = max(valid, key=lambda i: q[i])
-        best1 = best
-        la = None
-        endg = self._is_endgame(state)
-        if look or endg:
-            try:
-                la = self._lookahead(worlds, [{"choice": choice, "label": label}], K, res, q, mine, best, valid, deep, endgame=endg)
-            except Exception as e:  # si falla, se queda el análisis de 1 turno
-                print("2 turnos / final:", e)
-        if la:
-            # a 2 turnos manda la matriz refinada (sólo las mejores jugadas y respuestas probables)
-            best = la["best"]
-            loss = max(0.0, la["q2"][best] - la["q2"][mine])
-            eq_mine = la["row2"][mine]
-            exp_res = dict(res)
-            exp_res["matrix"] = [list(r) for r in M]
-            for a, i in enumerate(la["rows"]):
-                for b, j in enumerate(la["cols"]):
-                    exp_res["matrix"][i][j] = la["sub"][a][b]
-            exp_res["row"] = [la["row2"].get(i, 0.0) for i in range(len(M))]
-            exp_res["col"] = [la["col2"].get(j, 0.0) for j in range(len(col))]
-            q_exp = [la["q2"].get(i, -9.0) for i in range(len(M))]
-        else:
-            loss = max(0.0, q[best] - q[mine])
-            eq_mine = row[mine]
-            exp_res, q_exp = res, q
-        # experiencia: lo que suelen jugar los jugadores fuertes (desempata y aporta lo que el cálculo no ve)
-        lp = self._policy_lp(worlds[0], ours)
-        experiencia = self._exp_summary(lp, valid, ours) if lp else None
-        cfg = self._policy_cfg()
-        if lp and cfg.get("activo") and cfg.get("beta", 0) > 0:
-            qm = dict(la["q2"]) if la else {i: q[i] for i in valid}
-            if mine in qm:
-                mx = max(lp[i] for i in qm)
-                qa = {i: qm[i] + cfg["beta"] * (lp[i] - mx) for i in qm}
-                best = max(qa, key=qa.get)
-                loss = max(0.0, qa[best] - qa[mine])
-        resc = cfg.get("rescate") if (lp and cfg.get("activo")) else None
-        if resc and not (eq_mine >= 0.10 or loss < 0.03) and loss < resc["perdida"]:
-            # jugada habitual entre jugadores fuertes que el cálculo sólo ve algo peor: no se cuenta como error
-            import math
-            pool_rows = list(la["q2"].keys()) if la else valid
-            mx = max(lp[i] for i in pool_rows)
-            z = sum(math.exp(lp[i] - mx) for i in pool_rows)
-            if mine in pool_rows and math.exp(lp[mine] - mx) / z >= resc["p"]:
-                loss = 0.0
-        # escala validada con 160 partidas de 1500+: por debajo de ~0,20 de pérdida la posición no empeora después
-        # (son matices dentro del margen del cálculo); a partir de 0,20 sí, y mucho a partir de 0,35
-        pts = round(100 * max(0.0, 1 - max(0.0, loss - 0.05) / 0.45))
-        if eq_mine >= 0.10 or loss < 0.03:
-            verdict, pts, tone = "Correcta: forma parte de la mejor estrategia", max(pts, 90), "good"
-        elif loss < LOSS_ERROR:
-            verdict, tone = "Aceptable: el cálculo la ve algo peor, pero es una diferencia pequeña", "ok"
-        elif loss < LOSS_GRAVE:
-            verdict, tone = "Error", "bad"
-        else:
-            verdict, tone = "Error grave", "bad"
-        prudent = tone == "bad" and not os.environ.get("ROOBOT_SIN_PRUDENTE") and self._plan_vs_attack(ours[mine]["choice"], ours[best]["choice"])
-        if prudent:
-            verdict, tone, pts = VEREDICTO_PRUDENTE, "ok", max(pts, 70)
+        v = self._valorar(state, worlds, extras, K, res, mine, V.ACEPTABLE, eg_cache)
+        q, valid, best, la, loss = v["q"], v["valid"], v["best"], v["la"], v["loss"]
+        verdict, tone, pts, prudent = v["verdict"], v["tone"], v["pts"], v["prudent"]
         order = sorted(range(len(col)), key=lambda j: -col[j])
         replies = [j for j in order if col[j] >= 0.05][:4] or order[:1]
         rep = [{"choice": res["theirs"][j]["choice"], "w": col[j]} for j in replies]
@@ -609,14 +656,11 @@ class App:
             out_best = None if best == mine else \
                 self.pool.main.call("outcome", state=state, ours=ours[best]["choice"], theirs=rep, seeds=out_seeds)
         try:
-            why = explain_position(exp_res, q_exp, mine, best, out_mine, out_best)
+            why = explain_position(v["exp_res"], v["q_exp"], mine, best, out_mine, out_best)
         except Exception as e:  # una explicación fallida no debe tumbar el ejercicio
             why = [f"(No pude generar la explicación: {e})"]
         if la:
-            if la.get("endgame"):
-                why = explain_endgame(ours, q, la, mine, best1, best, self._endgame_lines(state, res, la, mine, best)) + why
-            else:
-                why = explain_lookahead(ours, q, la, mine, best1, best, tone == "good") + why
+            why = explain_endgame(ours, q, la, mine, v["best1"], best, self._endgame_lines(state, res, la, mine, best)) + why
         if prudent:
             why.insert(0, self._prudent_line(loss))
         self._log(entry["pos"]["kind"], entry["rival"], label, ours[best]["label"], pts, loss, secs)
@@ -627,8 +671,6 @@ class App:
         if not entry.get("cats_done"):
             entry["cats_done"] = True
             self.debil.record("repaso" if entry.get("review_id") else "ejercicio", entry["pos"]["kind"], cats)
-        if tournament:
-            self._log_torneo(entry["pos"]["kind"], pts, secs, timeout)
         rating = None
         if not entry.get("review_id") and not entry.get("rated") and not prudent:
             entry["rated"] = True
@@ -636,20 +678,14 @@ class App:
             rating = self.rating.update("tactico", diff, pts)
         review = self._after_eval(entry, "good" if prudent else tone, label, ours[best]["label"], loss,
                                   {"tipo": entry["pos"]["kind"], "pos": entry["pos"]})
-        options = sorted(({"label": ours[i]["label"], "q": round(q[i], 3), "eq": round(row[i], 3), "mine": i == mine,
-                           "best": i == best,
-                           **({"q2": round(la["q2"][i], 3), "eq2": round(la["row2"][i], 3)} if la and i in la["q2"] else {})}
-                          for i in valid), key=lambda o: (-o.get("q2", -9), -o["q"]))
-        expected = sorted(({"label": res["theirs"][j]["label"], "p": round(col[j], 3)} for j in range(len(col)) if col[j] >= 0.03),
-                          key=lambda o: -o["p"])
-        core = self._core_matrix(exp_res, mine, best)
+        core = self._core_matrix(v["exp_res"], mine, best)
         return {"core": core, "verdict": verdict, "tone": tone, "points": pts, "loss": round(loss, 3), "seconds": round(secs),
-                "options": options, "expected": expected, "reply": res["theirs"][jbest]["label"],
+                "options": v["options"], "expected": v["expected"], "reply": res["theirs"][jbest]["label"],
                 "events": (sim or {}).get("events", []), "value": round(res["value"], 3), "why": why,
-                "deep": deep, "realistic": bool(entry.get("realistic")), "review": review, "experiencia": experiencia,
-                "look": bool(la), "endgame": bool(la and la.get("endgame")), "value2": round(la["value"], 3) if la else None,
-                "rating": rating, "critical": entry.get("critical"),
-                "tournament": tournament, "timeout": timeout, "cats": cats, "focus": entry.get("focus"), "prudente": prudent}
+                "realistic": bool(entry.get("realistic")), "review": review, "experiencia": v["experiencia"],
+                "endgame": bool(la), "value2": round(la["value"], 3) if la else None,
+                "rating": rating, "critical": entry.get("critical"), "cats": cats, "focus": entry.get("focus"),
+                "prudente": prudent}
 
     # ------------------------------------------------------------------ veredicto prudente
     def _move_kind(self, mid: str) -> Optional[str]:
@@ -664,19 +700,7 @@ class App:
 
     def _slot_kinds(self, choice: str) -> List[str]:
         """Por ranura: 'plan' (cambiar, movimiento de estado o de control de velocidad), 'ataque' o 'nada'."""
-        out = []
-        for part in (choice or "").split(","):
-            w = part.strip().split()
-            if not w or w[0] in ("pass", "default"):
-                out.append("nada")
-            elif w[0] == "switch":
-                out.append("plan")
-            elif w[0] == "move" and len(w) > 1:
-                mid = w[1]
-                out.append("plan" if (mid in PLAN_DMG or self._move_kind(mid) == "Status") else "ataque")
-            else:
-                out.append("nada")
-        return out
+        return V.tipos_por_ranura(choice, lambda mid: self._move_kind(mid) == "Status", PLAN_DMG)
 
     def _plan_vs_attack(self, mine_choice: str, best_choice: str) -> bool:
         """¿Hay una ranura en la que tú hiciste una jugada de plan y la app prefería atacar?"""
@@ -699,26 +723,6 @@ class App:
             if f.tell() == 0:
                 w.writerow(["fecha", "tipo", "rival", "eleccion", "mejor", "puntos", "perdida", "segundos"])
             w.writerow([time.strftime("%Y-%m-%d %H:%M"), tipo, rival, eleccion, mejor, pts, round(loss, 3), round(secs)])
-
-    def _log_torneo(self, tipo, pts, secs, timeout) -> None:
-        with open(self.logs / "torneo.csv", "a", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            if f.tell() == 0:
-                w.writerow(["fecha", "tipo", "puntos", "segundos", "agotado"])
-            w.writerow([time.strftime("%Y-%m-%d %H:%M"), tipo, pts, round(secs), int(bool(timeout))])
-
-    def torneo_stats(self) -> Dict[str, Any]:
-        f = self.logs / "torneo.csv"
-        if not f.exists():
-            return {"n": 0}
-        rows = list(csv.DictReader(open(f, encoding="utf-8")))
-        if not rows:
-            return {"n": 0}
-        last = rows[-30:]
-        mean = lambda xs: round(sum(xs) / len(xs), 1) if xs else None
-        return {"n": len(rows), "media": mean([float(r["puntos"]) for r in last]),
-                "segundos": mean([float(r["segundos"]) for r in last if r["tipo"] != "preview"]),
-                "agotados": round(100 * sum(int(r["agotado"]) for r in last) / len(last))}
 
     # ------------------------------------------------------------------ repaso de errores
     def _after_eval(self, entry, tone, mine_label, best_label, loss, payload) -> Optional[Dict[str, Any]]:
@@ -750,7 +754,7 @@ class App:
             raise ValueError("No tienes errores guardados todavía. Se guardan solos cuando fallas un ejercicio.")
         if item["tipo"] == "preview":
             return self._start_preview(item["ours"], item["theirs"], item["my_team"], item["rival_file"],
-                                       item.get("deep", False), item.get("realistic", False),
+                                       item.get("realistic", False),
                                        setup=item["setup"], vals=item["vals"], review=item, rolls=item.get("rolls"))
         return self._present(item["pos"], item["ours"], item["theirs"], item["my_team"], item["rival_file"],
                              item.get("realistic", False), review=item)
@@ -766,7 +770,7 @@ class App:
         safe = lambda x: re.sub(r"[^A-Za-z0-9_-]+", "_", Path(x).stem)[:70]
         return f"{safe(team)}__{safe(rival)}"
 
-    def plan_start(self, team: str, rival: str, deep: bool = False, refresh: bool = False) -> Dict[str, Any]:
+    def plan_start(self, team: str, rival: str, refresh: bool = False) -> Dict[str, Any]:
         if not rival:
             raise ValueError("Elige un rival concreto arriba (no «Aleatorio») para hacer su ficha")
         key = self._plan_key(team, rival)
@@ -774,7 +778,7 @@ class App:
         if f.exists() and not refresh:
             return {"ready": True, "ficha": json.loads(f.read_text(encoding="utf-8"))}
         ours, theirs = self._read_team(team), self._read_team(rival)
-        out = self._start_preview(ours, theirs, team, rival, deep, True)
+        out = self._start_preview(ours, theirs, team, rival, True)
         self.positions[out["id"]]["plan"] = {"key": key, "team": team, "rival": rival}
         return {"ready": False, "id": out["id"], "total": out["total"]}
 
@@ -808,8 +812,7 @@ class App:
         top = R[0]
         with self.lock:
             det = self.pool.main.call("lead_detail", ours=e["ours"], theirs=e["theirs"], oursOrder=order_of[best],
-                                      theirsOrder=top["order"], K=8 if e.get("deep") else 6, Kopp=8 if e.get("deep") else 6,
-                                      seeds=10 if e.get("deep") else 4)
+                                      theirsOrder=top["order"], K=6, Kopp=6, seeds=4)
             speeds = self.pool.main.call("speed_tiers", ours=e["ours"], theirs=e["theirs"])["rows"]
             cards_o = self.pool.main.call("sheet", team=e["orig_ours"], mine=True)
             cards_t = self.pool.main.call("sheet", team=e["orig_theirs"])
@@ -863,7 +866,7 @@ class App:
             except Exception:
                 selection = None
         ficha = {"key": info["key"], "team": info["team"], "rival": info["rival"], "rivalName": Path(info["rival"]).stem,
-                 "teamName": Path(info["team"]).stem, "fecha": time.strftime("%Y-%m-%d %H:%M"), "deep": bool(e.get("deep")),
+                 "teamName": Path(info["team"]).stem, "fecha": time.strftime("%Y-%m-%d %H:%M"),
                  "ours": cards_o, "theirs": cards_t, "best": {"label": nm(best), "pair": [int(i) for i in best.split("-")],
                  "back": back(best), "q": round(scores[best], 3)}, "plan": why_best, "ranking": ranking,
                  "vsLeads": vs_leads, "threats": threats, "answers": answers, "speeds": speeds, "notes": notes,
@@ -929,26 +932,25 @@ class App:
                                        if not any(m["name"] == u or m["baseSpecies"] == u or u.startswith(m["baseSpecies"] + "-") for u in unseen)]
         return view
 
-    def replay_start(self, source: str, my_team: str, side: str = "", deep: bool = False, look: bool = False) -> Dict[str, Any]:
+    def replay_start(self, source: str, my_team: str, side: str = "") -> Dict[str, Any]:
         log = self._replay_text(source)
         ours = self._read_team(my_team) if my_team else []
         with self.lock:
             parsed = self.pool.main.call("replay_parse", log=log, ourTeam=ours, side=side or None)
         if not parsed["decisions"]:
             raise ValueError("No encuentro turnos en esa repetición")
-        return self._start_analysis(parsed, my_team, deep, look)
+        return self._start_analysis(parsed, my_team)
 
-    def _start_analysis(self, parsed, my_team: str, deep: bool, look: bool) -> Dict[str, Any]:
-        """Analiza en segundo plano cada decisión de una partida (repetición o partida contra el bot)."""
-        if parsed.get("icon") != "⚔":   # las partidas contra el bot no cancelan ni se cancelan
-            for e in self.positions.values():
-                if e.get("kind") == "replay" and e["parsed"].get("icon") != "⚔":
-                    e["cancel"] = True
+    def _start_analysis(self, parsed, my_team: str) -> Dict[str, Any]:
+        """Analiza en segundo plano cada decisión de una repetición (cancela el análisis anterior)."""
+        for e in self.positions.values():
+            if e.get("kind") == "replay":
+                e["cancel"] = True
         with self.lock:
             sheet_ours = self.pool.main.call("sheet", team=parsed["sheets"]["ours"], mine=True)
             sheet_theirs = self.pool.main.call("sheet", team=parsed["sheets"]["theirs"])
         entry = {"kind": "replay", "parsed": parsed, "sheet_cards": {"ours": sheet_ours, "theirs": sheet_theirs}, "turns": [None] * len(parsed["decisions"]), "done": 0,
-                 "total": len(parsed["decisions"]), "cancel": False, "error": None, "deep": deep, "look": look, "my_team": my_team,
+                 "total": len(parsed["decisions"]), "cancel": False, "error": None, "my_team": my_team,
                  "event": threading.Event(), "t0": time.time()}
         rid = self._register(entry)
         threading.Thread(target=self._analyze_replay, args=(entry,), daemon=True).start()
@@ -959,10 +961,10 @@ class App:
                 "total": entry["total"], "format": parsed["format"], "sheets": entry["sheet_cards"],
                 "turns": [{"turn": d["turn"], "label": d["label"], "known": d["known"], "reason": d["reason"]} for d in parsed["decisions"]]}
 
-    def _analyze_turn(self, parsed, d, deep: bool, look: bool = False, fija: bool = False) -> Dict[str, Any]:
+    def _analyze_turn(self, parsed, d, fija: bool = False) -> Dict[str, Any]:
         state = d["state"]
         sheet = parsed["sheets"]["theirs"]
-        K, seeds, nw = (10, 32, 6) if deep else (8, 16, 4)
+        K, seeds, nw = 8, 16, 4
         with self.lock:
             wseed = (zlib.crc32(json.dumps(state, sort_keys=True).encode()) % 10 ** 6 + 1) if fija or os.environ.get("ROOBOT_SEMILLA_FIJA") \
                 else random.randint(1, 10 ** 6)
@@ -996,74 +998,16 @@ class App:
         else:
             extras = [{"choice": base["choice"], "label": base["label"]}]
         res = self.pool.search(worlds, K=K, Kopp=K, seeds=seeds, extra_ours=extras, mega_policy="free")
-        ours, M, row, col = res["ours"], res["matrix"], res["row"], res["col"]
+        ours, M, col = res["ours"], res["matrix"], res["col"]
         bad = set(res.get("bad_rows", []))
         q = [sum(M[i][j] * col[j] for j in range(len(col))) for i in range(len(M))]
         mine_rows = [i for i, o in enumerate(ours) if o["choice"] in {x["choice"] for x in extras} and i not in bad]
         if not mine_rows:
             return {"turn": d["turn"], "skipped": True, "reason": "Tu jugada no es legal en la posición reconstruida"}
         mine = max(mine_rows, key=lambda i: q[i])
-        valid = [i for i in range(len(q)) if i not in bad]
-        best = max(valid, key=lambda i: q[i])
-        best1 = best
-        la = None
-        endg = self._is_endgame(state)
-        if look or endg:
-            try:
-                la = self._lookahead(worlds, extras, K, res, q, mine, best, valid, deep, endgame=endg)
-            except Exception as e:  # si falla, se queda el análisis de 1 turno
-                print("2 turnos / final:", e)
-        if la:
-            # a 2 turnos manda la matriz refinada (sólo las mejores jugadas y respuestas probables)
-            best = la["best"]
-            loss = max(0.0, la["q2"][best] - la["q2"][mine])
-            eq_mine = la["row2"][mine]
-            exp_res = dict(res)
-            exp_res["matrix"] = [list(r) for r in M]
-            for a, i in enumerate(la["rows"]):
-                for b, j in enumerate(la["cols"]):
-                    exp_res["matrix"][i][j] = la["sub"][a][b]
-            exp_res["row"] = [la["row2"].get(i, 0.0) for i in range(len(M))]
-            exp_res["col"] = [la["col2"].get(j, 0.0) for j in range(len(col))]
-            q_exp = [la["q2"].get(i, -9.0) for i in range(len(M))]
-        else:
-            loss = max(0.0, q[best] - q[mine])
-            eq_mine = row[mine]
-            exp_res, q_exp = res, q
-        # experiencia: lo que suelen jugar los jugadores fuertes (desempata y aporta lo que el cálculo no ve)
-        lp = self._policy_lp(worlds[0], ours)
-        experiencia = self._exp_summary(lp, valid, ours) if lp else None
-        cfg = self._policy_cfg()
-        if lp and cfg.get("activo") and cfg.get("beta", 0) > 0:
-            qm = dict(la["q2"]) if la else {i: q[i] for i in valid}
-            if mine in qm:
-                mx = max(lp[i] for i in qm)
-                qa = {i: qm[i] + cfg["beta"] * (lp[i] - mx) for i in qm}
-                best = max(qa, key=qa.get)
-                loss = max(0.0, qa[best] - qa[mine])
-        resc = cfg.get("rescate") if (lp and cfg.get("activo")) else None
-        if resc and not (eq_mine >= 0.10 or loss < 0.03) and loss < resc["perdida"]:
-            # jugada habitual entre jugadores fuertes que el cálculo sólo ve algo peor: no se cuenta como error
-            import math
-            pool_rows = list(la["q2"].keys()) if la else valid
-            mx = max(lp[i] for i in pool_rows)
-            z = sum(math.exp(lp[i] - mx) for i in pool_rows)
-            if mine in pool_rows and math.exp(lp[mine] - mx) / z >= resc["p"]:
-                loss = 0.0
-        # escala validada con 160 partidas de 1500+: por debajo de ~0,20 de pérdida la posición no empeora después
-        # (son matices dentro del margen del cálculo); a partir de 0,20 sí, y mucho a partir de 0,35
-        pts = round(100 * max(0.0, 1 - max(0.0, loss - 0.05) / 0.45))
-        if eq_mine >= 0.10 or loss < 0.03:
-            verdict, pts, tone = "Correcta: forma parte de la mejor estrategia", max(pts, 90), "good"
-        elif loss < LOSS_ERROR:
-            verdict, tone = "Imprecisión: algo peor que la mejor, pero es una diferencia pequeña", "ok"
-        elif loss < LOSS_GRAVE:
-            verdict, tone = "Error", "bad"
-        else:
-            verdict, tone = "Error grave", "bad"
-        prudent = tone == "bad" and not os.environ.get("ROOBOT_SIN_PRUDENTE") and self._plan_vs_attack(ours[mine]["choice"], ours[best]["choice"])
-        if prudent:
-            verdict, tone, pts = VEREDICTO_PRUDENTE, "ok", max(pts, 70)
+        v = self._valorar(state, worlds, extras, K, res, mine, V.IMPRECISION)
+        best, best1, la, loss, lp = v["best"], v["best1"], v["la"], v["loss"], v["lp"]
+        verdict, tone, pts, prudent = v["verdict"], v["tone"], v["pts"], v["prudent"]
         order = sorted(range(len(col)), key=lambda j: -col[j])
         reps = [{"choice": res["theirs"][j]["choice"], "w": col[j]} for j in order if col[j] >= 0.05][:4] or \
                [{"choice": res["theirs"][order[0]]["choice"], "w": 1}]
@@ -1071,14 +1015,11 @@ class App:
             out_mine = self.pool.main.call("outcome", state=worlds[0], ours=ours[mine]["choice"], theirs=reps, seeds=6)
             out_best = None if best == mine else self.pool.main.call("outcome", state=worlds[0], ours=ours[best]["choice"], theirs=reps, seeds=6)
         try:
-            why = explain_position(exp_res, q_exp, mine, best, out_mine, out_best)
+            why = explain_position(v["exp_res"], v["q_exp"], mine, best, out_mine, out_best)
         except Exception as ex:
             why = [f"(No pude generar la explicación: {ex})"]
         if la:
-            if la.get("endgame"):
-                why = explain_endgame(ours, q, la, mine, best1, best, self._endgame_lines(state, res, la, mine, best)) + why
-            else:
-                why = explain_lookahead(ours, q, la, mine, best1, best, tone == "good") + why
+            why = explain_endgame(ours, q, la, mine, best1, best, self._endgame_lines(state, res, la, mine, best)) + why
         if prudent:
             why.insert(0, self._prudent_line(loss))
         if partial:
@@ -1087,24 +1028,18 @@ class App:
             cats = classify(ours[mine]["label"], ours[best]["label"], tone == "good" or prudent, out_mine, out_best)
         except Exception:
             cats = []
-        options = sorted(({"label": ours[i]["label"], "q": round(q[i], 3), "eq": round(row[i], 3), "mine": i == mine,
-                           "best": i == best,
-                           **({"q2": round(la["q2"][i], 3), "eq2": round(la["row2"][i], 3)} if la and i in la["q2"] else {})}
-                          for i in valid), key=lambda o: (-o.get("q2", -9), -o["q"]))
-        expected = sorted(({"label": res["theirs"][j]["label"], "p": round(col[j], 3)} for j in range(len(col)) if col[j] >= 0.03),
-                          key=lambda o: -o["p"])
         raw = None
         if os.environ.get("ROOBOT_DUMP"):
             # todo lo necesario para recalcular el veredicto con otras reglas (calibración)
             raw = {"ours": [o["label"] for o in ours], "theirs": [o["label"] for o in res["theirs"]],
                    "M": [[round(v, 4) for v in r] for r in M], "bad": sorted(bad), "mine": mine, "best1": best1,
                    "lp": [round(v, 4) for v in lp] if lp else None, "won": d.get("_won"),
-                   "la": ({"rows": la["rows"], "cols": la["cols"], "endgame": la.get("endgame"),
-                           "sub2": [[round(v, 4) for v in r] for r in la.get("sub2_raw", la["sub"])]} if la else None)}
-        return {"_raw": raw, "experiencia": experiencia, "turn": d["turn"], "skipped": False, "partial": partial, "verdict": verdict, "tone": tone, "points": pts,
+                   "la": ({"rows": la["rows"], "cols": la["cols"], "endgame": True,
+                           "sub2": [[round(x, 4) for x in r] for r in la["sub"]]} if la else None)}
+        return {"_raw": raw, "experiencia": v["experiencia"], "turn": d["turn"], "skipped": False, "partial": partial, "verdict": verdict, "tone": tone, "points": pts,
                 "loss": round(loss, 3), "mine": ours[mine]["label"], "best": ours[best]["label"], "why": why,
-                "options": options, "expected": expected, "value": round(res["value"], 3), "deep": deep, "realistic": True,
-                "look": bool(la), "endgame": bool(la and la.get("endgame")), "world": worlds[0], "cats": cats, "prudente": prudent}
+                "options": v["options"], "expected": v["expected"], "value": round(res["value"], 3), "realistic": True,
+                "endgame": bool(la), "world": worlds[0], "cats": cats, "prudente": prudent}
 
     def _analyze_replay(self, entry) -> None:
         parsed = entry["parsed"]
@@ -1113,7 +1048,7 @@ class App:
                 if entry["cancel"]:
                     return
                 try:
-                    entry["turns"][i] = self._analyze_turn(parsed, d, entry["deep"], entry.get("look", False))
+                    entry["turns"][i] = self._analyze_turn(parsed, d)
                 except Exception as ex:
                     entry["turns"][i] = {"turn": d["turn"], "skipped": True, "reason": f"Error al analizar: {str(ex).splitlines()[0][:200]}"}
                 entry["done"] += 1
@@ -1302,7 +1237,7 @@ class App:
                 with self.lock:
                     parsed = self.pool.main.call("replay_parse", log=log, ourTeam=[], side=x["side"])
                 d = next(dd for dd in parsed["decisions"] if dd["turn"] == x["turn"])
-                t = self._analyze_turn(parsed, d, False, fija=True)      # los mismos mundos posibles que al medir
+                t = self._analyze_turn(parsed, d, fija=True)      # los mismos mundos posibles que al medir
                 if t.get("skipped"):
                     raise ValueError(t.get("reason") or "turno no reproducible")
                 if t["tone"] != "bad":
@@ -1414,199 +1349,6 @@ class App:
                 "cats": cats, "estimate": est, "prueba": prueba,
                 "limpio": {"revisadas": revisadas, "pendientes": pendientes}}
 
-    # ------------------------------------------------------------------ partida completa contra el bot
-    BOT_LEVELS = {
-        # K jugadas candidatas, semillas, mundos posibles (no conoce tus SP), temperatura del team preview
-        "facil": {"K": 4, "seeds": 4, "worlds": 1, "tp": 0.6, "name": "fácil"},
-        "normal": {"K": 6, "seeds": 8, "worlds": 3, "tp": 0.25, "name": "normal"},
-        "dificil": {"K": 8, "seeds": 16, "worlds": 4, "tp": 0.1, "name": "difícil"},
-    }
-
-    def game_new(self, my_team: str, rival: str, bo3: bool = True, level: str = "normal") -> Dict[str, Any]:
-        ours = self._read_team(my_team)
-        with self.lock:
-            v = self.pool.main.call("validate", team=ours)
-        if not v["ok"]:
-            raise ValueError(f"Tu equipo no es válido para {REG.nombre}: " + "; ".join(v["problems"][:3]))
-        rival_file = self._pick_rival(my_team, rival)
-        theirs = self._read_team(rival_file)
-        if len(ours) < 4 or len(theirs) < 4:
-            raise ValueError("Hacen falta equipos de al menos 4 Pokémon")
-        level = level if level in self.BOT_LEVELS else "normal"
-        with self.lock:
-            sheet_ours = self.pool.main.call("sheet", team=ours, mine=True)
-            sheet_theirs = self.pool.main.call("sheet", team=theirs)
-        series = {"kind": "series", "my_team": my_team, "rival_file": rival_file, "rival": Path(rival_file).stem,
-                  "ours": ours, "theirs": theirs, "bo3": bool(bo3), "level": level, "score": [0, 0], "games": [],
-                  "game": None, "sheets": {"ours": sheet_ours, "theirs": sheet_theirs}, "t0": time.time()}
-        sid = self._register(series)
-        return self._game_preview(sid, series)
-
-    def _series(self, sid: str) -> Dict[str, Any]:
-        e = self.positions.get(sid)
-        if not e or e.get("kind") != "series":
-            raise ValueError("Partida caducada: empieza otra")
-        return e
-
-    def _game_preview(self, sid, series) -> Dict[str, Any]:
-        return {"id": sid, "phase": "preview", "game": len(series["games"]) + 1, "score": series["score"],
-                "bo3": series["bo3"], "rival": series["rival"], "level": self.BOT_LEVELS[series["level"]]["name"],
-                "sheets": series["sheets"], "history": [{"won": g.get("won"), "turns": g.get("turns"), "report": g.get("report_id")}
-                                                         for g in series["games"]]}
-
-    def game_start(self, sid: str, order: List[int]) -> Dict[str, Any]:
-        series = self._series(sid)
-        if series.get("game") and not series["game"].get("over"):
-            raise ValueError("Ya hay una partida en curso")
-        if self._series_over(series):
-            raise ValueError("La serie ya ha terminado")
-        n = len(series["ours"])
-        if len(order) != 4 or len(set(order)) != 4 or any(not (0 <= i < n) for i in order):
-            raise ValueError("Elige 4 Pokémon (los 2 primeros salen de lead)")
-        lv = self.BOT_LEVELS[series["level"]]
-        with self.lock:
-            info = self.pool.main.call("game_new", ours=series["ours"], theirs=series["theirs"], oursOrder=order,
-                                       botTemperature=lv["tp"], seed=",".join(str(random.randint(1, 65535)) for _ in range(4)))
-        series["game"] = {"gid": info["id"], "decisions": [], "order": order, "t_dec": time.time(), "over": False,
-                          "n": len(series["games"]) + 1}
-        return self._game_view(sid, series, info)
-
-    def _series_over(self, series) -> bool:
-        need = 2 if series["bo3"] else 1
-        return max(series["score"]) >= need
-
-    def _bot_choice(self, series, bot_state) -> Optional[str]:
-        lv = self.BOT_LEVELS[series["level"]]
-        with self.lock:
-            if lv["worlds"] > 1:
-                # el bot juega con lo que vería un humano: tu hoja abierta (sin SP) y lo que ya has sacado
-                worlds = self.pool.main.call("realistic_worlds", state=bot_state, sheet=series["ours"], n=lv["worlds"],
-                                             seed=random.randint(1, 10 ** 6))["worlds"]
-            else:
-                worlds = [bot_state]
-        res = self.pool.search(worlds, K=lv["K"], Kopp=lv["K"], seeds=lv["seeds"], mega_policy="free")
-        bad = set(res.get("bad_rows", []))
-        rows = [i for i in range(len(res["ours"])) if i not in bad]
-        if not rows:
-            return None
-        if series["level"] == "facil":
-            M, col = res["matrix"], res["col"]
-            q = {i: sum(M[i][j] * col[j] for j in range(len(col))) for i in rows}
-            import math
-            w = [math.exp(q[i] / 0.15) for i in rows]
-        else:
-            # estrategia mixta del equilibrio: impredecible como un buen jugador (descarta lo residual)
-            w = [res["row"][i] if res["row"][i] >= 0.08 else 0.0 for i in rows]
-            if sum(w) <= 0:
-                w = [res["row"][i] for i in rows]
-        i = random.choices(rows, weights=w)[0]
-        return res["ours"][i]["choice"]
-
-    def game_move(self, sid: str, choice: str, label: str = "") -> Dict[str, Any]:
-        series = self._series(sid)
-        g = series.get("game")
-        if not g or g["over"]:
-            raise ValueError("No hay ninguna partida en curso")
-        with self.lock:
-            before = self.pool.main.call("game_info", id=g["gid"])
-            try:   # primero tu jugada (si no es legal, no cuenta ni hace pensar al bot)
-                info = self.pool.main.call("game_step", id=g["gid"], ours=choice)
-            except EngineError as e:
-                raise ValueError(str(e).splitlines()[0])
-        if before["need"] == "move":
-            g["decisions"].append({"turn": before["turn"], "state": before["state"], "choice": choice, "label": label,
-                                   "known": True, "reason": "", "secs": round(time.time() - g["t_dec"])})
-        if info.get("awaitingBot"):
-            bot = self._bot_choice(series, info["botState"])
-            with self.lock:
-                info = self.pool.main.call("game_step", id=g["gid"], theirs=bot)
-        return self._game_view(sid, series, info)
-
-    def game_forfeit(self, sid: str) -> Dict[str, Any]:
-        series = self._series(sid)
-        g = series.get("game")
-        if not g or g["over"]:
-            raise ValueError("No hay ninguna partida en curso")
-        return self._game_finish(sid, series, {"winner": "p2", "turn": None, "events": []}, forfeit=True)
-
-    def _game_view(self, sid, series, info) -> Dict[str, Any]:
-        g = series["game"]
-        if info["ended"]:
-            return self._game_finish(sid, series, info)
-        view = self._view(info["state"])
-        if info["need"] == "switch":
-            view["options"] = info["switchOptions"]
-        else:
-            for slot, dis in enumerate(info.get("disabled") or []):
-                if dis and slot < len(view["options"]):
-                    view["options"][slot] = [o for o in view["options"][slot]
-                                             if not (o.get("kind") == "move" and o.get("move") in dis)] or view["options"][slot]
-        g["t_dec"] = time.time()
-        return {"id": sid, "phase": "battle", "need": info["need"], "turn": info["turn"], "view": view,
-                "events": info["events"], "game": g["n"], "score": series["score"], "bo3": series["bo3"],
-                "rival": series["rival"], "kind": "partida", "hiddenBench": True,
-                "preview": {"ours": [m["species"] for m in series["ours"]], "theirs": [m["species"] for m in series["theirs"]]},
-                "theirsSheet": series["sheets"]["theirs"], "sheets": series["sheets"],
-                "level": self.BOT_LEVELS[series["level"]]["name"]}
-
-    def _game_finish(self, sid, series, info, forfeit: bool = False) -> Dict[str, Any]:
-        g = series["game"]
-        g["over"] = True
-        won = info["winner"] == "p1"
-        if info["winner"] in ("p1", "p2"):
-            series["score"][0 if won else 1] += 1
-        with self.lock:
-            try:
-                self.pool.main.call("game_end", id=g["gid"])
-            except Exception:
-                pass
-        report = None
-        if g["decisions"]:
-            parsed = {"format": REG.formato, "players": ["Tú", "Bot"], "side": "p1", "opp": "p2",
-                      "winner": None if info["winner"] not in ("p1", "p2") else ("Tú" if won else f"Bot · {series['rival']}"),
-                      "ourName": "Tú", "oppName": f"Bot · {series['rival']}", "icon": "⚔", "usedOurFile": True,
-                      "openSheets": True, "sheets": {"ours": series["ours"], "theirs": series["theirs"]},
-                      "preview": {"ours": [m["species"] for m in series["ours"]], "theirs": [m["species"] for m in series["theirs"]]},
-                      "decisions": g["decisions"]}
-            report = self._start_analysis(parsed, series["my_team"], False, False)
-            report["game"] = g["n"]
-        series["games"].append({"won": won if info["winner"] in ("p1", "p2") else None, "turns": len(g["decisions"]),
-                                "report_id": report["id"] if report else None, "forfeit": forfeit})
-        over = self._series_over(series)
-        if over:
-            self._log_series(series)
-        return {"id": sid, "phase": "end", "won": won if info["winner"] in ("p1", "p2") else None, "forfeit": forfeit,
-                "events": info.get("events", []), "score": series["score"], "bo3": series["bo3"], "game": g["n"],
-                "seriesOver": over, "seriesWon": over and series["score"][0] > series["score"][1], "report": report,
-                "rival": series["rival"], "history": self._game_preview(sid, series)["history"]}
-
-    def game_next(self, sid: str) -> Dict[str, Any]:
-        series = self._series(sid)
-        if self._series_over(series):
-            raise ValueError("La serie ya ha terminado: empieza otra")
-        return self._game_preview(sid, series)
-
-    def _log_series(self, series) -> None:
-        with open(self.logs / "series_bot.csv", "a", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            if f.tell() == 0:
-                w.writerow(["fecha", "equipo", "rival", "nivel", "formato", "resultado", "marcador"])
-            sc = series["score"]
-            w.writerow([time.strftime("%Y-%m-%d %H:%M"), Path(series["my_team"]).stem, series["rival"], series["level"],
-                        "Bo3" if series["bo3"] else "Bo1", "victoria" if sc[0] > sc[1] else "derrota", f"{sc[0]}-{sc[1]}"])
-
-    def game_stats(self) -> Dict[str, Any]:
-        f = self.logs / "series_bot.csv"
-        if not f.exists():
-            return {"n": 0}
-        rows = list(csv.DictReader(open(f, encoding="utf-8")))
-        out = {"n": len(rows)}
-        for lv in self.BOT_LEVELS:
-            rr = [r for r in rows if r["nivel"] == lv]
-            if rr:
-                out[lv] = {"n": len(rr), "ganadas": sum(r["resultado"] == "victoria" for r in rr)}
-        return out
-
     # ------------------------------------------------------------------ velocidades y daños
     def _recent_rival(self, my_team: str) -> str:
         """Rival del metajuego, con preferencia por los equipos más recientes (número de MC más alto)."""
@@ -1665,17 +1407,17 @@ class App:
                      [t for t in self.team_files() if t["path"] != my_team]
         return rival if rival else random.choice(candidates)["path"]
 
-    def preview_new(self, my_team: str, rival: str, deep: bool = False, realistic: bool = False) -> Dict[str, Any]:
+    def preview_new(self, my_team: str, rival: str, realistic: bool = False) -> Dict[str, Any]:
         ours = self._read_team(my_team)
         rival_file = self._pick_rival(my_team, rival)
         theirs = self._read_team(rival_file)
         if len(ours) < 4 or len(theirs) < 4:
             raise ValueError("Hacen falta equipos de al menos 4 Pokémon")
-        return self._start_preview(ours, theirs, my_team, rival_file, deep, realistic)
+        return self._start_preview(ours, theirs, my_team, rival_file, realistic)
 
     ROLL_WEIGHT = 4      # una tarea de partidas enteras pesa como 4 de turno 1 en la barra de progreso
 
-    def _start_preview(self, ours, theirs, my_team, rival_file, deep, realistic, setup=None, vals=None, review=None,
+    def _start_preview(self, ours, theirs, my_team, rival_file, realistic, setup=None, vals=None, review=None,
                        rolls=None):
         if setup is None or "bring" not in setup:
             work_theirs = setup["sets"]["theirs"] if setup else theirs
@@ -1699,7 +1441,7 @@ class App:
         entry = {"kind": "preview", "setup": setup, "vals": dict(vals or {}), "rolls": dict(rolls or {}), "done": 0,
                  "total": weight or 1, "t0": time.time(), "rival": Path(rival_file).stem,
                  "ours": setup["sets"]["ours"], "theirs": setup["sets"]["theirs"], "event": threading.Event(),
-                 "cancel": False, "error": None, "deep": deep, "realistic": realistic, "my_team": my_team,
+                 "cancel": False, "error": None, "realistic": realistic, "my_team": my_team,
                  "rival_file": rival_file, "orig_ours": ours, "orig_theirs": theirs,
                  "review_id": review["id"] if review else None}
         pid = self._register(entry)
@@ -1711,15 +1453,15 @@ class App:
             entry["done"] = entry["total"]
             entry["event"].set()
         return {"id": pid, "kind": "preview", "rival": entry["rival"], "ours": setup["ours"], "theirs": setup["theirs"],
-                "total": entry["total"], "deep": deep, "realistic": realistic, "review": self._review_info(review)}
+                "total": entry["total"], "realistic": realistic, "review": self._review_info(review)}
 
     def _compute_preview(self, entry: Dict[str, Any], tasks) -> None:
         engines = self.pool.engines
         n = len(engines)
-        K, seeds = (8, 10) if entry.get("deep") else (6, 4)
+        K, seeds = 6, 4
 
         R = entry["setup"]["rivalLeads"]
-        n_games = 64 if entry.get("deep") else 32
+        n_games = 32
         games = [max(6, round(n_games * r["p"])) for r in R]
 
         def work(eng, chunk):
@@ -1753,12 +1495,12 @@ class App:
             return {"done": 0, "total": 0}
         return {"done": e["done"], "total": e["total"], "ready": e["event"].is_set()}
 
-    def preview_eval(self, pid: str, pair: List[int], tournament: bool = False, timeout: bool = False) -> Dict[str, Any]:
+    def preview_eval(self, pid: str, pair: List[int]) -> Dict[str, Any]:
         e = self.positions.get(pid)
         if not e or e.get("kind") != "preview":
             raise ValueError("Ejercicio caducado; pide uno nuevo")
         if len(pair) == 4 and len(set(pair)) == 4:
-            return self._preview_eval_full(e, [int(x) for x in pair], tournament, timeout)
+            return self._preview_eval_full(e, [int(x) for x in pair])
         if len(set(pair)) != 2:
             raise ValueError("Elige 4 Pokémon: los 2 primeros son tu lead")
         secs = time.time() - e["t0"]
@@ -1794,8 +1536,7 @@ class App:
         engs = self.pool.engines
         futs = {k: self.pool.exec.submit(engs[i % len(engs)].call, "lead_detail", ours=e["ours"], theirs=e["theirs"],
                                          oursOrder=order_of[k], theirsOrder=top["order"],
-                                         K=8 if e.get("deep") else 6, Kopp=8 if e.get("deep") else 6,
-                                         seeds=10 if e.get("deep") else 4)
+                                         K=6, Kopp=6, seeds=4)
                 for i, k in enumerate(need)}
         for k, f in futs.items():
             try:
@@ -1818,14 +1559,12 @@ class App:
                        "best": round(vals[best][_k(r["pair"])], 3)} for r in R]
         best_order = next(p["order"] for p in setup["myPairs"] if _k(p["pair"]) == best)
         self._log("preview", e["rival"], nm(mine), nm(best), pts, loss, secs)
-        if tournament:
-            self._log_torneo("preview", pts, secs, timeout)
         review = self._after_eval({**e, "ours": e["orig_ours"], "theirs": e["orig_theirs"]}, tone, nm(mine), nm(best), loss,
-                                  {"tipo": "preview", "setup": setup, "vals": vals, "deep": e.get("deep", False)})
+                                  {"tipo": "preview", "setup": setup, "vals": vals})
         if e.get("review_id") and review is not None:
             e["review_done"] = True
-        return {"review": review, "deep": e.get("deep", False), "realistic": e.get("realistic", False),
-                "tournament": tournament, "timeout": timeout, "verdict": verdict, "tone": tone, "points": pts, "loss": round(loss, 3), "seconds": round(secs),
+        return {"review": review, "realistic": e.get("realistic", False),
+                "verdict": verdict, "tone": tone, "points": pts, "loss": round(loss, 3), "seconds": round(secs),
                 "ranking": ranking, "rivalLeads": rival_rows, "why": why, "whyBest": why_best,
                 "bestLabel": nm(best), "best": [int(i) for i in best.split("-")],
                 "bestBack": best_order[2:], "value": round(scores[mine], 3)}
@@ -1859,7 +1598,7 @@ class App:
         options.sort(key=lambda o: -o["total"])
         return {"options": options, "leadv": leadv, "winp": winp, "game": game, "cover": cover, "D": D, "presence": presence}
 
-    def _preview_eval_full(self, e, sel: List[int], tournament: bool, timeout: bool) -> Dict[str, Any]:
+    def _preview_eval_full(self, e, sel: List[int]) -> Dict[str, Any]:
         """Team preview completo: tus 4 y tu lead contra lo que suele traer el rival."""
         secs = time.time() - e["t0"]
         e["event"].wait(900)
@@ -1896,8 +1635,7 @@ class App:
         engs = self.pool.engines
         futs = {k: self.pool.exec.submit(engs[i % len(engs)].call, "lead_detail", ours=e["ours"], theirs=e["theirs"],
                                          oursOrder=order_of[k], theirsOrder=top["order"],
-                                         K=8 if e.get("deep") else 6, Kopp=8 if e.get("deep") else 6,
-                                         seeds=10 if e.get("deep") else 4)
+                                         K=6, Kopp=6, seeds=4)
                 for i, k in enumerate(need)}
         for k, f in futs.items():
             try:
@@ -1934,14 +1672,12 @@ class App:
             near = sum(1 for t in tots if tots[0] - t < 0.04)
             diff = 1000 + 1000 * max(0.0, min(1.0, spread / 0.3 - 0.05 * max(0, near - 2)))
             rating = self.rating.update("preview", diff, pts)
-        if tournament:
-            self._log_torneo("preview", pts, secs, timeout)
         review = self._after_eval({**e, "ours": e["orig_ours"], "theirs": e["orig_theirs"]}, tone, label(mine), label(best), loss,
-                                  {"tipo": "preview", "setup": setup, "vals": vals, "rolls": rolls, "deep": e.get("deep", False)})
+                                  {"tipo": "preview", "setup": setup, "vals": vals, "rolls": rolls})
         if e.get("review_id") and review is not None:
             e["review_done"] = True
-        return {"full": True, "rating": rating, "review": review, "deep": e.get("deep", False), "realistic": e.get("realistic", False),
-                "tournament": tournament, "timeout": timeout, "verdict": verdict, "tone": tone, "points": pts,
+        return {"full": True, "rating": rating, "review": review, "realistic": e.get("realistic", False),
+                "verdict": verdict, "tone": tone, "points": pts,
                 "loss": round(loss, 3), "seconds": round(secs), "value": round(mine["total"], 3),
                 "why": why, "whyLead": why_lead, "ranking": ranking, "rivalLeads": rival_rows,
                 "best": best["L"] + [x for x in best["S"] if x not in best["L"]], "bestLabel": label(best),
@@ -1965,7 +1701,7 @@ class App:
         return {"ok": True}
 
     def progress(self) -> Dict[str, Any]:
-        """Evolución semana a semana: rating, puntos, categorías, quiz y series contra el bot."""
+        """Evolución semana a semana: rating, puntos, categorías y quiz."""
         import datetime as dt
 
         def rows(name):
@@ -2001,15 +1737,6 @@ class App:
         for w in weeks[-8:]:
             rs = [r for r in qz if week(r["fecha"]) == w]
             quiz_w.append({"week": w, "n": len(rs), "pct": round(100 * sum(int(r["correcto"]) for r in rs) / len(rs)) if rs else None})
-        series = rows("series_bot.csv")
-        bot = {}
-        for r in series:
-            b = bot.setdefault(r["nivel"], {"n": 0, "won": 0, "last30": 0, "won30": 0})
-            b["n"] += 1
-            b["won"] += r["resultado"] == "victoria"
-            if r["fecha"][:10] >= (today - dt.timedelta(days=30)).isoformat():
-                b["last30"] += 1
-                b["won30"] += r["resultado"] == "victoria"
         partidas = rows("partidas.csv")[-20:]
         sesiones = rows("sesiones.csv")[-12:]
         calib = None
@@ -2039,7 +1766,7 @@ class App:
             except Exception:
                 juez = None
         return {"juez": juez, "weeks": per_week, "ratings": ratings, "summary": self.rating.summary(), "cats": cat_out, "quiz": quiz_w,
-                "bot": bot, "partidas": [{"fecha": r["fecha"], "rival": r["rival"], "precision": r["precision"],
+                "partidas": [{"fecha": r["fecha"], "rival": r["rival"], "precision": r["precision"],
                                           "resultado": r["resultado"]} for r in partidas],
                 "total": len(ej), "calibracion": calib, "calibracion_limpio": self._calibracion_limpio(), "revision": self.revision_stats(), "experimentos": self._last_experiment(), "experiencia": self._last_experience(), "sesiones": [{"fecha": r["fecha"], "minutos": r["minutos"], "bloques": r["bloques"],
                                                  "fallos": r["fallos"], "dTactico": r["d_tactico"], "incompleta": r["incompleta"]} for r in sesiones]}
@@ -2047,14 +1774,13 @@ class App:
     def history(self) -> Dict[str, Any]:
         f = self.logs / "ejercicios.csv"
         if not f.exists():
-            return {"n": 0, "repaso": self.repaso.stats(), "torneo": self.torneo_stats(), "rating": self.rating.summary()}
+            return {"n": 0, "repaso": self.repaso.stats(), "rating": self.rating.summary()}
         rows = list(csv.DictReader(open(f, encoding="utf-8")))
         if not rows:
-            return {"n": 0, "repaso": self.repaso.stats(), "torneo": self.torneo_stats(), "rating": self.rating.summary()}
+            return {"n": 0, "repaso": self.repaso.stats(), "rating": self.rating.summary()}
         last = rows[-20:]
         avg = lambda rs: round(sum(float(r["puntos"]) for r in rs) / len(rs), 1) if rs else None
         return {"n": len(rows), "media": avg(rows), "ultimos20": avg(last), "repaso": self.repaso.stats(), "rating": self.rating.summary(),
-                "torneo": self.torneo_stats(),
                 "porTipo": {k: avg([r for r in rows if r["tipo"] == k]) for k in ("lead", "medio", "final", "preview")}}
 
 
@@ -2088,7 +1814,7 @@ def make_handler(app: App):
             if u.path in ("/", "/index.html", "/arriba", "/abajo"):
                 self._send(200, (WEB / "index.html").read_bytes().replace(b"__REGULACION__", REG.nombre.encode("utf-8")),
                            "text/html; charset=utf-8")
-            elif u.path in ("/pantallas.js", "/pantallas.css"):   # modo doble pantalla
+            elif u.path in ("/app.js", "/app.css", "/pantallas.js", "/pantallas.css"):   # interfaz y modo doble pantalla
                 tipo = "text/javascript; charset=utf-8" if u.path.endswith(".js") else "text/css; charset=utf-8"
                 self._send(200, (WEB / u.path[1:]).read_bytes(), tipo)
             elif u.path == "/api/pantallas/eventos":
@@ -2134,8 +1860,6 @@ def make_handler(app: App):
                 self._json(app.history())
             elif u.path == "/api/progress":
                 self._json(app.progress())
-            elif u.path == "/api/game/stats":
-                self._json(app.game_stats())
             elif u.path == "/api/plan/list":
                 self._json(app.plan_list())
             elif u.path == "/api/plan/progress":
@@ -2172,28 +1896,15 @@ def make_handler(app: App):
                     self._json(app.new_position(body["team"], body.get("rival") or "", body.get("kind", "mixto"),
                                                 bool(body.get("realistic"))))
                 elif u.path == "/api/plan/start":
-                    self._json(app.plan_start(body.get("team", ""), body.get("rival", ""), bool(body.get("deep")),
-                                              bool(body.get("refresh"))))
+                    self._json(app.plan_start(body.get("team", ""), body.get("rival", ""), bool(body.get("refresh"))))
                 elif u.path == "/api/plan/get":
                     self._json(app.plan_get(body.get("key", "")))
                 elif u.path == "/api/plan/notes":
                     self._json(app.plan_notes(body.get("key", ""), body.get("notes", "")))
                 elif u.path == "/api/session/save":
                     self._json(app.session_save(body))
-                elif u.path == "/api/game/new":
-                    self._json(app.game_new(body.get("team", ""), body.get("rival", ""), bool(body.get("bo3", True)),
-                                            body.get("level", "normal")))
-                elif u.path == "/api/game/start":
-                    self._json(app.game_start(body["id"], [int(x) for x in body.get("order", [])]))
-                elif u.path == "/api/game/move":
-                    self._json(app.game_move(body["id"], body["choice"], body.get("label", "")))
-                elif u.path == "/api/game/next":
-                    self._json(app.game_next(body["id"]))
-                elif u.path == "/api/game/forfeit":
-                    self._json(app.game_forfeit(body["id"]))
                 elif u.path == "/api/replay/start":
-                    self._json(app.replay_start(body.get("source", ""), body.get("team", ""), body.get("side", ""),
-                                                bool(body.get("deep")), bool(body.get("look"))))
+                    self._json(app.replay_start(body.get("source", ""), body.get("team", ""), body.get("side", "")))
                 elif u.path == "/api/replay/turn":
                     self._json(app.replay_turn(body["id"], int(body["idx"])))
                 elif u.path == "/api/replay/practice":
@@ -2209,14 +1920,11 @@ def make_handler(app: App):
                 elif u.path == "/api/review_next":
                     self._json(app.review_next())
                 elif u.path == "/api/preview_new":
-                    self._json(app.preview_new(body["team"], body.get("rival") or "", bool(body.get("deep")),
-                                               bool(body.get("realistic"))))
+                    self._json(app.preview_new(body["team"], body.get("rival") or "", bool(body.get("realistic"))))
                 elif u.path == "/api/preview_eval":
-                    self._json(app.preview_eval(body["id"], [int(x) for x in body["pair"]],
-                                                bool(body.get("tournament")), bool(body.get("timeout"))))
+                    self._json(app.preview_eval(body["id"], [int(x) for x in body["pair"]]))
                 elif u.path == "/api/evaluate":
-                    self._json(app.evaluate(body["id"], body["choice"], body.get("label", ""), bool(body.get("deep")),
-                                            bool(body.get("tournament")), bool(body.get("timeout")), bool(body.get("look"))))
+                    self._json(app.evaluate(body["id"], body["choice"], body.get("label", "")))
                 else:
                     self._json({"error": "ruta desconocida"}, 404)
             except Exception as e:
@@ -2263,7 +1971,7 @@ def _bind(handler, port: int):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Ejercicios de posición con interfaz gráfica")
     ap.add_argument("--puerto", type=int, default=8765)
-    ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--workers", type=int, default=0, help="procesos del motor (0 = automático: núcleos − 1, hasta 6)")
     ap.add_argument("--rivales", nargs="+", default=[REG.equipos])
     ap.add_argument("--no-abrir", action="store_true")
     a = ap.parse_args(argv)

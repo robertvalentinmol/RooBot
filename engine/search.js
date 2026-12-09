@@ -555,8 +555,13 @@ function judgeFeatures(b, s) {
 /** Mejor daño esperado de att a def, con memoria (el juez lo pide en cada hoja de la búsqueda). */
 const DMG_MEMO = new Map();
 function bestDamage(b, att, def) {
+	// La clave lleva todo lo que cambia el daño. Antes no llevaba los stats ni los movimientos: dos sets distintos de la
+	// misma especie con el mismo objeto y habilidad (otro equipo, otro mundo posible) compartían el valor guardado, y el
+	// resultado dependía de lo que ese proceso hubiera calculado antes.
 	const bo = p => `${p.boosts.atk}${p.boosts.def}${p.boosts.spa}${p.boosts.spd}`;
-	const key = `${att.species.id}|${att.item}|${att.ability}|${bo(att)}|${def.species.id}|${def.item}|${bo(def)}|${b.field.weather}|${b.field.terrain}|` +
+	const st = p => `${p.maxhp},${p.storedStats.atk},${p.storedStats.def},${p.storedStats.spa},${p.storedStats.spd}`;
+	const key = `${att.species.id}|${att.item}|${att.ability}|${st(att)}|${att.status}|${att.moveSlots.map(m => m.pp > 0 ? m.id : '').join(',')}|${bo(att)}|` +
+		`${def.species.id}|${def.item}|${def.ability}|${st(def)}|${def.hp === def.maxhp ? 1 : 0}|${bo(def)}|${b.field.weather}|${b.field.terrain}|` +
 		`${Object.keys(def.side.sideConditions).join(',')}|${att.side.active.filter(alive).length}`;
 	let v = DMG_MEMO.get(key);
 	if (v === undefined) {
@@ -869,8 +874,10 @@ function searchInner(req, encodeLeaf = null) {
 	const leaves = [];
 	let invalid = 0;
 	const badRow = new Set(), badCol = new Set();
-	// reparto de trabajo entre procesos: el worker "shard" de "nShards" hace las semillas k ≡ shard (mod nShards)
+	// reparto de trabajo entre procesos: cada (mundo, semilla, fila) es una tarea; el worker "shard" de "nShards" hace
+	// las tareas t ≡ shard (mod nShards). Con filas en vez de semillas el reparto sale igualado con cualquier nº de workers.
 	const shard = req.shard || 0, nShards = req.nShards || 1;
+	let task = 0;
 	for (let w = 0; w < worlds.length; w++) {
 		const built = w === 0 ? base0 : buildBattle(worlds[w]);
 		if (built.ended) continue;
@@ -878,10 +885,10 @@ function searchInner(req, encodeLeaf = null) {
 		const snap = JSON.stringify(State.serializeBattle(built.b));
 		const seedsPerWorld = Math.max(1, Math.round(S / worlds.length));
 		for (let k = 0; k < seedsPerWorld; k++) {
-			if (((w * seedsPerWorld + k) % nShards) !== shard) continue;
 			const seed = seedFor(w * 1000 + k);
 			for (let i = 0; i < ours.length; i++) {
 				if (onlyRows && !onlyRows.has(i)) continue;
+				if ((task++ % nShards) !== shard) continue;
 				for (let j = 0; j < theirs.length; j++) {
 					if (onlyCols && !onlyCols.has(j)) continue;
 					const b = State.deserializeBattle(snap);
@@ -966,4 +973,4 @@ function staticValue(state) {
 	return evaluate(built.b, 0);
 }
 
-module.exports = { statusOk, badStatus, priorSlot, foesOf, sideSpeed, actionSpeed, SETUP, REDIRECT, SPEED_CONTROL_DMG, HAND, judgeFeatures, judgePhase, handZ, loadJudge, JUDGE_FEATURES, setEvalVariant, tacticalTerms, endgameValue, endgameLine, finishTurn, forcedSwitches, lookValue, priorityBlock, flinchIssue, search, choiceFromSpec, regretMatching, evaluate, jointCandidates, slotOptions, estDamage, threatTo, staticValue, PROTECT_MOVES };
+module.exports = { bestDamage, statusOk, badStatus, priorSlot, foesOf, sideSpeed, actionSpeed, SETUP, REDIRECT, SPEED_CONTROL_DMG, HAND, judgeFeatures, judgePhase, handZ, loadJudge, JUDGE_FEATURES, setEvalVariant, tacticalTerms, endgameValue, endgameLine, finishTurn, forcedSwitches, lookValue, priorityBlock, flinchIssue, search, choiceFromSpec, regretMatching, evaluate, jointCandidates, slotOptions, estDamage, threatTo, staticValue, PROTECT_MOVES };

@@ -100,17 +100,13 @@ class EnginePool:
     def main(self) -> Engine:
         return self.engines[0]
 
-    def search(self, worlds: List[dict], K: int = 8, Kopp: int = 8, seeds: int = 16,
-               mega_policy: str = "asap", extra_ours: Optional[list] = None,
-               extra_theirs: Optional[list] = None, engines: Optional[List["Engine"]] = None,
-               lookahead: Optional[dict] = None, only_rows: Optional[list] = None,
-               only_cols: Optional[list] = None, endgame: Optional[dict] = None) -> Dict[str, Any]:
-        """Rellena la matriz KxK repartiendo semillas entre procesos y la resuelve.
-
-        extra_ours / extra_theirs: jugadas concretas a incluir sí o sí (especificación por ranura,
-        ver choiceFromSpec en engine/search.js).
-        lookahead={"K2": 3}: cada hoja mira un turno más (mini-juego K2 x K2). only_rows / only_cols:
-        sólo se simulan esas celdas (el resto de la matriz no es válido)."""
+    def search_raw(self, worlds: List[dict], K: int = 8, Kopp: int = 8, seeds: int = 16,
+                   mega_policy: str = "asap", extra_ours: Optional[list] = None,
+                   extra_theirs: Optional[list] = None, engines: Optional[List["Engine"]] = None,
+                   lookahead: Optional[dict] = None, only_rows: Optional[list] = None,
+                   only_cols: Optional[list] = None, endgame: Optional[dict] = None) -> Dict[str, Any]:
+        """Simula las celdas repartiendo el trabajo entre procesos y devuelve las sumas sin resolver
+        (S = suma de valores, N = simulaciones por celda). Ver search()."""
         engs = engines or self.engines
         n = len(engs)
         futs = [
@@ -136,15 +132,59 @@ class EnginePool:
                 for j in range(C):
                     S[i][j] += p["sum"][i][j]
                     N[i][j] += p["counts"][i][j]
-        bad_rows = {i for p in parts for i in p.get("badRows", [])}
-        bad_cols = {j for p in parts for j in p.get("badCols", [])}
+        return {"ours": ours, "theirs": theirs, "S": S, "N": N,
+                "bad_rows": {i for p in parts for i in p.get("badRows", [])},
+                "bad_cols": {j for p in parts for j in p.get("badCols", [])},
+                "ms": max(p["ms"] for p in parts)}
+
+    @staticmethod
+    def resolve(raw: Dict[str, Any]) -> Dict[str, Any]:
+        """Matriz de pagos (media de cada celda) y su equilibrio. Celda sin simulaciones válidas: jugada nuestra
+        ilegal = muy mala (−1); suya ilegal = descartada (+1)."""
+        S, N, bad_rows, bad_cols = raw["S"], raw["N"], raw["bad_rows"], raw["bad_cols"]
+        R, C = len(raw["ours"]), len(raw["theirs"])
         M = [[(S[i][j] / N[i][j]) if N[i][j] else (-1.0 if i in bad_rows else (1.0 if j in bad_cols else 0.0))
               for j in range(C)] for i in range(R)]
         from .solver import regret_matching
         row, col, value = regret_matching(M)
-        return {"ours": ours, "theirs": theirs, "matrix": M, "row": row, "col": col, "value": value,
-                "ms": max(p["ms"] for p in parts), "cells": sum(sum(r) for r in N),
+        return {"ours": raw["ours"], "theirs": raw["theirs"], "matrix": M, "row": row, "col": col, "value": value,
+                "ms": raw.get("ms", 0), "cells": sum(sum(r) for r in N),
                 "bad_rows": sorted(bad_rows), "bad_cols": sorted(bad_cols)}
+
+    @staticmethod
+    def merge(base: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
+        """Junta dos búsquedas de la misma posición (mismos mundos y semillas): la segunda puede tener filas
+        añadidas al final (tu jugada) y sólo trae las celdas que simuló. Cada celda es la suma de lo simulado."""
+        nb = len(base["ours"])
+        if [o["choice"] for o in extra["ours"][:nb]] != [o["choice"] for o in base["ours"]] or \
+                [o["choice"] for o in extra["theirs"]] != [o["choice"] for o in base["theirs"]]:
+            raise EngineError("Las dos búsquedas no tienen las mismas jugadas candidatas")
+        R, C = len(extra["ours"]), len(extra["theirs"])
+        S = [list(base["S"][i]) if i < nb else [0.0] * C for i in range(R)]
+        N = [list(base["N"][i]) if i < nb else [0] * C for i in range(R)]
+        for i in range(R):
+            for j in range(C):
+                S[i][j] += extra["S"][i][j]
+                N[i][j] += extra["N"][i][j]
+        return {"ours": extra["ours"], "theirs": extra["theirs"], "S": S, "N": N,
+                "bad_rows": base["bad_rows"] | extra["bad_rows"], "bad_cols": base["bad_cols"] | extra["bad_cols"],
+                "ms": base.get("ms", 0) + extra.get("ms", 0)}
+
+    def search(self, worlds: List[dict], K: int = 8, Kopp: int = 8, seeds: int = 16,
+               mega_policy: str = "asap", extra_ours: Optional[list] = None,
+               extra_theirs: Optional[list] = None, engines: Optional[List["Engine"]] = None,
+               lookahead: Optional[dict] = None, only_rows: Optional[list] = None,
+               only_cols: Optional[list] = None, endgame: Optional[dict] = None) -> Dict[str, Any]:
+        """Rellena la matriz KxK repartiendo el trabajo entre procesos y la resuelve.
+
+        extra_ours / extra_theirs: jugadas concretas a incluir sí o sí (especificación por ranura,
+        ver choiceFromSpec en engine/search.js).
+        lookahead={"K2": 3}: cada hoja mira un turno más (mini-juego K2 x K2). only_rows / only_cols:
+        sólo se simulan esas celdas (el resto de la matriz no es válido)."""
+        return self.resolve(self.search_raw(worlds, K=K, Kopp=Kopp, seeds=seeds, mega_policy=mega_policy,
+                                            extra_ours=extra_ours, extra_theirs=extra_theirs, engines=engines,
+                                            lookahead=lookahead, only_rows=only_rows, only_cols=only_cols,
+                                            endgame=endgame))
 
     def close(self):
         for e in self.engines:

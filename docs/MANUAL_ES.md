@@ -2,13 +2,7 @@
 
 > Resumen del proyecto: [README](../README.md) · English: [README_EN](README_EN.md).
 
-Laboratorio para entrenar **Pokémon VGC en Pokémon Champions (Reg M-C)** en tu propio PC:
-
-| Pieza | Qué hace | Comando |
-|---|---|---|
-| **La app** | Posiciones, decisiones críticas, lecturas, team preview, partidas contra el bot, análisis de tus repeticiones, fichas de plan y tu progreso. Se abre en el navegador, sólo en tu PC | `app.bat` |
-| **Calculadora Koh** | Probabilidad de sobrevivir a combinaciones de ataques (256+ resultados), recursión de desgaste y optimizador de Stat Points | `python -m vgclab.calc ejemplos\koh_incineroar.yaml` |
-| **Team preview** | Qué 4 traer y con qué liderar contra un equipo (tabla de daño cruzado) | `python -m vgclab.preview mi.txt rival.txt` |
+Laboratorio para entrenar **Pokémon VGC en Pokémon Champions** (la regulación activa está en `regulacion.json`; ahora, **Reg M-D**) en tu propio PC. Todo está en **la app** (`app.bat`): posiciones, decisiones críticas, team preview, análisis de tus repeticiones, velocidades y daños, fichas de plan y tu progreso. Se abre en el navegador, sólo en tu PC. El mantenimiento está en `mantenimiento.bat`.
 
 Todo usa el **simulador real de Showdown** (mod `champions`): daño, Stat Points, Megas (incluidas las Mega Z), cambios de movimientos y habilidades de Champions son exactos. Las 16 tiradas de daño se han contrastado con `@smogon/calc`.
 
@@ -20,11 +14,11 @@ Todo usa el **simulador real de Showdown** (mod `champions`): daño, Stat Points
 
 **Lo que replica este proyecto:** la *arquitectura* (búsqueda de 1 turno sobre el simulador real con mundos, semillas, top-K x top-K y regret matching; red transformer con acción de la ranura 2 condicionada a la ranura 1; PPO + liga con muestreo PFSP; recompensa terminal). **Lo que no puede replicar en tu equipo:** la escala. Tu simulador es Showdown (no un motor Rust a medida), así que entrenarás muchas menos partidas. Por eso la app usa una función de valor heurística calibrada con repeticiones (sin red entrenada).
 
-**Marcus Koh (Calculus, Singapur).** Estudiante de Matemáticas en Cambridge, finalista del Regional de Birmingham 2026 y clasificado para el Mundial 2026. Lo que cuentan las noticias es que **programó su propio código** (más análisis numérico que "IA" generativa): simula combates y calcula miles de resultados posibles, la probabilidad de sobrevivir a combinaciones de ataques (un doble ataque son 16x16 = 256 resultados de daño, y crece exponencialmente), usa recursión para escenarios de desgaste largos y con eso ajusta las estadísticas de sus Pokémon. `vgclab.calc` + `vgclab.optimizer` replican exactamente esa idea.
+**Marcus Koh (Calculus, Singapur).** Estudiante de Matemáticas en Cambridge, finalista del Regional de Birmingham 2026 y clasificado para el Mundial 2026. Lo que cuentan las noticias es que **programó su propio código** (más análisis numérico que "IA" generativa): simula combates y calcula miles de resultados posibles, la probabilidad de sobrevivir a combinaciones de ataques (un doble ataque son 16x16 = 256 resultados de daño, y crece exponencialmente), usa recursión para escenarios de desgaste largos y con eso ajusta las estadísticas de sus Pokémon. (Las primeras versiones de RooBot traían una calculadora de línea de comandos con esa idea; se retiró en la v35 porque la app ya calcula daños, supervivencia y velocidades dentro de los ejercicios.)
 
-**Pokémon Champions y sus regulaciones.** Desde mayo de 2026 Champions es la plataforma oficial de VGC. Reglas base: dobles, nivel 50 automático, cláusula de especie y de objeto, se llevan 6 y se eligen 4. Stat Points en vez de EVs/IVs: **66 SP en total, máximo 32 por estadística**, IVs fijos a 31 (1 SP ≈ 8 EVs). Una Mega por combate. Regulaciones: **M-A** (8 abr – 17 jun 2026), **M-B** (17 jun – 9 sep, la del Mundial 2026), **M-C** (9 sep – 2 dic 2026, añade Mega Absol Z, Mega Lucario Z y Mega Garchomp Z, Rillaboom y Baxcalibur, entre otros).
+**Pokémon Champions y sus regulaciones.** Desde mayo de 2026 Champions es la plataforma oficial de VGC. Reglas base: dobles, nivel 50 automático, cláusula de especie y de objeto, se llevan 6 y se eligen 4. Stat Points en vez de EVs/IVs: **66 SP en total, máximo 32 por estadística**, IVs fijos a 31 (1 SP ≈ 8 EVs). Una Mega por combate. Regulaciones: **M-A** (8 abr – 17 jun 2026), **M-B** (17 jun – 9 sep, la del Mundial 2026), **M-C** (9 sep – 2 dic 2026, añade Mega Absol Z, Mega Lucario Z y Mega Garchomp Z, Rillaboom y Baxcalibur, entre otros) y **M-D** (2 dic 2026 – 3 mar 2027: Heatran, Latias, Latios, Dondozo, Tatsugiri, los Regis, Flygon, Zangoose… con Mega de Heatran, Latias, Latios y Tatsugiri; objetos nuevos como Choice Band, Choice Specs, Assault Vest, Weakness Policy, Flame Orb y Toxic Orb). El parche de equilibrio del 2 de diciembre vale para todas las regulaciones: Rock Slide pasa a 95 % de precisión y 20 % de retroceso; Screech, Steel Wing, Metal Sound y Frost Breath, al 100 %; y cambian Flash Fire y Stalwart.
 
-**Formatos en Showdown:** `gen9championsvgc2026regmc` (Bo1, OTS opcional — el que usaba mikumiku37), `gen9championsvgc2026regmcbo3` (Bo3, OTS forzado), y los equivalentes de Reg M-B. Cuando salga la siguiente regulación, usa `mantenimiento.bat` → **R** (ver «Cambiar de regulación» en la sección 9).
+**Formatos en Showdown:** `gen9championsvgc2026regmd` (Bo1, OTS opcional) y `gen9championsvgc2026regmdbo3` (Bo3, OTS forzado), y los equivalentes de las regulaciones anteriores (`…regmc`, el que usaba mikumiku37). Cuando salga la siguiente regulación, usa `mantenimiento.bat` → **R** (ver «Cambiar de regulación» en la sección 9).
 
 **Bots y Showdown.** La comunidad está debatiendo en serio el impacto de estos bots. Smogon exige registrar los bots que se conectan al servidor público, y en el código actual de Showdown un bot registrado sólo se empareja en ladder con jugadores que lo han permitido expresamente (opción desactivada por defecto). Este proyecto funciona sólo en tu PC: no se conecta a ningún servidor de Showdown y nunca entra en ladder. Úsalo para entrenar, no para jugar por ti en torneos.
 
@@ -53,47 +47,24 @@ Todo el mantenimiento está en **`mantenimiento.bat`** (doble clic y eliges una 
 | 3 · Actualizar el juez | Repeticiones nuevas de 1500+ y nuevo aprendizaje (sólo se activa si mejora) | Si no haces la rutina |
 | 4 · Comprobar el juez | Vuelve a aprender con lo guardado y mide los dos jueces con el banco fijo | Para comparar |
 | 5 · Medir la app | Calibración con el banco fijo con hojas abiertas | Cuando quieras |
-| 6 · Experimentos | Prueba ajustes del criterio (sección 6c) | Cada 2-3 meses, de noche |
-| 7 · Experiencia | Vuelve a aprender «lo que suelen jugar los fuertes» (sección 6d) | Cada 2-3 meses |
+| 6 · Experimentos | Prueba ajustes del criterio (sección 5) | Cada 2-3 meses, de noche |
+| 7 · Experiencia | Vuelve a aprender «lo que suelen jugar los fuertes» (sección 6) | Cada 2-3 meses |
 | 8 · Acceso directo | Icono de RooBot en el escritorio | Una vez |
-| 9 · Banco limpio | La primera vez aparta 100 partidas con hojas abiertas de 1500+ que nunca se usan para aprender; después mide siempre esas mismas. De ahí salen los casos de «Revisar la app» (sección 6b) | Una vez, y después de cada cambio del juez (~40 min) |
+| 9 · Banco limpio | La primera vez aparta 100 partidas con hojas abiertas de 1500+ que nunca se usan para aprender; después mide siempre esas mismas. De ahí salen los casos de «Revisar la app» (sección 4) | Una vez, y después de cada cambio del juez (~40 min) |
 
 Las opciones avanzadas siguen disponibles desde una consola: `python -m vgclab.calibrar --help` (y lo mismo con `importar`, `experimentos`, `experiencia` y `sprites`).
 
 ---
 
-## 3. Ejercicios de posición (línea de comandos)
-
-```bat
-python -m vgclab.ejercicios --equipo teams\mi_equipo.txt --rivales teams\mc
-python -m vgclab.ejercicios --equipo teams\mi_equipo.txt --tipo lead --n 15
-python -m vgclab.ejercicios --equipo teams\mi_equipo.txt --tipo final
-```
-
-Como los problemas de táctica del ajedrez. Genera posiciones reales jugando partidas internas con tu equipo contra equipos al azar de `--rivales`:
-- **lead**: turno 1 tras el team preview.
-- **medio**: un turno intermedio.
-- **final**: quedan como mucho 2 Pokémon por bando.
-
-Te enseña el campo, los dos lados (del rival lo que verías con hoja abierta) y una lista de jugadas. Mientras piensas, el motor resuelve la posición. Después te da:
-- el veredicto y una puntuación;
-- el valor de cada opción y su peso en el equilibrio;
-- lo que esperaba el rival;
-- una simulación del turno con tu jugada contra su respuesta más probable.
-
-Tu historial queda en `logs\ejercicios.csv`.
-
----
-
-### Versión con interfaz gráfica (estilo Showdown)
+## 3. La app
 
 ```bat
 app.bat
 ```
 
-Se abre en tu navegador (http://127.0.0.1:8765, sólo accesible desde tu PC). Arriba eliges tu equipo, el rival (o aleatorio) y el tipo de ejercicio. Ves el combate con los sprites de Showdown y eliges la jugada como en Showdown: movimiento, objetivo, Mega o cambio para cada Pokémon. Al confirmar te da el veredicto, el valor de cada opción, lo que esperaba el rival y reproduce el turno en el registro con las barras de PS. Pasa el ratón por un Pokémon para ver su hoja. Opciones: `app.bat --workers 3` (más rápido al analizar), `--puerto 8800`, `--rivales teams\mc`. Los sprites se guardan en tu PC (`web\sprites`): la app los busca ahí y, si falta alguno y hay internet, lo baja de play.pokemonshowdown.com y lo guarda, así que la carpeta se llena sola. **Para usarla sin internet** (p. ej. en un torneo), ejecuta antes una vez `mantenimiento.bat` (opción 2) con conexión: descarga los de todos tus equipos (estáticos, animados y de espaldas), los tipos y las categorías (unos 20-40 MB). Vuelve a ejecutarlo cuando importes equipos nuevos: sólo baja lo que falta. Si alguno no existe (Megas nuevas de Champions) se usa el de la forma base.
+Se abre en tu navegador (http://127.0.0.1:8765, sólo accesible desde tu PC). Arriba eliges tu equipo, el rival (o aleatorio) y el tipo de ejercicio. Ves el combate con los sprites de Showdown y eliges la jugada como en Showdown: movimiento, objetivo, Mega o cambio para cada Pokémon. Al confirmar te da el veredicto, el valor de cada opción, lo que esperaba el rival y reproduce el turno en el registro con las barras de PS. Pasa el ratón por un Pokémon para ver su hoja. Mientras piensas tu jugada, la app ya va simulando la posición (y, en un final, las mejores jugadas hasta el final), así que al confirmar el veredicto sale casi al momento. Usa tantos procesos del motor como núcleos tenga tu PC menos uno (hasta 6). Opciones: `app.bat --workers 3` (fijar cuántos), `--puerto 8800`, `--rivales teams\md`. Los sprites se guardan en tu PC (`web\sprites`): la app los busca ahí y, si falta alguno y hay internet, lo baja de play.pokemonshowdown.com y lo guarda, así que la carpeta se llena sola. **Para usarla sin internet** (p. ej. en un torneo), ejecuta antes una vez `mantenimiento.bat` (opción 2) con conexión: descarga los de todos tus equipos (estáticos, animados y de espaldas), los tipos y las categorías (unos 20-40 MB). Vuelve a ejecutarlo cuando importes equipos nuevos: sólo baja lo que falta. Si alguno no existe (Megas nuevas de Champions) se usa el de la forma base.
 
-**Inicio**: al abrir la app ves todas las opciones en tarjetas (con tu rating, tus errores por repasar y tu punto débil) y la sesión guiada «Entrenar hoy». Lo que se usa menos (Lecturas, Velocidades y daños, Fichas de plan y Partida vs bot) está en «Más», plegado al final del menú.
+**Inicio**: al abrir la app ves todas las opciones en tarjetas (con tu rating, tus errores por repasar y tu punto débil) y la sesión guiada «Entrenar hoy». Lo que se usa menos (Velocidades y daños y Fichas de plan) está en «Más», plegado al final del menú.
 
 **Posiciones** (menú «Entrenar»): arriba eliges la fase: **Mixta** (cualquiera), **Lead** (turno 1), **Medio** (turnos 2-5) o **Final** (2 o menos por bando, calculado hasta el final). La app recuerda la última.
 
@@ -110,7 +81,7 @@ Tras cada decisión, el apartado **¿Por qué?** explica la jugada: cuál era la
 
 **📼 Analizar partida** (en el menú): pega el enlace de una repetición (replay.pokemonshowdown.com/…), su log o el archivo .html descargado (también se puede arrastrar). La app reconstruye la posición al empezar cada turno y analiza lo que hiciste: precisión media de la partida, cada turno marcado como ✓ buena, ?! imprecisión o ✗ error, y el turno que más te costó. Pulsa un turno para ver la posición, el análisis y el «¿Por qué?», y «🎯 Practicar este turno» para jugarlo como ejercicio. Tu equipo se toma de «Mi equipo» (SP reales); si no coincide, de la hoja abierta de la repetición. Del rival se usa sólo lo que veías (modo realista). Si uno de tus Pokémon cayó antes de moverse, no se sabe qué eligió: se evalúa tu otra acción con la mejor opción posible para él (marcado «parcial»). Los errores pasan a «Repasar mis errores» y cada partida queda en `logs\partidas.csv`.
 
-**Entrenar hoy** (arriba del menú): una sesión guiada en el orden que más rinde: repasos de tus errores pendientes, decisiones críticas, lecturas, team preview completo y cálculo rápido. Eliges corta (~15 min), normal (~30) o larga (~45); una barra muestra el bloque y el avance, «Siguiente ▸» te lleva al siguiente ejercicio y al final tienes el informe (puntos por bloque, cambio de rating, fallos guardados). Las sesiones quedan en «Mi progreso» (`logs\sesiones.csv`).
+**Entrenar hoy** (arriba del menú): una sesión guiada en el orden que más rinde: repasos de tus errores pendientes, decisiones críticas, team preview completo y cálculo rápido. Eliges corta (~15 min), normal (~30) o larga (~45); una barra muestra el bloque y el avance, «Siguiente ▸» te lleva al siguiente ejercicio y al final tienes el informe (puntos por bloque, cambio de rating, fallos guardados). Las sesiones quedan en «Mi progreso» (`logs\sesiones.csv`).
 
 **Teclado** (para ir rápido; los atajos funcionan aunque no se muestren): `1`–`4` movimiento del Pokémon que toca, `Q`/`W` objetivo izquierdo/derecho, `A` aliado, `M` Mega, `5`–`8` cambio, `Intro` confirmar, `Retroceso` deshacer. En los team preview: `1`–`6` eliges en orden e `Intro` confirma. En el quiz: `1`–`5` y `Intro`.
 
@@ -120,21 +91,19 @@ Tras cada decisión, el apartado **¿Por qué?** explica la jugada: cuál era la
 
 **Decisiones críticas** (menú «Entrenar»): sólo posiciones en las que equivocarse cuesta. La app genera varias y se queda con una en la que la jugada que más tienta (la favorita a primera vista) pierde bastante, o en la que casi todo es claramente peor que la mejor; los finales ya decididos se descartan. Cada una lleva su **dificultad** (1000-2000).
 
-**Lecturas (50/50)**: posiciones donde ninguna jugada gana siempre y lo correcto depende de lo que haga el rival. Tras confirmar verás **la matriz de la decisión**: tus jugadas (y con qué frecuencia las juega la estrategia óptima) contra sus respuestas probables, con cómo te va en cada caso. Si ninguna fila es la mejor en todas las columnas, hay que leerle o mezclar en esas proporciones. Esta matriz también sale en cualquier ejercicio cuando la estrategia óptima mezcla.
+**La matriz de la decisión (50/50)**: cuando la estrategia óptima mezcla varias jugadas, en «Detalles» sale la matriz: tus jugadas (y con qué frecuencia las juega la estrategia óptima) contra sus respuestas probables, con cómo te va en cada caso. Si ninguna fila es la mejor en todas las columnas, hay que leerle o mezclar en esas proporciones. (El modo aparte «Lecturas» se retiró en la v35.)
 
 **Finales calculados hasta el final**: cuando a cada bando le quedan 2 Pokémon o menos, la app no se queda en el turno: juega la partida hasta que alguien gana (en cada turno los dos bandos eligen según el equilibrio de un mini-juego) y te dice **qué % de las veces ganas** con tu jugada y con la mejor, y la línea esperada turno a turno. Es automático en «Final» y en los turnos finales de «Analizar partida».
 
 **Rating táctico y de team preview**: cada ejercicio nuevo (no los repasos) cambia tu rating, tipo Elo: sube más si aciertas uno difícil y baja más si fallas uno fácil. Sale en la barra lateral y en cada resultado (`logs\rating.json`).
 
-**Mi progreso** (menú «Mejorar»): tus ratings, puntos medios por semana (posiciones y team preview), acierto por tipo de decisión en las últimas 4 semanas frente a las 4 anteriores, el quiz, las series contra el bot y las partidas analizadas. Al final, plegado, **Estado de la app**: la calibración, el juez aprendido, la experiencia, los experimentos y tu revisión de la app.
+**Mi progreso** (menú «Mejorar»): tus ratings, puntos medios por semana (posiciones y team preview), acierto por tipo de decisión en las últimas 4 semanas frente a las 4 anteriores, el quiz y las partidas analizadas. Al final, plegado, **Estado de la app**: la calibración, el juez aprendido, la experiencia, los experimentos y tu revisión de la app.
 
 **Tras cada decisión**: arriba, el veredicto, la mejor jugada y las 3 razones principales («Ver las N razones» para el resto). Debajo, plegados, «Tus opciones» (el valor de cada jugada), la matriz si la decisión es un 50/50, lo que suelen jugar los fuertes y lo que esperaba el rival.
 
 **Team preview completo**: eliges tus **4** en orden (los 2 primeros de lead), como en un torneo. Mientras piensas, la app simula el turno 1 de cada lead y **partidas enteras** con cada una de tus 15 selecciones contra lo que suele traer el rival. Al confirmar: el ranking de las 90 opciones (4 de 6 × lead) con turno 1, % de victorias y cobertura; la **matriz «quién gana a quién»** (golpes para el KO de cada lado y velocidad, tus 6 contra sus 6) y las **amenazas que tu selección deja sin respuesta**. Las fichas de plan incluyen ahora la selección de 4 recomendada.
 
 **Orden de acción** (en «Velocidades y daños»): 4 Pokémon en el campo con su movimiento, a veces con Espacio Raro, Viento Afín, Campo de Hierba o parálisis: ¿quién actúa primero? Se resuelve con el simulador (prioridad, habilidades como Prankster, velocidad), con el rango de SP del rival.
-
-**⚔ Partida vs bot (Bo3)** (en el menú): una partida completa (o una serie al mejor de 3) contra el bot, con «Mi equipo» contra el rival elegido arriba (o uno al azar). Eliges formato (Bo3/Bo1) y nivel del bot y pulsas «Empezar serie». En el team preview ves las dos hojas y marcas tus 4 en orden (los 2 primeros salen de lead); el bot elige los suyos sin ver los tuyos. Luego juegas turno a turno como en Showdown, incluidos los cambios tras un KO o un U-turn/Parting Shot. El bot juega con información de torneo: tu hoja abierta, pero no tus SP ni qué trajiste hasta que lo sacas. Niveles: **fácil** (pocas simulaciones, se equivoca a menudo), **normal** (búsqueda de un turno con estrategia mixta: no es predecible) y **difícil** (más jugadas y simulaciones). Al acabar cada partida, **📊 Informe turno a turno**: igual que «Analizar partida» (precisión, ✓/?!/✗ por turno, el turno que más te costó, «¿Por qué?» y «🎯 Practicar este turno»); los errores van a «Repasar mis errores». Entre partidas del Bo3 puedes cambiar tus 4 y tus leads. Las series quedan en `logs\series_bot.csv` y el resumen (ganadas/jugadas por nivel) sale en la tarjeta.
 
 **⚡ Velocidades y daños** (en el menú): preguntas rápidas con tu equipo contra equipos del metajuego (con preferencia por los más recientes). Como en un torneo, del rival ves su hoja abierta (con naturaleza) pero no sus SP, así que las respuestas tienen en cuenta todo su rango: «¿quién se mueve antes?» (tú siempre / él siempre / depende de sus SP, a veces con Viento Afín, Espacio Raro o −1 Vel) y «¿te deja KO?» (KO seguro / puede / no). La explicación da los números exactos, a partir de cuántos SP cambia el resultado y lo que lleva ese equipo concreto. Teclas 1-2-3 para responder y Enter para seguir. Las falladas vuelven en 1, 3 y 7 días (`logs\velocidades_repaso.json`).
 
@@ -156,63 +125,7 @@ Para empezar: arriba, la app RooBot → **Más → Doble pantalla**; abajo, Chro
 
 `/` sigue siendo el modo de siempre, de una sola ventana (también en el PC).
 
-## 5. Calculadora estilo Marcus Koh
-
-```bat
-python -m vgclab.calc ejemplos\koh_incineroar.yaml
-python -m vgclab.calc ejemplos\koh_kingambit.yaml
-```
-
-Un escenario es un `.yaml` con tu defensor, los sets atacantes y los ataques **en orden de velocidad**:
-
-```yaml
-defender: ../teams/floette_balance.txt:Incineroar     # o texto de Showdown pegado
-sets:
-  chomp: ../teams/koh_mc_inspired.txt:Garchomp
-  rilla: ../teams/rain_offense.txt:Rillaboom
-scenarios:
-  - name: "Terremoto + Mazazo en Campo de Hierba"
-    weight: 2
-    attacks:
-      - {attacker: chomp, move: Earthquake, terrain: grassy}
-      - {attacker: rilla, move: Wood Hammer, terrain: grassy}
-recursion:                       # desgaste turno a turno (el "stalemate" de Koh)
-  - name: "Recibir X cada turno con Restos"
-    attacks_per_turn: [{attacker: chomp, move: Dragon Claw}]
-    heal_per_turn: 0.0625
-    turns: 6
-optimize:
-  fixed: {atk: 2}                # SP que no quieres tocar; el resto va a PS/Def/DefEsp
-```
-
-Opciones por ataque: `weather` (sun/rain/sand/snow/none), `terrain`, `atkMega`, `defMega`, `atkBoosts`, `defBoosts` (`{atk: -1}`), `helpingHand`, `screens` (`[reflect]`), `spread` (true/false), `crit` (false para ignorar críticos).
-
-Qué calcula: tiradas exactas, críticos (1/24), precisión, golpes múltiples (2-5 golpes con 35/35/15/15 %), Baya Zidra entre golpes, Banda Focus, Multiescamas; la probabilidad de sobrevivir combinando todo; y con `optimize`, el reparto de SP que maximiza la supervivencia media ponderada con el límite 66/32. Ejemplo real del incluido: moviendo SP de DefEsp a Defensa, Incineroar pasa del 98,3 % al 100 % contra Terremoto + Mazazo.
-
-Desde Python:
-
-```python
-from vgclab.engine_client import Engine
-from vgclab.koh import Attack, scenario
-with Engine() as e:
-    r = scenario(e, open("teams/floette_balance.txt").read().split("\n\n")[1],
-                 [Attack(attacker="Garchomp @ Life Orb\nEVs: 32 Atk / 32 Spe\nJolly Nature\n- Earthquake", move="Earthquake")])
-    print(r["survive"])
-```
-
----
-
-## 6. Team preview
-
-```bat
-python -m vgclab.preview teams\koh_mc_inspired.txt teams\trick_room.txt
-```
-
-Muestra el daño estimado cruzado (tus 6 contra sus 6, con Megas activadas) y las 5 mejores combinaciones de leads + banquillo.
-
----
-
-## 6b. Revisar la app (tú juzgas)
+## 4. Revisar la app (tú juzgas)
 
 «Revisar la app» (menú Mejorar) te enseña, de una en una, las jugadas de jugadores de 1500+ que la app marcó como **error** en la última medida del **banco limpio** (`mantenimiento.bat`, opción 9), en orden al azar; si aún no lo has creado o ya no quedan casos, salen los del banco con hojas abiertas, empezando por los de mayor pérdida. Ves la posición, lo que jugó, lo que prefiere la app y su explicación, y decides: **el jugador**, **la app**, **las dos valen** o **no lo sé** (con una nota opcional). Se guarda en `logs\revision.csv`. «Mi progreso» muestra cuántas veces tenía razón la app cuando dijo «error», por tipo de decisión, y una estimación de su precisión real. Además de medir la app, es un entrenamiento de primer nivel: posiciones difíciles de jugadores fuertes, analizadas.
 
@@ -228,11 +141,11 @@ Muestra el daño estimado cruzado (tus 6 contra sus 6, con Megas activadas) y la
 
 Lo que revisas cuenta al momento en «Mi progreso → Estado de la app»; la prueba completa (rutina mensual, opción 4 y experimentos) vuelve a analizar todos los casos con el criterio de ese día. El reparto y las cuentas están en `vgclab/revision.py`.
 
-## 6c. Experimentos automáticos
+## 5. Experimentos automáticos
 
 `mantenimiento.bat`, opción 6 (déjalo de noche: tarda varias horas) prueba variantes del criterio de la app —cuánto vale dormir o paralizar al rival, subir stats, la vida que queda, Viento Afín, las pantallas— y **sólo se queda con las que mejoran el acuerdo con jugadores de 1500+ en los dos bancos de prueba** (primero el de hojas abiertas, jugada a jugada frente a la versión actual; luego se confirma con el de ladder, que son partidas distintas). Si varias mejoran, prueba también su combinación. Lo que pasa las dos pruebas se guarda en `engine\parametros.json` (la app lo usa al arrancar; bórralo para volver a lo de antes), el juez aprendido vuelve a aprender con la nueva valoración y se hace una calibración final. El informe queda en `logs\calibracion\experimentos\` y el resumen en «Mi progreso». `python -m vgclab.experimentos --solo dormir,vida` prueba sólo esas variantes.
 
-## 6d. Experiencia (aprendida de miles de decisiones)
+## 6. Experiencia (aprendida de miles de decisiones)
 
 `mantenimiento.bat`, opción 7 (una hora u hora y media; sin internet) aprende de las decisiones de jugadores de 1300+ que tienes guardadas (unas 40.000) **qué tipo de jugada suelen elegir los jugadores fuertes en cada situación**: atacar, proteger, cambiar, Fake Out, preparar, poner estados… según el daño que hacen, el peligro que corre cada Pokémon, cómo le va al que entra si cambias, etc. Después analiza 160 partidas apartadas (los dos bancos de prueba y un banco de evaluación de 100 partidas que nunca se usa para aprender) y prueba cuánto peso darle al combinarla con el cálculo. Mide dos cosas: el acuerdo con jugadores de 1500+ en cada banco y **si los errores que detecta la app predicen quién pierde la partida** (esto no depende de que el jugador acierte). Sólo se activa si mejora el acuerdo en todos los bancos sin empeorar la predicción del resultado. En cualquier caso, cada análisis muestra «Lo que suelen jugar los jugadores fuertes aquí». El modelo queda en `engine\experiencia.json`, el informe en `logs\calibracion\experiencia\` y el resumen en «Mi progreso».
 
@@ -240,7 +153,7 @@ Lo que revisas cuenta al momento en «Mi progreso → Estado de la app»; la pru
 
 (Sustituye al antiguo kit de red neuronal, que se retiró porque se estancó y la app no lo usaba.) El análisis valora cada posición con un «juez»: cuánto vale la vida que queda, los cambios de stats, el control de velocidad, la Mega por usar… `mantenimiento.bat` (opciones 1 y 3) puede ajustar esos pesos con repeticiones reales para que la valoración prediga mejor quién gana; ver el apartado de calibración.
 
-**Sets que no se ven (uso real).** Cuando falta información de un set (repeticiones sin hoja abierta, hojas abiertas sin SP, el bot que juega con lo que vería un humano), la app lo completa con el **set real más parecido** de los equipos de la carpeta `teams` (los tuyos y los importados de torneos): habilidad (Pixilate, Intimidate…), objeto (incluida la piedra Mega), movimientos que faltan, SP y naturaleza. Lo que se ha visto en el combate manda (movimientos usados, objeto revelado, habilidades que salen en el registro). Cuantos más equipos importes, mejor adivina. Tu propio set exacto nunca cuenta como «uso» para adivinarte a ti.
+**Sets que no se ven (uso real).** Cuando falta información de un set (repeticiones sin hoja abierta, hojas abiertas sin SP), la app lo completa con el **set real más parecido** de los equipos de la carpeta `teams` (los tuyos y los importados de torneos): habilidad (Pixilate, Intimidate…), objeto (incluida la piedra Mega), movimientos que faltan, SP y naturaleza. Lo que se ha visto en el combate manda (movimientos usados, objeto revelado, habilidades que salen en el registro). Cuantos más equipos importes, mejor adivina. Tu propio set exacto nunca cuenta como «uso» para adivinarte a ti.
 
 ---
 
@@ -250,20 +163,20 @@ Lo que revisas cuenta al momento en «Mi progreso → Estado de la app»; la pru
 engine/            Motor Node sobre el simulador de Showdown
   sim.js           carga de Showdown, sets, estimación de SP del rival
   damage.js        16 tiradas exactas, críticos, multigolpe, barrido de SP
-  inject.js        reconstruye una posición real a mitad de combate
-  search.js        prior heurístico, top-K, simulación de celdas, valor, regret matching
+  inject.js        reconstruye una posición real a mitad de combate (incluido Commander)
+  search.js        prior heurístico, top-K, simulación de celdas, juez, regret matching
   teampreview.js   4 de 6 + leads
   encode.js        acciones legales por ranura (máscaras)
-  coach.js quiz.js replay.js game.js positions.js   ejercicios, quiz, repeticiones, partidas, posiciones
+  coach.js quiz.js replay.js positions.js policy.js   fichas, quiz, repeticiones, posiciones, experiencia
   engine.js        protocolo JSON por líneas con Python
 vgclab/            Python
-  calc.py koh.py optimizer.py   calculadora Koh
-  preview.py                    team preview
-  app.py explicar.py            la app de entrenamiento (interfaz web)
-  calibrar.py experimentos.py experiencia.py   calibración y mejora del criterio
-  sprites.py importar.py rutas.py   sprites sin internet, importar equipos, rutas comunes
-teams/             4 equipos de ejemplo válidos en Reg M-C (validados con Showdown)
-ejemplos/          escenarios de la calculadora
+  app.py           la app de entrenamiento (servidor web local)
+  veredicto.py     la regla del veredicto (buena / aceptable / error / discutible), en un solo sitio
+  explicar.py      el «¿Por qué?» de cada decisión
+  calibrar.py experimentos.py experiencia.py revision.py   calibración y mejora del criterio
+  regulacion.py importar.py sprites.py rutas.py   regulación activa, importar equipos, sprites, rutas
+web/               index.html (estructura), app.js (lógica), app.css (estilo), pantallas.* (doble pantalla)
+teams/             tus equipos (en la raíz) y los rivales de cada regulación (teams/mc, teams/md…)
 ```
 
 ---
@@ -272,7 +185,7 @@ ejemplos/          escenarios de la calculadora
 
 - **"No encuentro Showdown compilado"**: ejecuta `instalar.bat` (o define `VGCLAB_SHOWDOWN` con la ruta de tu Showdown).
 - **La app dice que es una versión antigua**: cierra todas las ventanas negras de `app.bat` y vuelve a abrirlo.
-- **Va lento**: `app.bat --workers 3` (o hasta tus núcleos - 1).
+- **Va lento o el PC se calienta**: `app.bat --workers 3` para fijar cuántos procesos del motor usa (por defecto, núcleos − 1, hasta 6).
 - **Nueva regulación (M-D…)**: `mantenimiento.bat` → **R**. Ver «Cambiar de regulación» justo debajo.
 
 ### Cambiar de regulación
@@ -286,7 +199,7 @@ Qué pasa con cada cosa:
 | | |
 |---|---|
 | Pokémon, movimientos, objetos y Megas nuevos | Salen de Showdown: con actualizarlo basta. |
-| Equipos rivales | Cada regulación tiene su carpeta (`teams\mc`, `teams\md`…). La app sólo enseña los de la activa, más los tuyos de `teams\`. Se importan de la hoja de VGCPastes: sólo los que tienen resultados en torneos (pestaña «Featured Teams»). La nueva regulación hereda la hoja y usa «Champions M-D Featured Teams» (o la que escribas en la opción R). |
+| Equipos rivales | Cada regulación tiene su carpeta (`teams\mc`, `teams\md`…). La app sólo enseña los de la activa, más los tuyos de `teams\`. Se importan de la hoja de VGCPastes. En M-C, sólo los que tienen resultados en torneos (pestaña «Featured Teams»); en M-D, de momento todos (pestaña «Champions M-D»), porque al empezar la regulación aún no hay pestaña de resultados. |
 | Repeticiones | Se guardan todas juntas, pero cada regulación sólo usa las de sus formatos (el formato va en el nombre). |
 | Bancos de prueba y última calibración | Uno por regulación (`banco_hoja_md.json`…). M-C conserva los nombres de siempre. |
 | Juez y experiencia | Usan rasgos generales, no especies, así que sirven de una regulación a otra. Al cambiar se guarda una copia en `logs\regulaciones\<id>`; reentrénalos con la rutina mensual cuando haya repeticiones nuevas. |

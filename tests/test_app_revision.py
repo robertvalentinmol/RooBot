@@ -170,8 +170,8 @@ def test_al_revisar_se_analiza_con_los_mismos_mundos_que_al_medir(app, monkeypat
     parsed, d = {"sheets": {"theirs": []}}, {"state": {"turno": 3, "campo": ["a", "b"]}}
     for _ in range(3):
         with pytest.raises(_Alto):
-            app._analyze_turn(parsed, d, False, fija=True)
+            app._analyze_turn(parsed, d, fija=True)
     monkeypatch.setenv("ROOBOT_SEMILLA_FIJA", "1")           # así mide calibrar.py
     with pytest.raises(_Alto):
-        app._analyze_turn(parsed, d, False)
+        app._analyze_turn(parsed, d)
     assert len(set(app.pool.semillas)) == 1

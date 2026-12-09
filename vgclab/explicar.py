@@ -229,31 +229,6 @@ def explain_endgame(ours, q, la, mine: int, best1: int, best: int, lines_: Dict[
     return out
 
 
-def explain_lookahead(ours, q, la, mine: int, best1: int, best: int, good: bool = False) -> List[str]:
-    """Qué cambia al mirar un turno más (análisis «2 turnos»)."""
-    q2 = la["q2"]
-    lab = lambda i: ours[i]["label"]
-    out: List[str] = []
-    if best != best1:
-        out.append(f"🔭 **Mirando 2 turnos cambia la mejor jugada**: a 1 turno parecía «{lab(best1)}» "
-                   f"({q[best1]:+.2f}), pero contando el turno siguiente gana «{lab(best)}» ({q2[best]:+.2f} frente a "
-                   f"{q2[best1]:+.2f}). Lo que prepara para el turno 2 pesa más que lo que gana ya.")
-    d_mine = q2[mine] - q[mine]
-    rest = [i for i in q2 if i != mine]
-    avg = sum(q2[i] - q[i] for i in rest) / len(rest) if rest else 0.0
-    rel = d_mine - avg   # cuánto gana (o pierde) tu jugada frente a las demás al mirar más lejos
-    if rel >= 0.08:
-        out.append(f"🔭 Al mirar el turno siguiente tu jugada sale mejor parada que las demás ({rel:+.2f} frente a la media): "
-                   "tiene un plan detrás" + ("." if good else ", aunque sigue sin ser la mejor."))
-    elif rel <= -0.08:
-        out.append(f"🔭 Al mirar el turno siguiente tu jugada sale peor parada que las demás ({rel:+.2f} frente a la media): "
-                   "lo que ganas este turno lo pagas en el siguiente (posición, velocidad o quién queda expuesto).")
-    if not out:
-        out.append("🔭 Mirar 2 turnos confirma el análisis de 1 turno (el orden de las jugadas apenas cambia).")
-    return out
-
-
-# ---------------------------------------------------------------- team preview
 def explain_preview(setup: Dict[str, Any], vals: Dict[str, Dict[str, float]], scores: Dict[str, float],
                     mine: str, best: str, severe: Dict[str, float]) -> List[str]:
     O, Th = setup["ours"], setup["theirs"]

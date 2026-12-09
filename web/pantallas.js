@@ -169,7 +169,7 @@ function iniciarAbajo() {
   const nuevo = $('#newBtn');
   if (nuevo) nuevo.addEventListener('click', () => abrir('jugada'));
 
-  // team preview (ejercicio y partida contra el bot): tus 6 también se eligen aquí abajo, no sólo tocando arriba
+  // team preview: tus 6 también se eligen aquí abajo, no sólo tocando arriba
   const tp = $('#tp'), tarjetas = $('#controlsCard');
   const eleccion = document.createElement('div');
   eleccion.id = 'pantTP';

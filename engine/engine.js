@@ -21,7 +21,7 @@ const { encode, vocab, F, G, A, N_OURS, N_THEIRS } = require('./encode');
 const { genPosition, describe, positionTags } = require('./positions');
 const coach = require('./coach');
 const quiz = require('./quiz');
-const replay = require('./replay'); const game = require('./game');
+const replay = require('./replay');
 
 
 const handlers = {
@@ -91,7 +91,6 @@ const handlers = {
 	sweep: (r) => damage.sweep(r),
 	teampreview: (r) => teamPreview(r),
 	search: (r) => search(r),
-	game_new: game.game_new, game_info: game.game_info, game_step: game.game_step, game_end: game.game_end,
 	static_value: (r) => ({ value: staticValue(r.state) }),
 	gen_position: (r) => genPosition(r),
 	position_tags: (r) => positionTags(r),

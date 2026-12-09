@@ -636,7 +636,7 @@ def prueba_revision(app, name: Optional[str] = None) -> Optional[Dict[str, Any]]
             with app.lock:
                 parsed = app.pool.main.call("replay_parse", log=log, ourTeam=[], side=r["lado"])
             d = next(dd for dd in parsed["decisions"] if dd["turn"] == int(r["turno"]))
-            t = app._analyze_turn(parsed, d, False)
+            t = app._analyze_turn(parsed, d)
             tone = "skip" if t.get("skipped") else t["tone"]
         except Exception as e:
             tone = "skip"
@@ -671,8 +671,6 @@ def main() -> None:
     ap.add_argument("--rating", type=int, default=1500, help="rating mínimo de la repetición (ladder)")
     ap.add_argument("--carpeta", default=None, help="analizar repeticiones guardadas en una carpeta en vez de descargarlas")
     ap.add_argument("--workers", type=int, default=None)
-    ap.add_argument("--profundo", action="store_true", help="más jugadas, mundos y semillas por decisión (más lento)")
-    ap.add_argument("--dos-turnos", action="store_true", help="analizar cada decisión mirando 2 turnos (como el modo «2 turnos» de la app)")
     ap.add_argument("--paginas", type=int, default=100, help="páginas del buscador a revisar como máximo (≈50 repeticiones cada una)")
     ap.add_argument("--aprender", action="store_true", help="enseñar al juez con las repeticiones (posiciones + quién ganó)")
     ap.add_argument("--solo-guardadas", action="store_true", help="con --aprender: no buscar nuevas, usar sólo las descargadas")
@@ -834,7 +832,7 @@ def main() -> None:
                     continue
                 for d in parsed["decisions"]:
                     try:
-                        t = app._analyze_turn(parsed, d, a.profundo, a.dos_turnos)
+                        t = app._analyze_turn(parsed, d)
                     except Exception as e:
                         continue
                     if t.get("skipped"):
@@ -847,7 +845,7 @@ def main() -> None:
                                       "_opts": [{k: o.get(k) for k in ("label", "q", "eq", "q2", "eq2", "mine", "best")}
                                                 for o in (t.get("options") or [])[:8]],
                                       "_exp": (t.get("expected") or [])[:5], "_value": t.get("value"),
-                                      "_look": t.get("look"), "_endgame": t.get("endgame"), "_raw": t.get("_raw")})
+                                      "_endgame": t.get("endgame"), "_raw": t.get("_raw")})
             el = time.time() - t0
             print(f"  [{n}/{len(items)}] {rid} · {len(decisions)} decisiones analizadas · {el / 60:.1f} min", flush=True)
     finally:
@@ -885,10 +883,6 @@ def main() -> None:
         jf = ROOT / "engine" / "juez.json"
         jj = json.loads(jf.read_text(encoding="utf-8")) if jf.exists() else {}
         summary["juez"] = "de siempre" if (a.juez == "manual" or not jj.get("activo")) else f"aprendido {jj.get('fecha', '')}".strip()
-        if a.dos_turnos:
-            summary["juez"] += " · 2 turnos"
-        if a.profundo:
-            summary["juez"] += " · profundo"
     except Exception:
         summary["juez"] = "de siempre"
     summary["banco"] = use_bank

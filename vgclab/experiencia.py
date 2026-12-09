@@ -223,7 +223,7 @@ def analyze_games(app, sets: Dict[str, List[str]]) -> List[Dict[str, Any]]:
             won = parsed.get("winner") == parsed.get("ourName") if parsed.get("winner") else None
             for d in parsed["decisions"]:
                 try:
-                    t = app._analyze_turn(parsed, d, False)
+                    t = app._analyze_turn(parsed, d)
                 except Exception:
                     continue
                 if t.get("skipped") or not t.get("_raw"):
