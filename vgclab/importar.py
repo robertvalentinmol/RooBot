@@ -168,13 +168,21 @@ def read_rows(source: str) -> List[List[str]]:
     return list(csv.reader(io.StringIO(text)))
 
 
+def fecha_hoja(v: str) -> str:
+    """La hoja a veces exporta la fecha como número de serie de Excel («46359»): se pasa a AAAA-MM-DD."""
+    if re.fullmatch(r"\d{5}", v or ""):
+        import datetime
+        return (datetime.date(1899, 12, 30) + datetime.timedelta(days=int(v))).isoformat()
+    return v
+
+
 def meta_fila(row: List[str]) -> Dict[str, Any]:
     """Datos de una fila de la hoja de VGCPastes (autor, fecha, torneo, puesto y los 6 Pokémon) para ponerle al
     equipo un nombre legible. Las columnas son las de esa hoja; si no encajan, sólo se guarda el título."""
     c = lambda i: row[i].strip() if i < len(row) else ""
     meta: Dict[str, Any] = {"name": c(1)}
     if len(row) >= 43 and "pokepast" in c(24) and re.search(r"\d{4}", c(29)):
-        meta.update({"autor": c(3), "fecha": c(29), "evento": c(30), "puesto": c(31), "usuario": c(35),
+        meta.update({"autor": c(3), "fecha": fecha_hoja(c(29)), "evento": c(30), "puesto": c(31), "usuario": c(35),
                      "pokemon": [c(i) for i in range(37, 43) if c(i)]})
     return meta
 
