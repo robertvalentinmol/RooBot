@@ -8,6 +8,7 @@ equipos_nuevos.txt
 
 # Sprites de Pokémon (propiedad de Nintendo/Game Freak): se descargan con mantenimiento.bat
 web/sprites/
+web/img/tipos/
 
 # Python / Node
 __pycache__/

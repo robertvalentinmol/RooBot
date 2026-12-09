@@ -39,7 +39,7 @@ from .veredicto import LOSS_ERROR
 from . import sprites
 
 WEB = ROOT / "web"
-APP_VERSION = "38"
+APP_VERSION = "39"
 # análisis a 2 turnos: respuestas por bando en el turno siguiente, semillas y mezcla con la valoración de 1 turno
 # umbrales de pérdida (escala −1…+1) para llamar «error» a una jugada: validados viendo si la posición empeora después
 # Veredicto prudente (v33): jugadas «de plan» (proteger, cambiar, estado, control de velocidad) frente a atacar.
@@ -933,6 +933,20 @@ class App:
             for p in {re.sub(r"-Mega(-[XYZ])?$", "", x) for x in pokemon}:
                 cuenta[p] = cuenta.get(p, 0) + 1
         return {k: v / total for k, v in cuenta.items()} if total else {}
+
+    def rivales_con(self, especie: str) -> Dict[str, Any]:
+        """Equipos de la regulación que llevan esa especie (forma base, con o sin Mega)."""
+        base = re.sub(r"-Mega(-[XYZ])?$", "", (especie or "").strip())
+        out = []
+        for t in self.team_files():
+            if t["grupo"] == "mios":
+                continue
+            f = ROOT / t["path"]
+            m = re.match(r"^([A-Z]{1,3}\d{1,5})_", f.name)
+            meta = self.nombres.meta_de(f.parent).get(m.group(1)) if m else None
+            if any(re.sub(r"-Mega(-[XYZ])?$", "", p) == base for p in (meta or {}).get("pokemon") or []):
+                out.append(t["path"])
+        return {"especie": base, "equipos": out}
 
     def ficha_start(self, team: str, refresh: bool = False) -> Dict[str, Any]:
         if not team:
@@ -1935,10 +1949,11 @@ class App:
                     fases = None
                     pesos = sorted(({"n": n, "w": w} for n, w in zip(j.get("names", []), j.get("w", []))), key=lambda x: -abs(x["w"]))
                 juez = {"activo": bool(j.get("activo")), "fecha": j.get("fecha"), "metricas": j.get("metricas"),
-                        "pesos": pesos, "fases": fases}
+                        "pesos": pesos, "fases": fases, "regulacion": j.get("regulacion") or "mc"}
             except Exception:
                 juez = None
-        return {"juez": juez, "weeks": per_week, "ratings": ratings, "summary": self.rating.summary(), "cats": cat_out, "quiz": quiz_w,
+        al_dia = {"regulacion": REG.nombre, "juez": bool(juez and juez["regulacion"] == REG.id), "calibrada": bool(calib)}
+        return {"alDia": al_dia, "juez": juez, "weeks": per_week, "ratings": ratings, "summary": self.rating.summary(), "cats": cat_out, "quiz": quiz_w,
                 "partidas": [{"fecha": r["fecha"], "rival": r["rival"], "precision": r["precision"],
                                           "resultado": r["resultado"]} for r in partidas],
                 "total": len(ej), "calibracion": calib, "calibracion_limpio": self._calibracion_limpio(), "revision": self.revision_stats(), "experimentos": self._last_experiment(), "experiencia": self._last_experience(), "sesiones": [{"fecha": r["fecha"], "minutos": r["minutos"], "bloques": r["bloques"],
@@ -2031,7 +2046,13 @@ def make_handler(app: App):
             if u.path in ("/", "/index.html", "/arriba", "/abajo"):
                 self._send(200, (WEB / "index.html").read_bytes().replace(b"__REGULACION__", REG.nombre.encode("utf-8")),
                            "text/html; charset=utf-8")
-            elif u.path in ("/app.js", "/app.css", "/pantallas.js", "/pantallas.css"):   # interfaz y modo doble pantalla
+            elif u.path.startswith("/js/") and re.fullmatch(r"/js/[\w-]+\.js", u.path):   # la interfaz, por partes
+                f = WEB / "js" / u.path[4:]
+                if f.is_file():
+                    self._send(200, f.read_bytes(), "text/javascript; charset=utf-8")
+                else:
+                    self._send(404, b"no encontrado", "text/plain")
+            elif u.path in ("/app.css", "/pantallas.js", "/pantallas.css"):   # estilo y modo doble pantalla
                 tipo = "text/javascript; charset=utf-8" if u.path.endswith(".js") else "text/css; charset=utf-8"
                 self._send(200, (WEB / u.path[1:]).read_bytes(), tipo)
             elif u.path == "/api/pantallas/eventos":
@@ -2060,6 +2081,12 @@ def make_handler(app: App):
                 self._send(200, (WEB / "sw.js").read_bytes(), "text/javascript; charset=utf-8")
             elif u.path == "/favicon.ico":
                 self._send(200, (WEB / "img" / "roobot.ico").read_bytes(), "image/x-icon", cache=True)
+            elif u.path.startswith("/img/tipos/"):          # iconos de tipo (tuyos, no van en git)
+                f = (WEB / "img" / "tipos" / Path(u.path[11:]).name).resolve()
+                if f.parent == (WEB / "img" / "tipos").resolve() and f.is_file() and f.suffix.lower() == ".png":
+                    self._send(200, f.read_bytes(), "image/png", cache=True)
+                else:
+                    self._send(404, b"no encontrado", "text/plain")
             elif u.path.startswith("/img/"):
                 f = (WEB / "img" / Path(u.path[5:]).name).resolve()
                 types = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon"}
@@ -2091,6 +2118,8 @@ def make_handler(app: App):
                     self._json(app.team_sheet(parse_qs(u.query).get("path", [""])[0]))
                 except ValueError as e:
                     self._json({"error": str(e)}, 400)
+            elif u.path == "/api/rivales_con":
+                self._json(app.rivales_con(parse_qs(u.query).get("especie", [""])[0]))
             elif u.path == "/api/ficha/progress":
                 self._json(app.ficha_progress(parse_qs(u.query).get("id", [""])[0]))
             elif u.path == "/api/weak":

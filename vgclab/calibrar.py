@@ -426,7 +426,7 @@ def learn(items, app, out_dir: Path, exclude=None) -> Dict[str, Any]:
             w = fit(msk, chosen[k], base_a(msk))
         fases[k] = {"a": round(float(w[0]), 4), "w": [round(float(x), 4) for x in w[1:]], "lambda": chosen.get(k),
                     "posiciones": int(msk.sum())}
-    info = {"activo": bool(better), "version": 2, "fecha": time.strftime("%Y-%m-%d %H:%M"), "names": names, "fases": fases,
+    info = {"activo": bool(better), "version": 2, "fecha": time.strftime("%Y-%m-%d %H:%M"), "regulacion": REG.id, "names": names, "fases": fases,
             "signos": True, "banco_excluido": len(exclude),
             "metricas": {"posiciones": len(rows), "partidas": len({rid for rid, _, _ in rows}),
                          "partidas_1500": len({rid for rid, _, _ in rows if (rating.get(rid) or 0) >= 1500}),

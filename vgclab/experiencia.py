@@ -357,7 +357,7 @@ def main() -> None:
             prev = json.loads(EXP.read_text(encoding="utf-8"))
         except Exception:
             prev = {}
-        info = {"activo": False, "beta": 0.0, "fecha": time.strftime("%Y-%m-%d %H:%M"), **model}
+        info = {"activo": False, "beta": 0.0, "fecha": time.strftime("%Y-%m-%d %H:%M"), "regulacion": REG.id, **model}
         EXP.write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
         for e in app.pool.engines:
             e.call("policy_reload")

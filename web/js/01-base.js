@@ -1,0 +1,114 @@
+/* RooBot · utilidades, llamadas al servidor, RooBot, iconos de tipo y sprites. Los archivos de web/js se cargan en orden (ver index.html). */
+const SD = '/sprites/';   // los sirve la app: de web/sprites o, si falta, bajándolo de Showdown
+const TYPE_COLORS = {Normal:'#c6c6a7',Fire:'#f5ac78',Water:'#9db7f5',Electric:'#fae078',Grass:'#a7db8d',Ice:'#bce6e6',
+  Fighting:'#d67873',Poison:'#c183c1',Ground:'#ebd69d',Flying:'#c6b7f5',Psychic:'#fa92b2',Bug:'#c6d16e',Rock:'#d1c17d',
+  Ghost:'#a292bc',Dragon:'#a27dfa',Dark:'#a29288',Steel:'#d1d1e0',Fairy:'#f4bdc9',Stellar:'#7ec6d8','???':'#9dc1b7'};
+const ES = {weather:{'Sunny Day':'Sol','SunnyDay':'Sol','Rain Dance':'Lluvia','RainDance':'Lluvia','Sandstorm':'Tormenta de arena','Snowscape':'Nieve','Snow':'Nieve','Desolate Land':'Sol extremo','DesolateLand':'Sol extremo','Primordial Sea':'Lluvia extrema','PrimordialSea':'Lluvia extrema'},
+  terrain:{'Grassy Terrain':'Campo de Hierba','Electric Terrain':'Campo Eléctrico','Psychic Terrain':'Campo Psíquico','Misty Terrain':'Campo de Niebla'},
+  cond:{tailwind:'Viento Afín',reflect:'Reflejo',lightscreen:'Pantalla de Luz',auroraveil:'Velo Aurora',safeguard:'Velo Sagrado'},
+  status:{par:'PAR',brn:'QUE',slp:'DOR',frz:'CON',psn:'ENV',tox:'ENV+'},
+  boost:{atk:'Atq',def:'Def',spa:'AtEsp',spd:'DefEsp',spe:'Vel',accuracy:'Prec',evasion:'Eva'},
+  cat:{Physical:'Físico',Special:'Especial',Status:'Estado'},
+  kind:{lead:'Lead',medio:'Medio juego',final:'Final',partida:'Partida'}};
+const TYPE_ES = {Normal:'Normal',Fire:'Fuego',Water:'Agua',Electric:'Eléctrico',Grass:'Planta',Ice:'Hielo',Fighting:'Lucha',Poison:'Veneno',
+  Ground:'Tierra',Flying:'Volador',Psychic:'Psíquico',Bug:'Bicho',Rock:'Roca',Ghost:'Fantasma',Dragon:'Dragón',Dark:'Siniestro',Steel:'Acero',Fairy:'Hada',Stellar:'Astral'};
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toID = s => String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function spriteIdFromName(name){ const i=name.indexOf('-'); if(i<0) return toID(name); return toID(name.slice(0,i))+'-'+toID(name.slice(i+1)); }
+const monFromName = name => ({name, spriteid:spriteIdFromName(name), baseSpriteid:toID(name.split('-')[0])});
+
+let POS = null, PICK = [null, null], PEND = [null, null], BUSY = false;
+const APP_VERSION = '39';
+const OPT = {realistic: true};   // siempre como en torneo: del rival, sólo su hoja abierta
+const FIRST_TURN_MOVES = ['fakeout', 'firstimpression', 'matblock'];
+
+async function api(path, body){
+  const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
+  const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || r.statusText); return j;
+}
+
+/* ---------------- escenario: se escala para llenar el ancho ---------------- */
+function fitStage(){
+  const w = $('#field').clientWidth, k = w / 640;
+  $('#stage').style.transform = `scale(${k})`;
+  $('#field').style.height = Math.round(381 * k) + 'px';
+}
+new ResizeObserver(fitStage).observe($('#field'));
+
+/* ---------------- RooBot, el profesor ---------------- */
+const ROO_IMG = '/img/roobot-192.png';
+const ROO_MARK = {good: '✓', ok: '?', bad: '✗', tip: '!', think: '…'};
+function rooHTML(text, mood = 'think', size = 56){
+  return `<div class="roo m-${mood}"><span class="roo-av" style="--s:${size}px"><img src="${ROO_IMG}" alt="RooBot"><i aria-hidden="true">${ROO_MARK[mood] || ''}</i></span><div class="roo-b">${text}</div></div>`;
+}
+const pickOf = (arr, seed) => arr[Math.abs([...String(seed)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)) % arr.length];
+/* iconos de tipo (dibujos propios, sencillos) */
+const TYPE_ICON = {
+  Normal: '<circle cx="12" cy="12" r="7"/>',
+  Fire: '<path d="M12 22c4 0 7-3 7-7 0-5-5-7-5-12-3 2-4 5-4 7-2-1-3-3-3-3-1 2-2 4-2 7 0 5 3 8 7 8z"/>',
+  Water: '<path d="M12 3c4 5 7 9 7 12a7 7 0 0 1-14 0c0-3 3-7 7-12z"/>',
+  Grass: '<path d="M5 19C5 9 11 4 20 4c0 9-5 15-15 15zm0 0 8-8"/>',
+  Electric: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  Ice: '<path d="M11 2h2v20h-2zM2 11h20v2H2zM4.9 6.3l1.4-1.4 12.8 12.8-1.4 1.4zM17.7 4.9l1.4 1.4L6.3 19.1l-1.4-1.4z"/>',
+  Fighting: '<rect x="5" y="7" width="14" height="12" rx="3"/><rect x="6" y="3" width="12" height="5" rx="2"/>',
+  Poison: '<circle cx="10" cy="14" r="6"/><circle cx="17" cy="7" r="3"/><circle cx="18" cy="15" r="2"/>',
+  Ground: '<path d="M2 20 9 7l4 7 3-4 6 10z"/>',
+  Flying: '<path d="M3 15c5 0 9-3 11-9 1 4 0 7-2 9 3 0 6-2 9-5-1 6-6 10-12 10-3 0-5-2-6-5z"/>',
+  Psychic: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" fill-rule="evenodd"/>',
+  Bug: '<ellipse cx="12" cy="14" rx="5" ry="7"/><path d="M9 5 7 2M15 5l2-3" stroke="#0b111c" stroke-width="2" fill="none"/>',
+  Rock: '<path d="M7 4h9l5 6-3 10H6L3 11z"/>',
+  Ghost: '<path d="M5 21V11a7 7 0 0 1 14 0v10l-3-2-2 2-2-2-2 2-2-2z"/>',
+  Dragon: '<path d="M3 6h7l2 5 2-5h7l-9 15z"/>',
+  Dark: '<path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/>',
+  Steel: '<path d="M12 2l8.7 5v10L12 22l-8.7-5V7zm0 6.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" fill-rule="evenodd"/>',
+  Fairy: '<path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/>',
+};
+/* icono de tipo en imagen (web/img/tipos); si falta, se ve el dibujo sencillo de debajo */
+function typeImg(t){ return t ? `<img src="/img/tipos/${String(t).toLowerCase()}.png" alt="" onerror="this.remove()">` : ''; }
+function typeIcon(t){ return `<svg viewBox="0 0 24 24" aria-hidden="true">${TYPE_ICON[t] || TYPE_ICON.Normal}</svg>`; }
+function confetti(){
+  const box = document.createElement('div'); box.className = 'confeti'; box.setAttribute('aria-hidden', 'true');
+  const cols = ['#ffcb3d', '#4f8cff', '#3ccf6a', '#ff5a5a', '#a06bff', '#f08a3c'];
+  for (let i = 0; i < 90; i++) {
+    const c = document.createElement('i');
+    c.style.cssText = `left:${Math.random() * 100}%;background:${cols[i % cols.length]};animation-delay:${Math.random() * .6}s;` +
+      `animation-duration:${1.8 + Math.random() * 1.4}s;transform:rotate(${Math.random() * 360}deg)`;
+    box.appendChild(c);
+  }
+  document.body.appendChild(box); setTimeout(() => box.remove(), 4000);
+}
+function countUp(el, to, ms = 700){
+  if (!el || !isFinite(to)) return;
+  const from = Math.max(0, to - Math.min(120, Math.abs(to) * .08)), t0 = performance.now();
+  const step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = Math.round(from + (to - from) * e); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+function overlay(html){ const o=$('#overlay'); if (html===null) { o.classList.add('hide'); return; } o.querySelector('.ov').innerHTML=html; o.classList.remove('hide'); }
+
+/* ---------------- sprites con alternativas ---------------- */
+function spriteImg(m, back){
+  const id = m.spriteid, base = m.baseSpriteid || id;
+  const list = back
+    ? [`ani-back/${id}.gif`,`gen5-back/${id}.png`,`ani-back/${base}.gif`,`gen5-back/${base}.png`]
+    : [`ani/${id}.gif`,`gen5/${id}.png`,`dex/${id}.png`,`ani/${base}.gif`,`gen5/${base}.png`,`dex/${base}.png`];
+  const fronts = [`ani/${id}.gif`,`gen5/${id}.png`,`dex/${id}.png`,`ani/${base}.gif`,`gen5/${base}.png`];
+  const img = new Image(); let k = 0, phase = back ? 'back' : 'front';
+  img.alt = m.name; img.draggable = false;
+  img.onerror = () => {
+    k++;
+    if (phase === 'back' && k >= list.length) { phase = 'mirror'; k = 0; img.style.transform = 'scaleX(-1)'; }
+    const arr = phase === 'mirror' ? fronts : list;
+    if (k < arr.length) img.src = SD + arr[k];
+    else { const ph = document.createElement('div'); ph.className='ph'; ph.textContent = m.name; img.replaceWith(ph); }
+  };
+  img.src = SD + list[0];
+  return img;
+}
+function iconImg(m){ // mini para botones de cambio y previsualización
+  const img = new Image(); const ids=[`gen5/${m.spriteid}.png`,`dex/${m.spriteid}.png`,`gen5/${m.baseSpriteid}.png`,`ani/${m.spriteid}.gif`]; let k=0;
+  img.onerror=()=>{k++; if(k<ids.length) img.src=SD+ids[k]; else img.style.visibility='hidden';};
+  img.src=SD+ids[0]; img.alt=m.name; img.draggable=false; return img;
+}

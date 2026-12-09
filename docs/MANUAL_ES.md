@@ -78,7 +78,7 @@ Se abre en tu navegador (http://127.0.0.1:8765, sólo accesible desde tu PC). Ar
 
 **Posiciones**: todas son **decisiones críticas**, posiciones en las que equivocarse cuesta (ver más abajo). Arriba eliges la fase: **Mixta** (cualquiera), **Lead** (turno 1), **Medio** o **Final** (2 o menos por bando, calculado hasta el final). La app recuerda la última. Mientras resuelves una, prepara la siguiente con los mismos ajustes, así que «Nueva posición» sale al momento.
 
-**Pantalla de la posición** (v37): los botones de movimiento llevan el color y un icono de su tipo. Sobre el campo se ve el clima (lluvia, sol, arena, nieve), el terreno (un brillo del color del campo) y el Espacio Raro. Con la pantalla ancha (p. ej. 1920 px) los dos Pokémon se eligen uno al lado del otro; en pantallas más estrechas, uno debajo del otro. El veredicto muestra tu jugada junto a la mejor, el «Por qué» y el botón **Siguiente posición** (o pulsa **Intro**). Los detalles (tus opciones, lo que juegan los fuertes, lo que esperaba el rival) siguen debajo, plegados.
+**Pantalla de la posición** (v37): los botones de movimiento llevan el color y el icono de su tipo (los iconos están en `web\img\tipos`; no se suben a git, como los sprites: si faltan, se ve un dibujo sencillo). Sobre el campo se ve el clima (lluvia, sol, arena, nieve), el terreno (un brillo del color del campo) y el Espacio Raro. Con la pantalla ancha (p. ej. 1920 px) los dos Pokémon se eligen uno al lado del otro; en pantallas más estrechas, uno debajo del otro. El veredicto muestra tu jugada junto a la mejor, el «Por qué» y el botón **Siguiente posición** (o pulsa **Intro**). Los detalles (tus opciones, lo que juegan los fuertes, lo que esperaba el rival) siguen debajo, plegados.
 
 Tras cada decisión, el apartado **¿Por qué?** explica la jugada: cuál era la mejor, qué cambia en cada Pokémon (Mega, objetivo, Protect, cambio), qué pasa en el turno con tu jugada y con la mejor (KO, PS que quedan, ataques bloqueados o que no afectan) y qué respuesta del rival castiga más tu elección. Bajo el campo ves el banquillo de los dos equipos (en los leads, la hoja de 6 del rival).
 
@@ -86,7 +86,7 @@ Tras cada decisión, el apartado **¿Por qué?** explica la jugada: cuál era la
 
 **Siempre como en un torneo**: del rival sólo conoces su hoja abierta (con su naturaleza, que en Champions sale como «Stat Alignment»): sus SP se estiman (con varias variantes) y los Pokémon que aún no ha sacado no se sabe si los trajo (se prueban distintas posibilidades). La reproducción del turno y el «¿Por qué?» usan su equipo real. (El interruptor «Realista» se quitó en la v36: siempre está activado.)
 
-**📋 Ficha del equipo**: la ficha general del equipo que tengas elegido arriba (no contra un rival concreto). La primera vez se calcula midiendo tu equipo contra 12 equipos recientes del metajuego (medio minuto o un minuto); después se abre al momento (`logs\fichas`) y «↻ Recalcular» la rehace conservando tus notas. Trae: tu equipo (objeto, habilidad, naturaleza y movimientos), los **3 leads recomendados** (con quién va atrás y contra cuántos de esos equipos juegan bien el turno 1), **cuidado con**: los Pokémon frecuentes que pegan fuerte a varios de los tuyos, con tu mejor respuesta a cada uno; las **velocidades** (las tuyas exactas y las de los Pokémon más usados, de mínimo a máximo) y **tus notas**, que se guardan solas. «🖨 Imprimir la ficha» la saca en blanco para papel.
+**📋 Ficha del equipo**: la ficha general del equipo que tengas elegido arriba (no contra un rival concreto). La primera vez se calcula midiendo tu equipo contra 12 equipos recientes del metajuego (medio minuto o un minuto); después se abre al momento (`logs\fichas`) y «↻ Recalcular» la rehace conservando tus notas. Trae: tu equipo (objeto, habilidad, naturaleza y movimientos), los **3 leads recomendados** (con quién va atrás y contra cuántos de esos equipos juegan bien el turno 1), **cuidado con**: los Pokémon frecuentes que pegan fuerte a varios de los tuyos, con tu mejor respuesta a cada uno y un botón **«Entrenar contra él»** que te pone posiciones contra equipos que lo llevan (lo ves en el registro, con «quitar» para volver a rivales al azar); las **velocidades** (las tuyas exactas y las de los Pokémon más usados, de mínimo a máximo) y **tus notas**, que se guardan solas. «🖨 Imprimir la ficha» la saca en blanco para papel.
 
 **📄 Hoja de equipo para el torneo**: rellena la plantilla oficial de Play! Pokémon (*Pokémon Video Game Team List*, `web\plantillas\team-list.pdf`) con tu equipo y la descarga en PDF. La página 1 (para el staff) lleva también las stats de cada Pokémon a nivel 50; la página 2 (para los rivales), sin stats. Tus datos (nombre, nombre en el juego, Player ID, fecha de nacimiento, división…) se rellenan en «Datos para la hoja del torneo» y se quedan guardados en el navegador. La fecha de nacimiento va en el formato de la plantilla (mes / día / año). Revísala antes de imprimir: los nombres deben coincidir con los de tu Battle Team.
 
@@ -110,7 +110,7 @@ Tras cada decisión, el apartado **¿Por qué?** explica la jugada: cuál era la
 
 **Rating táctico y de team preview**: cada ejercicio nuevo (no los repasos) cambia tu rating, tipo Elo: sube más si aciertas uno difícil y baja más si fallas uno fácil. Sale en la barra lateral y en cada resultado (`logs\rating.json`).
 
-**Mi progreso** (menú «Mejorar»): arriba, tu punto débil con un botón para entrenar cada tipo de decisión; después tus ratings, puntos medios por semana (posiciones y team preview), acierto por tipo de decisión en las últimas 4 semanas frente a las 4 anteriores, el quiz y las partidas analizadas. Al final, plegado, **Estado de la app**: la calibración, el juez aprendido, la experiencia, los experimentos y tu revisión de la app, con el botón para **revisar desacuerdos** (sección 4).
+**Mi progreso**: arriba, si el juez aún no está aprendido o medido con partidas de la regulación activa, un aviso para ejecutar `mantenimiento.bat` → 1. Después tu punto débil (las 5 categorías más flojas, «Ver las 9» para el resto) con un botón para entrenar cada una, tus ratings y su curva, tus últimas sesiones y partidas analizadas. Al final, plegado, **Estado de la app**: la calibración, el juez aprendido (y de qué regulación son sus partidas), la experiencia, los experimentos y tu revisión de la app, con el botón para **revisar desacuerdos** (sección 4).
 
 **Tras cada decisión**: arriba, el veredicto, la mejor jugada y las 3 razones principales («Ver las N razones» para el resto). Debajo, plegados, «Tus opciones» (el valor de cada jugada), la matriz si la decisión es un 50/50, lo que suelen jugar los fuertes y lo que esperaba el rival.
 
@@ -188,11 +188,12 @@ vgclab/            Python
   explicar.py      el «¿Por qué?» de cada decisión
   calibrar.py experimentos.py experiencia.py revision.py   calibración y mejora del criterio
   regulacion.py importar.py nombres.py sprites.py rutas.py   regulación, importar equipos, nombres legibles, sprites, rutas
-web/               index.html (estructura), app.js (lógica), app.css (estilo), pantallas.* (doble pantalla),
+web/               index.html (estructura), js/01-base.js … 10-arranque.js (la lógica, por partes y en orden), app.css (estilo),
+                   pantallas.* (doble pantalla),
                    plantillas/team-list.pdf (hoja de equipo oficial), vendor/pdf-lib.min.js (para rellenarla; licencia MIT)
 teams/             tus equipos (en la raíz) y los rivales de cada regulación (teams/md…); _equipos.json: sus nombres legibles
 thor/              scripts para la AYN Thor (Termux)
-tests/             pruebas (python -m pytest; node --test tests/js)
+tests/             pruebas (python -m pytest; node --test tests/js; la de la interfaz en el navegador, con RB_UI=1)
 ```
 
 ---
