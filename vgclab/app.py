@@ -36,7 +36,7 @@ from . import revision as revisar
 from . import sprites
 
 WEB = ROOT / "web"
-APP_VERSION = "34"
+APP_VERSION = "35"
 # análisis a 2 turnos: respuestas por bando en el turno siguiente, semillas y mezcla con la valoración de 1 turno
 # umbrales de pérdida (escala −1…+1) para llamar «error» a una jugada: validados viendo si la posición empeora después
 LOSS_ERROR = 0.20

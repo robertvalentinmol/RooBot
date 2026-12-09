@@ -68,7 +68,7 @@ Things that were tried and rejected because the benchmarks said no: a two-turn l
 
 ## Getting started (Windows)
 
-Requirements: **Python 3.10+**, **Node.js 20+** and **Git**.
+Requirements: **Python 3.10+**, **Node.js 22+** and **Git**.
 
 ```bat
 instalar.bat          :: downloads and builds the pinned Pokémon Showdown version, installs numpy + pyyaml

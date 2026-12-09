@@ -98,22 +98,27 @@ def test_prueba_revision_por_grupos(mundo):
     assert out["fecha"]
 
 
+def _f(d, nombre):
+    """El archivo de datos con el nombre de la regulación activa (en M-D: ultima_md.json…)."""
+    return c.REG.archivo(d / nombre)
+
+
 def test_medir_el_limpio_no_toca_el_historial_del_banco_con_hojas(tmp_path):
-    (tmp_path / "ultima.json").write_text('{"fecha": "antes", "acuerdo": 66.6, "banco": "hoja", "historial": []}', encoding="utf-8")
-    antes = (tmp_path / "ultima.json").read_bytes()
+    _f(tmp_path, "ultima.json").write_text('{"fecha": "antes", "acuerdo": 66.6, "banco": "hoja", "historial": []}', encoding="utf-8")
+    antes = _f(tmp_path, "ultima.json").read_bytes()
     hist = c._guardar_ultima(tmp_path, {"fecha": "f1", "acuerdo": 70.0, "banco": "limpio"}, "limpio")
-    assert hist == [] and (tmp_path / "ultima.json").read_bytes() == antes
+    assert hist == [] and _f(tmp_path, "ultima.json").read_bytes() == antes
     hist = c._guardar_ultima(tmp_path, {"fecha": "f2", "acuerdo": 71.0, "banco": "limpio"}, "limpio")
     assert [h["fecha"] for h in hist] == ["f1"]
-    assert json.loads((tmp_path / "ultima_limpio.json").read_text(encoding="utf-8"))["fecha"] == "f2"
+    assert json.loads(_f(tmp_path, "ultima_limpio.json").read_text(encoding="utf-8"))["fecha"] == "f2"
 
 
 def test_medir_el_banco_con_hojas_sigue_guardando_en_ultima(tmp_path):
-    (tmp_path / "ultima.json").write_text('{"fecha": "antes", "acuerdo": 66.6, "banco": "hoja", "historial": []}', encoding="utf-8")
+    _f(tmp_path, "ultima.json").write_text('{"fecha": "antes", "acuerdo": 66.6, "banco": "hoja", "historial": []}', encoding="utf-8")
     hist = c._guardar_ultima(tmp_path, {"fecha": "f1", "acuerdo": 67.0, "banco": "hoja"}, "hoja")
     assert [h["fecha"] for h in hist] == ["antes"]
-    assert json.loads((tmp_path / "ultima.json").read_text(encoding="utf-8"))["fecha"] == "f1"
-    assert not (tmp_path / "ultima_limpio.json").exists()
+    assert json.loads(_f(tmp_path, "ultima.json").read_text(encoding="utf-8"))["fecha"] == "f1"
+    assert not _f(tmp_path, "ultima_limpio.json").exists()
 
 
 @pytest.mark.parametrize("otra", ["--aprender", "--nuevas", "--banco-ladder", "--carpeta=x", "--experimento=x"])

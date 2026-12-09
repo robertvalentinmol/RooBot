@@ -127,6 +127,8 @@ function slotOptions(b, s, slot, megaPolicy = 'asap') {
 	const req = side.activeRequest;
 	const pk = side.active[slot];
 	if (!req || req.wait || !alive(pk) || !req.active || !req.active[slot]) return [{ choice: 'pass', kind: 'pass', label: 'pass' }];
+	// Commander: Tatsugiri dentro de Dondozo no elige nada (Showdown pasa su turno solo)
+	if (req.active[slot].commanding || pk.volatiles['commanding']) return [{ choice: 'pass', kind: 'pass', label: `${pk.species.name}: dentro de Dondozo` }];
 	const ar = req.active[slot];
 	const opts = [];
 	const allyAlive = alive(side.active[1 - slot]);
@@ -145,7 +147,7 @@ function slotOptions(b, s, slot, megaPolicy = 'asap') {
 		let targets = [null];
 		if (['normal', 'any', 'adjacentFoe'].includes(m.target)) {
 			targets = [];
-			foes.forEach((f, fi) => { if (alive(f)) targets.push(fi + 1); });
+			foes.forEach((f, fi) => { if (alive(f) && !f.volatiles['commanding']) targets.push(fi + 1); });   // no se puede apuntar a Tatsugiri dentro de Dondozo
 			if (!targets.length) targets = [1];
 			const allyOk = mv.category === 'Status' || ['pollenpuff', 'beatup', 'skillswap'].includes(mv.id);
 			if (m.target !== 'adjacentFoe' && allyAlive && allyOk && mv.category === 'Status') targets.push(-(2 - slot));
@@ -232,7 +234,16 @@ function priorSlot(b, s, slot, o, ctx) {
 			case 'partingshot': score = 0.25; break;
 			case 'willowisp': case 'thunderwave': case 'spore': case 'sleeppowder': case 'yawn': case 'darkvoid': case 'hypnosis': {
 				const t = foes[(o.target || 1) - 1];
-				score = t && alive(t) && !t.status ? 0.35 : -0.3; break;
+				score = t && alive(t) && !t.status ? 0.35 : -0.3;
+				// quemar o paralizar a quien le sienta bien (Guts, Quick Feet, Marvel Scale...) no ayuda
+				const st = mv.id === 'willowisp' ? 'brn' : mv.id === 'thunderwave' ? 'par' : '';
+				if (t && st && (STATUS_OK[t.ability] || []).includes(st)) score = -0.4;
+				break;
+			}
+			case 'psychup': {   // Reg M-D: copia los cambios de características del objetivo
+				const t = foes[(o.target || 1) - 1];
+				const up = t && alive(t) ? Object.values(t.boosts).reduce((a, v) => a + Math.max(0, v), 0) : 0;
+				score = up ? 0.1 + 0.12 * Math.min(4, up) : -0.2; break;
 			}
 			case 'encore': case 'taunt': case 'disable': score = 0.15; break;
 			case 'lifedew': case 'pollenpuff': case 'healpulse': case 'recover': case 'roost': case 'slackoff': case 'moonlight': case 'synthesis':
@@ -256,7 +267,7 @@ function jointCandidates(b, s, K, megaPolicy = 'asap') {
 	for (let i = 0; i < 2; i++) {
 		const f = b.sides[1 - s].active[i];
 		// amenaza que supone el rival i: lo máximo que puede quitarnos
-		if (alive(f)) {
+		if (alive(f) && !f.volatiles['commanding']) {
 			let best = 0;
 			for (const p of side.active.filter(alive)) {
 				for (const ms of f.moveSlots) {
@@ -328,10 +339,19 @@ const HAND = Object.assign({ par: 0.85, brn: 0.85, brnFis: 0.72, slp: 0.7, frz: 
 	return o;
 })());
 const STATUS_MUL = { par: HAND.par, brn: HAND.brn, slp: HAND.slp, frz: HAND.frz, psn: HAND.psn, tox: HAND.tox };
+// Estados que a ese Pokémon no le perjudican (o le benefician) por su habilidad. Con Flame Orb y Toxic Orb (Reg M-D)
+// es lo normal en Gliscor (Poison Heal), Conkeldurr o Heracross (Guts), Zangoose (Toxic Boost)...
+const STATUS_OK = { guts: ['brn', 'psn', 'tox'], toxicboost: ['psn', 'tox'], poisonheal: ['psn', 'tox'], flareboost: ['brn'],
+	quickfeet: ['par', 'psn', 'tox', 'brn'], marvelscale: ['par', 'psn', 'tox', 'brn'], magicguard: ['psn', 'tox', 'brn'] };
+function statusOk(p) {
+	const ok = p && p.status && STATUS_OK[p.ability];
+	return !!(ok && ok.includes(p.status));
+}
+function badStatus(p) { return !!(p && p.status && !statusOk(p)); }
 function monValue(b, p) {
 	if (!p || p.fainted || p.hp <= 0) return 0;
 	let v = HAND.hpBase + (1 - HAND.hpBase) * (p.hp / p.maxhp);
-	if (p.status) {
+	if (badStatus(p)) {
 		let m = STATUS_MUL[p.status] || 1;
 		if (p.status === 'brn' && p.storedStats.atk > p.storedStats.spa) m = HAND.brnFis;
 		v *= m;
@@ -500,10 +520,10 @@ function judgeFeatures(b, s) {
 		return tot / (bench ? 4 : 2);
 	};
 	const fine = [
-		d(p => p.status === 'brn' && isPhysical(p) ? 1 : 0) / 4,
-		d(p => p.status === 'par' ? 1 : 0) / 4,
+		d(p => p.status === 'brn' && badStatus(p) && isPhysical(p) ? 1 : 0) / 4,
+		d(p => p.status === 'par' && badStatus(p) ? 1 : 0) / 4,
 		d(p => p.status === 'slp' || p.status === 'frz' ? 1 : 0) / 4,
-		d(p => p.status === 'psn' || p.status === 'tox' ? 1 : 0) / 4,
+		d(p => (p.status === 'psn' || p.status === 'tox') && badStatus(p) ? 1 : 0) / 4,
 		usefulScreens(me, op) - usefulScreens(op, me),
 		d(p => p.item === 'focussash' && p.hp === p.maxhp ? 1 : 0) / 4,
 		d(p => p.item && p.item.endsWith('berry') ? 1 : 0) / 4,
@@ -519,7 +539,7 @@ function judgeFeatures(b, s) {
 	return [
 		d(() => 1) / 4,
 		d(p => p.hp / p.maxhp) / 4,
-		d(p => (p.status ? (p.status === 'slp' || p.status === 'frz' ? 1.5 : 1) : 0)) / 4,
+		d(p => (badStatus(p) ? (p.status === 'slp' || p.status === 'frz' ? 1.5 : 1) : 0)) / 4,
 		d(p => Math.max(p.boosts.atk, p.boosts.spa)) / 6,
 		d(p => p.boosts.spe) / 6,
 		d(p => p.boosts.def + p.boosts.spd) / 6,
@@ -946,4 +966,4 @@ function staticValue(state) {
 	return evaluate(built.b, 0);
 }
 
-module.exports = { priorSlot, foesOf, sideSpeed, actionSpeed, SETUP, REDIRECT, SPEED_CONTROL_DMG, HAND, judgeFeatures, judgePhase, handZ, loadJudge, JUDGE_FEATURES, setEvalVariant, tacticalTerms, endgameValue, endgameLine, finishTurn, forcedSwitches, lookValue, priorityBlock, flinchIssue, search, choiceFromSpec, regretMatching, evaluate, jointCandidates, slotOptions, estDamage, threatTo, staticValue, PROTECT_MOVES };
+module.exports = { statusOk, badStatus, priorSlot, foesOf, sideSpeed, actionSpeed, SETUP, REDIRECT, SPEED_CONTROL_DMG, HAND, judgeFeatures, judgePhase, handZ, loadJudge, JUDGE_FEATURES, setEvalVariant, tacticalTerms, endgameValue, endgameLine, finishTurn, forcedSwitches, lookValue, priorityBlock, flinchIssue, search, choiceFromSpec, regretMatching, evaluate, jointCandidates, slotOptions, estDamage, threatTo, staticValue, PROTECT_MOVES };

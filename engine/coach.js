@@ -145,7 +145,10 @@ function megaSpecies(set, dex) {
 	const it = dex.items.get(set.item);
 	if (!it.megaStone) return null;
 	let name = it.megaStone;
-	if (typeof name === 'object') name = name[dex.species.get(set.species).baseSpecies] || Object.values(name)[0];
+	if (typeof name === 'object') {   // piedras con varias Megas (Tatsugirinite: una por forma)
+		const sp = dex.species.get(set.species);
+		name = name[sp.name] || name[sp.baseSpecies] || Object.values(name)[0];
+	}
 	const sp = dex.species.get(name);
 	return sp.exists ? sp : null;
 }

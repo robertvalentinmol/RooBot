@@ -1,7 +1,7 @@
 @echo off
 REM ==========================================================================
 REM  RooBot - instalacion en Windows
-REM  Requisitos: Node.js 20+ (https://nodejs.org), Git (https://git-scm.com),
+REM  Requisitos: Node.js 22+ (https://nodejs.org), Git (https://git-scm.com),
 REM              Python 3.10+ (https://python.org, marca "Add to PATH")
 REM ==========================================================================
 setlocal
@@ -10,7 +10,7 @@ set COMMIT=d601443
 for /f "delims=" %%c in ('python -m vgclab.regulacion --valor showdown 2^>nul') do set COMMIT=%%c
 if not "%VGCLAB_SHOWDOWN_COMMIT%"=="" set COMMIT=%VGCLAB_SHOWDOWN_COMMIT%
 
-where node >nul 2>nul || (echo [ERROR] Falta Node.js 20+  -  https://nodejs.org & exit /b 1)
+where node >nul 2>nul || (echo [ERROR] Falta Node.js 22+  -  https://nodejs.org & exit /b 1)
 where git  >nul 2>nul || (echo [ERROR] Falta Git  -  https://git-scm.com & exit /b 1)
 where python >nul 2>nul || (echo [ERROR] Falta Python 3.10+  -  https://python.org & exit /b 1)
 

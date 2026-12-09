@@ -36,7 +36,8 @@ const handlers = {
 				const sp = dex.species.get(set.species); add(sp);
 				const it = dex.items.get(set.item || '');
 				if (it.exists && it.megaStone) {
-					const ms = typeof it.megaStone === 'string' ? it.megaStone : Object.values(it.megaStone)[0];
+					const ms = typeof it.megaStone === 'string' ? it.megaStone
+						: (it.megaStone[sp.name] || it.megaStone[sp.baseSpecies] || Object.values(it.megaStone)[0]);
 					add(dex.species.get(ms));
 				}
 				if (sp.exists && sp.otherFormes) for (const f of sp.otherFormes) { const fs = dex.species.get(f); if (fs.isMega) add(fs); }

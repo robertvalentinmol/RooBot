@@ -32,7 +32,7 @@ Todo usa el **simulador real de Showdown** (mod `champions`): daño, Stat Points
 
 ## 2. Instalación (Windows)
 
-Necesitas: **Node.js 20+** (nodejs.org), **Git** (git-scm.com) y **Python 3.10+** (python.org, marca "Add python to PATH").
+Necesitas: **Node.js 22+** (nodejs.org), **Git** (git-scm.com) y **Python 3.10+** (python.org, marca "Add python to PATH").
 
 ```bat
 instalar.bat

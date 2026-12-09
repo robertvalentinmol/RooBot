@@ -1070,7 +1070,7 @@ function spriteIdFromName(name){ const i=name.indexOf('-'); if(i<0) return toID(
 const monFromName = name => ({name, spriteid:spriteIdFromName(name), baseSpriteid:toID(name.split('-')[0])});
 
 let POS = null, PICK = [null, null], PEND = [null, null], BUSY = false;
-const APP_VERSION = '34';
+const APP_VERSION = '35';
 const OPT = {deep:false, realistic:true, tournament:false, look:false};
 try { Object.assign(OPT, JSON.parse(localStorage.getItem('vgclab.opts') || '{}')); } catch(e){}
 // v24: se entrena como en torneo (hojas abiertas) por defecto; se activa una vez aunque estuviera guardado apagado

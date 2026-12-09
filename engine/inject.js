@@ -100,6 +100,26 @@ function applyMon(b, pk, p) {
 	if (p.lastMove) pk.lastMove = dex.getActiveMove(p.lastMove);
 }
 
+/**
+ * Commander (Reg M-D): Tatsugiri dentro de Dondozo. applyMon borra los volátiles, y si se dejaran así la habilidad
+ * se volvería a activar en mitad del turno y daría a Dondozo OTRO +2 a todo (los +2 ya vienen en el estado).
+ * Si en un bando activo están Tatsugiri y Dondozo juntos, Commander ya se activó al entrar: se restauran los dos
+ * volátiles sin efectos de entrada (Tatsugiri no actúa ni puede ser objetivo; Dondozo no puede cambiarse).
+ */
+function applyCommander(b) {
+	for (const side of b.sides) {
+		const act = side.active;
+		for (let i = 0; i < act.length; i++) {
+			const t = act[i], d = act[1 - i];
+			if (!t || !d || t.fainted || d.fainted) continue;
+			if (t.baseSpecies.baseSpecies !== 'Tatsugiri' || d.baseSpecies.baseSpecies !== 'Dondozo') continue;
+			if (t.ability !== 'commander' || d.volatiles['commanded']) continue;
+			assignVolatile(b, t, 'commanding', {});
+			assignVolatile(b, d, 'commanded', { source: t });
+		}
+	}
+}
+
 function applyField(b, field) {
 	field = field || {};
 	const src = b.getAllActive()[0] || b.sides[0].pokemon[0];
@@ -174,6 +194,7 @@ function buildBattle(state, seed = '1,2,3,4') {
 		}
 	}
 	b.resolveFaints({ checkWin: false });
+	applyCommander(b);
 	for (let s = 0; s < 2; s++) {
 		const side = b.sides[s], st = state.sides[s];
 		side.faintedThisTurn = null;

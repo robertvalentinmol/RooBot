@@ -2,6 +2,8 @@
 import csv
 import json
 
+from vgclab.regulacion import REG
+
 import pytest
 
 from vgclab import revision as rv
@@ -115,7 +117,7 @@ def test_prueba_nueva_trae_los_grupos(app):
 
 def test_medida_del_banco_limpio_para_mi_progreso(app):
     assert app._calibracion_limpio() is None
-    (app.logs / "calibracion" / "ultima_limpio.json").write_text(
+    REG.archivo(app.logs / "calibracion" / "ultima_limpio.json").write_text(
         json.dumps({"fecha": "f", "replays": 100, "decisiones": 1500, "acuerdo": 67.0, "aceptables": 27.0,
                     "juez": "aprendido", "discrepancias": [1, 2]}), encoding="utf-8")
     assert app._calibracion_limpio() == {"fecha": "f", "replays": 100, "decisiones": 1500, "acuerdo": 67.0,

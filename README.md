@@ -69,7 +69,7 @@ Probé y descarté, porque los bancos dijeron que no: mirar dos turnos, un rival
 
 ## Cómo empezar (Windows)
 
-Necesitas **Python 3.10+**, **Node.js 20+** y **Git**.
+Necesitas **Python 3.10+**, **Node.js 22+** y **Git**.
 
 ```bat
 instalar.bat          :: descarga y compila la versión probada de Pokémon Showdown e instala numpy y pyyaml
