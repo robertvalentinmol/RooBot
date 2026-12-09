@@ -23,11 +23,11 @@
 
 | | |
 |---|---|
-| **Posiciones y decisiones críticas** | Posiciones reales (lead, medio juego y final) que salen de partidas internas con tu equipo. Eliges movimiento y objetivo para tus dos Pokémon y recibes un veredicto, la mejor jugada y sus razones. «Decisiones críticas» se queda solo con las posiciones en las que la jugada que más tienta pierde mucho. |
+| **Posiciones críticas** | Posiciones reales (lead, medio juego y final) que salen de partidas internas con tu equipo, solo las que importan: la jugada que más tienta pierde mucho o casi todo es peor que la mejor. Eliges movimiento y objetivo para tus dos Pokémon y recibes un veredicto, la mejor jugada y sus razones, casi al momento (la app calcula mientras piensas). |
 | **Team preview** | Eliges tus 4 y tu lead contra un equipo real de torneo. Se simula cada selección (turno 1 y partidas enteras), con la matriz «quién gana a quién» y las amenazas que tu selección deja sin respuesta. |
 | **Analizar partida** | Pegas una repetición de Showdown y se reconstruye y evalúa cada turno (✓ / ?! / ✗), usando solo lo que podías ver en esa partida (hoja abierta, sin stats ocultos). |
 | **Doble pantalla** | En consolas de dos pantallas (AYN Thor): el campo arriba (`/arriba`) y los controles abajo (`/abajo`), sincronizados. |
-| **Ciclo de aprendizaje** | Repaso espaciado de tus errores, rating táctico tipo Elo, acierto por tipo de decisión (proteger, Fake Out, objetivo, Mega, cambios…) y una sesión guiada diaria. |
+| **Ciclo de aprendizaje** | Repaso espaciado de tus errores, rating táctico tipo Elo, acierto por tipo de decisión (proteger, Fake Out, objetivo, Mega, cambios…) y una sesión diaria de 15 minutos como portada. |
 
 <p align="center">
   <img src="docs/img/posicion.jpg" width="49%" alt="Una posición de combate">

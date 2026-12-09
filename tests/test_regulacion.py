@@ -81,8 +81,8 @@ def test_equipos_de_otra_regulacion_no_se_mezclan(tmp_path, monkeypatch):
         f.write_text("Pikachu", encoding="utf-8")
     monkeypatch.setattr(A, "ROOT", tmp_path)
     monkeypatch.setattr(A, "carpetas_de_otras", lambda: [tmp_path / "teams" / "mc"])
-    rutas = [t["path"] for t in A.App.team_files(types.SimpleNamespace(rival_dirs=["teams/md"]))]
+    rutas = [t["path"] for t in A.App.team_files(types.SimpleNamespace(rival_dirs=["teams/md"], nombres=A.Nombres()))]
     assert sorted(rutas) == ["teams/md/nuevo.txt", "teams/mio.txt"]
     # si pides a mano los equipos de M-C como rivales, sí aparecen
-    rutas = [t["path"] for t in A.App.team_files(types.SimpleNamespace(rival_dirs=["teams/mc"]))]
+    rutas = [t["path"] for t in A.App.team_files(types.SimpleNamespace(rival_dirs=["teams/mc"], nombres=A.Nombres()))]
     assert "teams/mc/viejo.txt" in rutas

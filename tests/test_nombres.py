@@ -1,0 +1,52 @@
+from pathlib import Path
+
+from vgclab.nombres import Nombres, mega_limpia, nombre_de_archivo, nombre_de_hoja, puesto_es
+
+
+def test_megas_limpias():
+    assert mega_limpia("Charizard-Mega-Y") == "Charizard-Y"
+    assert mega_limpia("Floette-Eternal-Mega") == "Floette"
+    assert mega_limpia("Garchomp-Mega-Z") == "Garchomp-Z"
+    assert mega_limpia("Incineroar") == "Incineroar"
+
+
+def test_puestos():
+    assert puesto_es("Champion") == "campeón"
+    assert puesto_es("Runner Up") == "subcampeón"
+    assert puesto_es("12th") == "12.º"
+    assert puesto_es("Peak 4th") == "pico 4.º"
+    assert puesto_es("Top 8") == "Top 8"
+
+
+def test_nombre_con_los_dos_pokemon_del_autor():
+    meta = {"name": "Fairteew's Charizard-Y Regidrago Team", "usuario": "Fairteew", "evento": "-", "puesto": "",
+            "pokemon": ["Charizard-Mega-Y", "Incineroar", "Basculegion", "Whimsicott", "Kingambit", "Regidrago"]}
+    assert nombre_de_hoja(meta) == ("Charizard-Y + Regidrago · Fairteew", "otros")
+
+
+def test_nombre_de_torneo_usa_las_megas():
+    meta = {"name": "Wolfey's r/VGC Regulation M-D Kickoff Cup Runner Up Team", "usuario": "WolfeyGlick",
+            "evento": "r/VGC Regulation M-D Kickoff Cup", "puesto": "Runner Up",
+            "pokemon": ["Garchomp-Mega-Z", "Heatran-Mega", "Basculegion", "Rillaboom", "Regieleki", "Ninetales-Alola"]}
+    assert nombre_de_hoja(meta) == ("Garchomp-Z + Heatran · WolfeyGlick · Kickoff Cup, subcampeón", "torneo")
+
+
+def test_sin_datos_limpia_el_archivo():
+    assert nombre_de_archivo(Path("MD10_Xenas_Charizard-Y_Terrakion_Team.txt")) == "Xenas Charizard-Y Terrakion"
+    assert nombre_de_archivo(Path("floette_balance.txt")) == "Floette balance"
+
+
+def test_todos_los_equipos_md_tienen_nombre_unico():
+    carpeta = Path(__file__).resolve().parents[1] / "teams" / "md"
+    if not (carpeta / "_equipos.json").exists():
+        return
+    n = Nombres()
+    nombres = [n.de(f)[0] for f in carpeta.glob("*.txt")]
+    assert len(nombres) == len(set(nombres))
+    assert not any("_Team" in x or x.startswith("MD") for x in nombres)
+
+
+def test_nombre_por_pokemon_pone_las_megas_primero():
+    from vgclab.nombres import nombre_por_pokemon
+    txt = "Incineroar @ Sitrus Berry\nAbility: Intimidate\n- Fake Out\n\nCharizard @ Charizardite Y\nAbility: Blaze\n- Heat Wave\n"
+    assert nombre_por_pokemon(txt) == "Charizard-Y + Incineroar"

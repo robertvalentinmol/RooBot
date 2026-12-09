@@ -32,9 +32,10 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .engine_client import DEFAULT_FORMAT, Engine
+from .nombres import guardar_meta
 from .regulacion import REG
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -167,6 +168,17 @@ def read_rows(source: str) -> List[List[str]]:
     return list(csv.reader(io.StringIO(text)))
 
 
+def meta_fila(row: List[str]) -> Dict[str, Any]:
+    """Datos de una fila de la hoja de VGCPastes (autor, fecha, torneo, puesto y los 6 Pokémon) para ponerle al
+    equipo un nombre legible. Las columnas son las de esa hoja; si no encajan, sólo se guarda el título."""
+    c = lambda i: row[i].strip() if i < len(row) else ""
+    meta: Dict[str, Any] = {"name": c(1)}
+    if len(row) >= 43 and "pokepast" in c(24) and re.search(r"\d{4}", c(29)):
+        meta.update({"autor": c(3), "fecha": c(29), "evento": c(30), "puesto": c(31), "usuario": c(35),
+                     "pokemon": [c(i) for i in range(37, 43) if c(i)]})
+    return meta
+
+
 def find_teams(rows: List[List[str]]) -> List[Dict[str, str]]:
     """Una entrada por enlace de Pokepaste, con un id y un nombre si la fila los tiene. Si el mismo paste sale
     en una fila sin id y en otra con id, se queda con la de id (es la fila del equipo)."""
@@ -182,8 +194,12 @@ def find_teams(rows: List[List[str]]) -> List[Dict[str, str]]:
                     t = por_pid[pid]
                     if tid and not t["con_id"]:
                         t.update({"id": tid, "name": name or t["name"], "con_id": True})
+                        if row and row[0].strip() == tid:
+                            t["meta"] = meta_fila(row)
                     continue
                 t = {"id": tid or pid[:8], "name": name, "paste": pid, "con_id": bool(tid)}
+                if tid and row and row[0].strip() == tid:
+                    t["meta"] = meta_fila(row)
                 por_pid[pid] = t
                 out.append(t)
     return out
@@ -389,6 +405,9 @@ def main(argv=None):
     if not teams:
         return
     ok = bad = same = 0
+    meta_nueva: Dict[str, Dict[str, Any]] = {}
+    # los ya importados también reciben sus datos (para el nombre legible)
+    meta_nueva.update({t["id"]: t["meta"] for t in teams if t.get("con_id") and t.get("meta")})
     hashes = set()
     report = []
     with Engine(a.formato) as eng:
@@ -458,6 +477,8 @@ def main(argv=None):
                 fname.write_text(text, encoding="utf-8")
                 if t.get("con_id"):
                     ids_ya.add(t["id"])
+                if t.get("meta"):
+                    meta_nueva[t["id"]] = t["meta"]
                 ok += 1
                 print(f"  + {fname.name}" + (f"  ({'; '.join(notes)})" if notes else ""))
                 if notes:
@@ -469,6 +490,7 @@ def main(argv=None):
                 report.append([t["id"], t["name"], src, "no válido", " | ".join(v["problems"][:4])])
             if k % 25 == 0 and len(teams) > 50:
                 print(f"  {k}/{len(teams)}  válidos {ok}  descartados {bad}", flush=True)
+    guardar_meta(out, meta_nueva)
     with open(out / "_informe_importacion.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["id", "nombre", "origen", "estado", "detalle"])

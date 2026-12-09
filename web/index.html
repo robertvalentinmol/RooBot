@@ -20,19 +20,15 @@
 <div id="oldbanner"></div>
 <div class="app">
   <nav id="rail" aria-label="Modos">
-    <div class="brand"><div class="ball"></div><div><h1>Roo<span>Bot</span></h1><small>Champions · __REGULACION__</small></div></div>
-    <button class="nav" data-kind="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>Inicio</button>
-    <button class="nav today" data-kind="sesion"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Entrenar hoy</button>
-    <div class="navgrp"><p>Entrenar</p>
-      <button class="nav" data-kind="critica"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></svg>Decisiones críticas</button>
+    <button class="brand" type="button" title="Volver al inicio" aria-label="RooBot: volver al inicio"><div class="ball"></div><div><h1>Roo<span>Bot</span></h1><small>Champions · __REGULACION__</small></div></button>
+    <button class="nav" data-kind="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>Entrenar</button>
+    <div class="navgrp"><p>Practicar</p>
       <button class="nav" data-kind="posiciones"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>Posiciones</button>
       <button class="nav" data-kind="preview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="5" height="7" rx="1"/><rect x="9.5" y="4" width="5" height="7" rx="1"/><rect x="16" y="4" width="5" height="7" rx="1"/><rect x="6" y="13" width="5" height="7" rx="1"/><rect x="13" y="13" width="5" height="7" rx="1"/></svg>Team preview</button>
       <button class="nav" data-kind="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>Analizar partida</button>
     </div>
     <div class="navgrp"><p>Mejorar</p>
       <button class="nav" data-kind="repaso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Repasar errores<span class="cnt" id="repasoCnt"></span></button>
-      <button class="nav" data-kind="weak"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Mi punto débil</button>
-      <button class="nav" data-kind="revision"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M5 7h14"/><path d="M5 7l-3 6a3 3 0 0 0 6 0zM19 7l-3 6a3 3 0 0 0 6 0z"/></svg>Revisar la app</button>
       <button class="nav" data-kind="progreso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Mi progreso</button>
     </div>
     <details class="navgrp more" id="navMore"><summary><p>Más</p></summary>
@@ -50,9 +46,6 @@
   </div></div>
       <div class="ctrl"><label for="team">Mi equipo</label><select id="team"></select></div>
       <div class="ctrl"><label for="rival">Rival</label><select id="rival"><option value="">Aleatorio</option></select></div>
-      <div class="ctrl"><label>Modo</label><div class="toggles">
-    <label class="tgl" title="Como en torneo (activado por defecto): del rival sólo conoces su hoja abierta (sin SP) y no sabes qué trajo hasta que lo saca. Desactívalo para estudiar cálculos con sus SP exactos"><input type="checkbox" id="optReal"><span>Realista</span></label>
-  </div></div>
       <button class="btn primary" id="newBtn">Nuevo ejercicio</button>
     </div>
     <select id="kind" hidden>
@@ -91,10 +84,6 @@
     <div class="card" id="progCard" style="display:none">
       <div class="card-h">Mi progreso</div>
       <div id="prog"><div class="empty">Cargando…</div></div>
-    </div>
-    <div class="card" id="weakCard" style="display:none">
-      <div class="card-h">Mis puntos débiles <button class="btn" id="weakClose" style="margin-left:auto;padding:3px 10px;font-size:12px">Cerrar</button></div>
-      <div id="weak"></div>
     </div>
     <div class="card" id="replayCard" style="display:none">
       <div class="card-h" id="rpTitle">Analizar una partida tuya</div>

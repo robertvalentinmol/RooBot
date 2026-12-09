@@ -32,13 +32,14 @@ from .explicar import explain_endgame, duel_matrix, explain_selection, selection
 from .rutas import ROOT
 from .regulacion import REG, carpetas_de_otras
 from .pantallas import Buzon, servir_eventos
+from .nombres import Nombres, guardar_meta, nombre_por_pokemon
 from . import revision as revisar
 from . import veredicto as V
 from .veredicto import LOSS_ERROR
 from . import sprites
 
 WEB = ROOT / "web"
-APP_VERSION = "35"
+APP_VERSION = "37"
 # análisis a 2 turnos: respuestas por bando en el turno siguiente, semillas y mezcla con la valoración de 1 turno
 # umbrales de pérdida (escala −1…+1) para llamar «error» a una jugada: validados viendo si la posición empeora después
 # Veredicto prudente (v33): jugadas «de plan» (proteger, cambiar, estado, control de velocidad) frente a atacar.
@@ -272,6 +273,7 @@ class App:
     K, SEEDS, N_WORLDS = 8, 16, 4      # jugadas candidatas por bando, semillas y mundos posibles por decisión
 
     def __init__(self, workers: int, rivals: List[str], logs: Path):
+        self.nombres = Nombres()         # nombres legibles de los equipos
         self.buzon = Buzon()            # modo doble pantalla: ventana de arriba ↔ ventana de abajo
         self.pool = EnginePool(workers)
         self.lock = threading.Lock()          # el motor principal atiende una petición a la vez
@@ -285,6 +287,9 @@ class App:
         self.rating = Rating(self.logs / "rating.json")
         self.quiz_pending: Dict[str, Dict[str, Any]] = {}
         self._prep_lock = threading.Lock()   # la preparación «mientras piensas», de una posición en una
+        self._siguiente: Dict[Any, Dict[str, Any]] = {}   # la próxima posición, ya generada
+        self._fg = 0                                      # peticiones en primer plano (tú esperando)
+        self._fg_cv = threading.Condition()
 
     # ------------------------------------------------------------------ equipos
     def team_files(self) -> List[Dict[str, str]]:
@@ -301,13 +306,73 @@ class App:
                     rel = str(f.relative_to(ROOT))
                 except ValueError:
                     rel = str(f.resolve())
-                out.append({"path": rel.replace("\\", "/"), "name": f.stem})
+                nombre, grupo = self.nombres.de(f, mio=f.parent == ROOT / "teams")
+                out.append({"path": rel.replace("\\", "/"), "name": nombre, "grupo": grupo})
         seen, uniq = set(), []
         for t in out:
             if t["path"] not in seen:
                 seen.add(t["path"])
                 uniq.append(t)
+        orden = {"mios": 0, "torneo": 1, "otros": 2}
+        uniq.sort(key=lambda t: (orden.get(t["grupo"], 3), t["name"].lower()))
         return uniq
+
+    def add_team(self, source: str, nombre: str = "") -> Dict[str, Any]:
+        """Añade un equipo tuyo (a teams\\) desde un enlace de pokepast.es o el texto de Showdown.
+        Lo adapta a Champions, lo valida para la regulación activa y lo guarda con un nombre legible."""
+        from . import importar as I
+        source = (source or "").strip()
+        if not source:
+            raise ValueError("Pega un enlace de pokepast.es o el equipo en texto de Showdown")
+        m = I.PASTE_RE.search(source)
+        titulo = ""
+        if m:
+            pid = m.group(1).lower()
+            cache = ROOT / ".cache_pastes"
+            cache.mkdir(exist_ok=True)
+            try:
+                raw = I.fetch_paste(pid, cache)
+            except Exception:
+                raise ValueError("No he podido descargar el paste. ¿Tienes internet y el enlace es de pokepast.es?")
+            titulo = I.paste_title(pid) if not nombre.strip() else ""
+        elif "Ability:" in source or re.search(r"^- ", source, re.M):
+            pid, raw = "", I.saltos(source)
+        else:
+            raise ValueError("No reconozco el equipo: pega un enlace de pokepast.es o el texto que exporta Showdown")
+        text, notas = I.adapt_to_champions(raw)
+        with self.lock:
+            try:
+                text = self.pool.main.call("normalize", text=text)
+            except Exception:
+                pass
+            v = self.pool.main.call("validate", team=text)
+            if not v["ok"] and any(I.SIN_SP in p for p in v["problems"]):
+                f = self.pool.main.call("fill_spreads", text=text)
+                v2 = self.pool.main.call("validate", team=f["text"])
+                if v2["ok"] or not any(I.SIN_SP in p for p in v2["problems"]):
+                    text, v = f["text"], v2
+                    notas = notas + [f"SP estimados: {', '.join(f['filled'])}"]
+        if not v["ok"]:
+            raise ValueError(f"El equipo no es válido para {REG.nombre}: " + "; ".join(v["problems"][:3]))
+        carpeta = ROOT / "teams"
+        for f in carpeta.glob("*.txt"):
+            if f.read_text(encoding="utf-8").strip() == text.strip():
+                raise ValueError(f"Ya tienes este equipo: «{self.nombres.de(f, mio=True)[0]}»")
+        nombre = (nombre.strip() or titulo or nombre_por_pokemon(text))[:80]
+        base = I.safe_name(nombre)
+        f, n = carpeta / f"{base}.txt", 2
+        while f.exists():
+            f, n = carpeta / f"{base}_{n}.txt", n + 1
+        f.write_text(text, encoding="utf-8")
+        guardar_meta(carpeta, {f.stem: {"nombre": nombre, **({"paste": pid} if pid else {})}})
+        self.nombres = Nombres()
+        return {"path": f"teams/{f.name}", "name": nombre, "grupo": "mios", "notas": notas}
+
+    def nombre_equipo(self, rel: str) -> str:
+        """Nombre legible de un equipo (para enseñarlo; en los registros se guarda el nombre del archivo)."""
+        f = Path(rel)
+        f = f if f.is_absolute() else ROOT / f
+        return self.nombres.de(f, mio=f.parent == ROOT / "teams")[0]
 
     def _read_team(self, rel: str) -> List[Dict[str, Any]]:
         if rel not in {t["path"] for t in self.team_files()}:
@@ -317,7 +382,34 @@ class App:
             return self.pool.main.call("import", text=p.read_text(encoding="utf-8"))
 
     # ------------------------------------------------------------------ ejercicios
-    def new_position(self, my_team: str, rival: str, kind: str, realistic: bool = False) -> Dict[str, Any]:
+    FASES = ("mixto", "lead", "medio", "final")
+
+    def new_position(self, my_team: str, rival: str, kind: str, realistic: bool = True) -> Dict[str, Any]:
+        """Una posición nueva. Todas son «decisiones críticas» (donde equivocarse cuesta) de la fase pedida; la
+        siguiente con los mismos ajustes se prepara mientras resuelves ésta, así que sale al momento."""
+        if kind in ("critica", "lectura"):      # nombres de antes de la v36
+            kind = "mixto"
+        if kind.startswith("focus"):
+            return self._focus_position(my_team, rival, kind, realistic)
+        if kind not in self.FASES:
+            raise ValueError(f"Fase desconocida: {kind}")
+        clave = (my_team, rival, kind, bool(realistic))
+        lista = self._siguiente.get(clave)
+        datos = None
+        if lista:
+            lista["event"].wait(timeout=90)
+            datos = lista.get("datos")
+        self._siguiente.pop(clave, None)
+        if datos is None:
+            datos = self._generar(my_team, rival, kind)
+        pos, ours, theirs, rival_file, crit = datos
+        out = self._present(pos, ours, theirs, my_team, rival_file, realistic,
+                            despues=lambda: self._preparar_siguiente(clave))
+        self.positions[out["id"]].update({"difficulty": crit["difficulty"], "critical": crit})
+        out["critical"] = crit
+        return out
+
+    def _generar(self, my_team: str, rival: str, kind: str, fondo: bool = False):
         ours = self._read_team(my_team)
         with self.lock:
             v = self.pool.main.call("validate", team=ours)
@@ -325,50 +417,55 @@ class App:
             raise ValueError(f"Tu equipo no es válido para {REG.nombre}: " + "; ".join(v["problems"][:3]))
         rival_file = self._pick_rival(my_team, rival)
         theirs = self._read_team(rival_file)
-        if kind == "lectura":     # sesiones guardadas de antes de la v35: las lecturas pasan a decisiones críticas
-            kind = "critica"
-        focus = None
-        if kind.startswith("focus"):
-            # ejercicios dirigidos: posiciones en las que importa esa categoría (o tu punto más débil)
-            focus = kind.split(":", 1)[1] if ":" in kind else ((self.debil.stats()["peor"] or {}).get("cat") or "protect")
-            if focus not in CATEGORIAS:
-                focus = "protect"
-            pos = None
-            for i in range(40):
-                k = random.choice(["lead", "medio", "medio", "final"])
-                if i and i % 8 == 0 and not rival:
-                    rival_file = self._pick_rival(my_team, rival)
-                    theirs = self._read_team(rival_file)
-                with self.lock:
-                    cand = self.pool.main.call("gen_position", ours=ours, theirs=theirs, kind=k, maxAlive=2)
-                    tags = self.pool.main.call("position_tags", state=cand["state"])["tags"]
-                if focus in tags:
-                    pos = cand
-                    break
-            if pos is None:
-                raise ValueError(f"No encuentro posiciones de «{CATEGORIAS[focus]}» con tu equipo; prueba otra categoría")
-        elif kind == "critica":
-            pos, crit = self._critical_position(ours, theirs)
-        else:
-            if kind == "mixto":
-                kind = random.choice(["lead", "medio", "final"])
+        pos, crit = self._critical_position(ours, theirs, None if kind == "mixto" else kind, ceder=fondo)
+        return pos, ours, theirs, rival_file, crit
+
+    def _preparar_siguiente(self, clave) -> None:
+        """La siguiente posición con los mismos ajustes (equipo, rival, fase), en segundo plano."""
+        lista = {"event": threading.Event()}
+        self._siguiente = {clave: lista}           # sólo la de los ajustes actuales
+        try:
+            lista["datos"] = self._generar(*clave[:3], fondo=True)
+        except Exception as e:
+            lista["error"] = str(e)
+        finally:
+            lista["event"].set()
+
+    def _focus_position(self, my_team: str, rival: str, kind: str, realistic: bool) -> Dict[str, Any]:
+        """Ejercicios dirigidos: posiciones en las que importa esa categoría (o tu punto más débil)."""
+        ours = self._read_team(my_team)
+        rival_file = self._pick_rival(my_team, rival)
+        theirs = self._read_team(rival_file)
+        focus = kind.split(":", 1)[1] if ":" in kind else ((self.debil.stats()["peor"] or {}).get("cat") or "protect")
+        if focus not in CATEGORIAS:
+            focus = "protect"
+        pos = None
+        for i in range(40):
+            k = random.choice(["lead", "medio", "medio", "final"])
+            if i and i % 8 == 0 and not rival:
+                rival_file = self._pick_rival(my_team, rival)
+                theirs = self._read_team(rival_file)
             with self.lock:
-                pos = self.pool.main.call("gen_position", ours=ours, theirs=theirs, kind=kind, maxAlive=2)
+                cand = self.pool.main.call("gen_position", ours=ours, theirs=theirs, kind=k, maxAlive=2)
+                tags = self.pool.main.call("position_tags", state=cand["state"])["tags"]
+            if focus in tags:
+                pos = cand
+                break
+        if pos is None:
+            raise ValueError(f"No encuentro posiciones de «{CATEGORIAS[focus]}» con tu equipo; prueba otra categoría")
         out = self._present(pos, ours, theirs, my_team, rival_file, realistic)
-        if kind == "critica":
-            self.positions[out["id"]].update({"difficulty": crit["difficulty"], "critical": crit})
-            out["critical"] = crit
-        if focus:
-            self.positions[out["id"]]["focus"] = {"cat": focus, "label": CATEGORIAS[focus]}
-            out["focus"] = {"cat": focus, "label": CATEGORIAS[focus]}
+        self.positions[out["id"]]["focus"] = {"cat": focus, "label": CATEGORIAS[focus]}
+        out["focus"] = {"cat": focus, "label": CATEGORIAS[focus]}
         return out
 
-    def _critical_position(self, ours, theirs):
+    def _critical_position(self, ours, theirs, fase: Optional[str] = None, ceder: bool = False):
         """Busca una posición en la que equivocarse cuesta: la jugada que más tienta pierde bastante o casi
         todas las opciones son claramente peores que la mejor. Los finales ya decididos se descartan."""
         best_pos, best_crit = None, None
         for attempt in range(14):
-            k = random.choices(["medio", "final", "lead"], weights=[0.45, 0.35, 0.2])[0]
+            if ceder:
+                self._ceder()
+            k = fase or random.choices(["medio", "final", "lead"], weights=[0.45, 0.35, 0.2])[0]
             with self.lock:
                 pos = self.pool.main.call("gen_position", ours=ours, theirs=theirs, kind=k, maxAlive=2)
             res = self.pool.search([pos["state"]], K=8, Kopp=8, seeds=6, mega_policy="free")
@@ -404,7 +501,7 @@ class App:
                 self.positions.pop(k, None)
         return pid
 
-    def _present(self, pos, ours, theirs, my_team, rival_file, realistic, review=None) -> Dict[str, Any]:
+    def _present(self, pos, ours, theirs, my_team, rival_file, realistic, review=None, despues=None) -> Dict[str, Any]:
         """Prepara lo que ve la interfaz de una posición (nueva o de repaso)."""
         with self.lock:
             view = self.pool.main.call("describe", state=pos["state"])
@@ -421,13 +518,33 @@ class App:
         pid = self._register({"pos": pos, "rival": Path(rival_file).stem, "t0": time.time(), "ours": ours, "theirs": theirs,
                               "my_team": my_team, "rival_file": rival_file, "realistic": realistic,
                               "review_id": review["id"] if review else None})
-        self._preparar(self.positions[pid])
-        return {"id": pid, "kind": pos["kind"], "turn": pos["turn"], "rival": Path(rival_file).stem,
+        self._preparar(self.positions[pid], despues)
+        return {"id": pid, "kind": pos["kind"], "turn": pos["turn"], "rival": self.nombre_equipo(rival_file),
                 "preview": pos["preview"], "hiddenBench": hidden, "view": view, "theirsSheet": sheet,
                 "sheets": {"ours": my_sheet, "theirs": sheet}, "realistic": realistic,
                 "review": self._review_info(review)}
 
     # ------------------------------------------------------------------ mientras piensas
+    def _primer_plano(self):
+        """Mientras dura, el trabajo en segundo plano (la próxima posición) se aparta en cuanto puede."""
+        app = self
+
+        class _Ctx:
+            def __enter__(self):
+                with app._fg_cv:
+                    app._fg += 1
+
+            def __exit__(self, *a):
+                with app._fg_cv:
+                    app._fg -= 1
+                    app._fg_cv.notify_all()
+        return _Ctx()
+
+    def _ceder(self) -> None:
+        """Lo llama el trabajo en segundo plano entre paso y paso: si estás esperando algo, espera a que acabe."""
+        with self._fg_cv:
+            self._fg_cv.wait_for(lambda: self._fg == 0, timeout=120)
+
     def _mundos(self, entry) -> List[Dict[str, Any]]:
         state = entry["pos"]["state"]
         if not entry.get("realistic"):
@@ -437,7 +554,7 @@ class App:
             return self.pool.main.call("realistic_worlds", state=state, sheet=entry["theirs"], n=self.N_WORLDS,
                                        seed=random.randint(1, 10 ** 6))["worlds"]
 
-    def _preparar(self, entry) -> None:
+    def _preparar(self, entry, despues=None) -> None:
         """Mientras piensas tu jugada, la app ya simula la posición (y, en un final, las mejores jugadas hasta el
         final). Al confirmar sólo falta tu jugada si no estaba entre las candidatas: el veredicto sale casi al momento
         y es el mismo que si se calculara entonces (mismos mundos y semillas)."""
@@ -455,6 +572,8 @@ class App:
                 pre["error"] = str(e)
             finally:
                 pre["event"].set()
+            if despues and gen == self._prep_n:       # después, lo siguiente (p. ej. la próxima posición)
+                despues()
         threading.Thread(target=run, daemon=True).start()
 
     def _preparar_ya(self, entry, pre, gen) -> None:
@@ -609,6 +728,10 @@ class App:
         return out
 
     def evaluate(self, pid: str, choice: str, label: str) -> Dict[str, Any]:
+        with self._primer_plano():
+            return self._evaluate(pid, choice, label)
+
+    def _evaluate(self, pid: str, choice: str, label: str) -> Dict[str, Any]:
         entry = self.positions.get(pid)
         if not entry or "pos" not in entry:
             raise ValueError("Ejercicio caducado; pide uno nuevo")
@@ -865,8 +988,8 @@ class App:
                                                if x["sk"] not in {y["sk"] for y in sc["options"][:n]}][:5]]}
             except Exception:
                 selection = None
-        ficha = {"key": info["key"], "team": info["team"], "rival": info["rival"], "rivalName": Path(info["rival"]).stem,
-                 "teamName": Path(info["team"]).stem, "fecha": time.strftime("%Y-%m-%d %H:%M"),
+        ficha = {"key": info["key"], "team": info["team"], "rival": info["rival"], "rivalName": self.nombre_equipo(info["rival"]),
+                 "teamName": self.nombre_equipo(info["team"]), "fecha": time.strftime("%Y-%m-%d %H:%M"),
                  "ours": cards_o, "theirs": cards_t, "best": {"label": nm(best), "pair": [int(i) for i in best.split("-")],
                  "back": back(best), "q": round(scores[best], 3)}, "plan": why_best, "ranking": ranking,
                  "vsLeads": vs_leads, "threats": threats, "answers": answers, "speeds": speeds, "notes": notes,
@@ -1380,7 +1503,7 @@ class App:
                     theirs = self._read_team(self._recent_rival(my_team))
             if not q:
                 raise ValueError("No he encontrado una pregunta interesante con estos equipos; prueba otra vez")
-            rv, rival_name = False, Path(rival_file).stem
+            rv, rival_name = False, self.nombre_equipo(rival_file)
             q["rival"] = rival_name
         qid = uuid.uuid4().hex[:10]
         self.quiz_pending[qid] = {"q": q, "review": rv}
@@ -1452,7 +1575,7 @@ class App:
         else:
             entry["done"] = entry["total"]
             entry["event"].set()
-        return {"id": pid, "kind": "preview", "rival": entry["rival"], "ours": setup["ours"], "theirs": setup["theirs"],
+        return {"id": pid, "kind": "preview", "rival": self.nombre_equipo(rival_file), "ours": setup["ours"], "theirs": setup["theirs"],
                 "total": entry["total"], "realistic": realistic, "review": self._review_info(review)}
 
     def _compute_preview(self, entry: Dict[str, Any], tasks) -> None:
@@ -1771,17 +1894,61 @@ class App:
                 "total": len(ej), "calibracion": calib, "calibracion_limpio": self._calibracion_limpio(), "revision": self.revision_stats(), "experimentos": self._last_experiment(), "experiencia": self._last_experience(), "sesiones": [{"fecha": r["fecha"], "minutos": r["minutos"], "bloques": r["bloques"],
                                                  "fallos": r["fallos"], "dTactico": r["d_tactico"], "incompleta": r["incompleta"]} for r in sesiones]}
 
+    def racha(self) -> Dict[str, Any]:
+        """Días que has entrenado (ejercicios, preguntas de velocidades o sesiones): racha actual, la mejor, las
+        sesiones de este mes y las últimas 4 semanas de lunes a domingo para el calendario de la portada."""
+        import datetime as dt
+        dias, sesiones_mes = set(), 0
+        mes = time.strftime("%Y-%m")
+        for nombre in ("ejercicios.csv", "velocidades.csv", "sesiones.csv"):
+            f = self.logs / nombre
+            if not f.exists():
+                continue
+            try:
+                for r in csv.DictReader(open(f, encoding="utf-8")):
+                    d = (r.get("fecha") or "")[:10]
+                    if len(d) == 10:
+                        dias.add(d)
+                        if nombre == "sesiones.csv" and d.startswith(mes):
+                            sesiones_mes += 1
+            except Exception:
+                continue
+        hoy = dt.date.today()
+        un_dia = dt.timedelta(days=1)
+        d = hoy if hoy.isoformat() in dias else hoy - un_dia      # la racha sigue viva si entrenaste ayer
+        actual = 0
+        while d.isoformat() in dias:
+            actual += 1
+            d -= un_dia
+        mejor, seguidos, prev = 0, 0, None
+        for x in sorted(dias):
+            dx = dt.date.fromisoformat(x)
+            seguidos = seguidos + 1 if prev and dx - prev == un_dia else 1
+            mejor, prev = max(mejor, seguidos), dx
+        lunes = hoy - dt.timedelta(days=hoy.weekday() + 21)
+        semanas = [[{"d": (lunes + dt.timedelta(days=7 * w + k)).isoformat(),
+                     "ok": (lunes + dt.timedelta(days=7 * w + k)).isoformat() in dias,
+                     "hoy": lunes + dt.timedelta(days=7 * w + k) == hoy,
+                     "futuro": lunes + dt.timedelta(days=7 * w + k) > hoy} for k in range(7)] for w in range(4)]
+        return {"actual": actual, "mejor": mejor, "sesionesMes": sesiones_mes, "semanas": semanas}
+
+    def team_info(self, rel: str) -> Dict[str, Any]:
+        """Los 6 de un equipo (para la portada)."""
+        sets = self._read_team(rel)
+        return {"pokemon": [x.get("species") or x.get("name") for x in sets]}
+
     def history(self) -> Dict[str, Any]:
+        extra = {"racha": self.racha(), "ratingHist": [round(x[1]) for x in self.rating.data["tactico"]["hist"][-20:]]}
         f = self.logs / "ejercicios.csv"
         if not f.exists():
-            return {"n": 0, "repaso": self.repaso.stats(), "rating": self.rating.summary()}
+            return {"n": 0, "repaso": self.repaso.stats(), "rating": self.rating.summary(), **extra}
         rows = list(csv.DictReader(open(f, encoding="utf-8")))
         if not rows:
-            return {"n": 0, "repaso": self.repaso.stats(), "rating": self.rating.summary()}
+            return {"n": 0, "repaso": self.repaso.stats(), "rating": self.rating.summary(), **extra}
         last = rows[-20:]
         avg = lambda rs: round(sum(float(r["puntos"]) for r in rs) / len(rs), 1) if rs else None
         return {"n": len(rows), "media": avg(rows), "ultimos20": avg(last), "repaso": self.repaso.stats(), "rating": self.rating.summary(),
-                "porTipo": {k: avg([r for r in rows if r["tipo"] == k]) for k in ("lead", "medio", "final", "preview")}}
+                "porTipo": {k: avg([r for r in rows if r["tipo"] == k]) for k in ("lead", "medio", "final", "preview")}, **extra}
 
 
 def make_handler(app: App):
@@ -1856,6 +2023,11 @@ def make_handler(app: App):
                 self._json({"version": APP_VERSION})
             elif u.path == "/api/teams":
                 self._json({"teams": app.team_files()})
+            elif u.path == "/api/team":
+                try:
+                    self._json(app.team_info(parse_qs(u.query).get("path", [""])[0]))
+                except Exception as e:
+                    self._json({"error": str(e)}, 400)
             elif u.path == "/api/history":
                 self._json(app.history())
             elif u.path == "/api/progress":
@@ -1891,6 +2063,12 @@ def make_handler(app: App):
                 if u.path == "/api/pantallas/toque":
                     app.buzon.publicar_toque({k: body[k] for k in ("ruta", "id", "clave") if k in body})
                     self._json({"ok": True})
+                    return
+                if u.path == "/api/team/add":
+                    try:
+                        self._json(app.add_team(body.get("source", ""), body.get("nombre", "")))
+                    except ValueError as e:
+                        self._json({"error": str(e)}, 400)
                     return
                 if u.path == "/api/new":
                     self._json(app.new_position(body["team"], body.get("rival") or "", body.get("kind", "mixto"),

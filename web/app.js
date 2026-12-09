@@ -18,12 +18,8 @@ function spriteIdFromName(name){ const i=name.indexOf('-'); if(i<0) return toID(
 const monFromName = name => ({name, spriteid:spriteIdFromName(name), baseSpriteid:toID(name.split('-')[0])});
 
 let POS = null, PICK = [null, null], PEND = [null, null], BUSY = false;
-const APP_VERSION = '35';
-const OPT = {realistic:true};
-try { OPT.realistic = JSON.parse(localStorage.getItem('vgclab.opts') || '{}').realistic ?? true; } catch(e){}
-// v24: se entrena como en torneo (hojas abiertas) por defecto; se activa una vez aunque estuviera guardado apagado
-try { if (localStorage.getItem('vgclab.optsv') !== '2') { OPT.realistic = true; localStorage.setItem('vgclab.optsv', '2'); localStorage.setItem('vgclab.opts', JSON.stringify(OPT)); } } catch(e){}
-function saveOpts(){ try { localStorage.setItem('vgclab.opts', JSON.stringify(OPT)); } catch(e){} }
+const APP_VERSION = '37';
+const OPT = {realistic: true};   // siempre como en torneo: del rival, sólo su hoja abierta
 const FIRST_TURN_MOVES = ['fakeout', 'firstimpression', 'matblock'];
 
 async function api(path, body){
@@ -38,6 +34,63 @@ function fitStage(){
   $('#field').style.height = Math.round(381 * k) + 'px';
 }
 new ResizeObserver(fitStage).observe($('#field'));
+/* pantallas grandes: el banquillo (tu equipo y la hoja del rival) va a la columna derecha */
+const WIDE = matchMedia('(min-width:1700px) and (min-height:950px)');
+function placeBench(){
+  const tb = $('#teambar'), side = document.querySelector('main>aside');
+  document.body.classList.toggle('wide', WIDE.matches);
+  if (WIDE.matches && tb.parentElement !== side) side.prepend(tb);
+  else if (!WIDE.matches && tb.parentElement !== $('#fieldCard')) $('#fieldCard').appendChild(tb);
+}
+WIDE.addEventListener('change', placeBench); placeBench();
+
+/* ---------------- RooBot, el profesor ---------------- */
+const ROO_IMG = '/img/roobot-192.png';
+const ROO_MARK = {good: '✓', ok: '?', bad: '✗', tip: '!', think: '…'};
+function rooHTML(text, mood = 'think', size = 56){
+  return `<div class="roo m-${mood}"><span class="roo-av" style="--s:${size}px"><img src="${ROO_IMG}" alt="RooBot"><i aria-hidden="true">${ROO_MARK[mood] || ''}</i></span><div class="roo-b">${text}</div></div>`;
+}
+const pickOf = (arr, seed) => arr[Math.abs([...String(seed)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)) % arr.length];
+/* iconos de tipo (dibujos propios, sencillos) */
+const TYPE_ICON = {
+  Normal: '<circle cx="12" cy="12" r="7"/>',
+  Fire: '<path d="M12 22c4 0 7-3 7-7 0-5-5-7-5-12-3 2-4 5-4 7-2-1-3-3-3-3-1 2-2 4-2 7 0 5 3 8 7 8z"/>',
+  Water: '<path d="M12 3c4 5 7 9 7 12a7 7 0 0 1-14 0c0-3 3-7 7-12z"/>',
+  Grass: '<path d="M5 19C5 9 11 4 20 4c0 9-5 15-15 15zm0 0 8-8"/>',
+  Electric: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  Ice: '<path d="M11 2h2v20h-2zM2 11h20v2H2zM4.9 6.3l1.4-1.4 12.8 12.8-1.4 1.4zM17.7 4.9l1.4 1.4L6.3 19.1l-1.4-1.4z"/>',
+  Fighting: '<rect x="5" y="7" width="14" height="12" rx="3"/><rect x="6" y="3" width="12" height="5" rx="2"/>',
+  Poison: '<circle cx="10" cy="14" r="6"/><circle cx="17" cy="7" r="3"/><circle cx="18" cy="15" r="2"/>',
+  Ground: '<path d="M2 20 9 7l4 7 3-4 6 10z"/>',
+  Flying: '<path d="M3 15c5 0 9-3 11-9 1 4 0 7-2 9 3 0 6-2 9-5-1 6-6 10-12 10-3 0-5-2-6-5z"/>',
+  Psychic: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" fill-rule="evenodd"/>',
+  Bug: '<ellipse cx="12" cy="14" rx="5" ry="7"/><path d="M9 5 7 2M15 5l2-3" stroke="#0b111c" stroke-width="2" fill="none"/>',
+  Rock: '<path d="M7 4h9l5 6-3 10H6L3 11z"/>',
+  Ghost: '<path d="M5 21V11a7 7 0 0 1 14 0v10l-3-2-2 2-2-2-2 2-2-2z"/>',
+  Dragon: '<path d="M3 6h7l2 5 2-5h7l-9 15z"/>',
+  Dark: '<path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/>',
+  Steel: '<path d="M12 2l8.7 5v10L12 22l-8.7-5V7zm0 6.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" fill-rule="evenodd"/>',
+  Fairy: '<path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/>',
+};
+function typeIcon(t){ return `<svg viewBox="0 0 24 24" aria-hidden="true">${TYPE_ICON[t] || TYPE_ICON.Normal}</svg>`; }
+function confetti(){
+  const box = document.createElement('div'); box.className = 'confeti'; box.setAttribute('aria-hidden', 'true');
+  const cols = ['#ffcb3d', '#4f8cff', '#3ccf6a', '#ff5a5a', '#a06bff', '#f08a3c'];
+  for (let i = 0; i < 90; i++) {
+    const c = document.createElement('i');
+    c.style.cssText = `left:${Math.random() * 100}%;background:${cols[i % cols.length]};animation-delay:${Math.random() * .6}s;` +
+      `animation-duration:${1.8 + Math.random() * 1.4}s;transform:rotate(${Math.random() * 360}deg)`;
+    box.appendChild(c);
+  }
+  document.body.appendChild(box); setTimeout(() => box.remove(), 4000);
+}
+function countUp(el, to, ms = 700){
+  if (!el || !isFinite(to)) return;
+  const from = Math.max(0, to - Math.min(120, Math.abs(to) * .08)), t0 = performance.now();
+  const step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = Math.round(from + (to - from) * e); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
 
 function overlay(html){ const o=$('#overlay'); if (html===null) { o.classList.add('hide'); return; } o.querySelector('.ov').innerHTML=html; o.classList.remove('hide'); }
 
@@ -98,6 +151,13 @@ function drawField(){
     }
   }
   const f = v.field, info = [];
+  const stage = $('#stage'), W = (f.weather || '').replace(/\s/g, '').toLowerCase();
+  stage.classList.toggle('fx-rain', /rain|primordial/.test(W)); stage.classList.toggle('fx-sun', /sunny|desolate/.test(W));
+  stage.classList.toggle('fx-sand', /sand/.test(W)); stage.classList.toggle('fx-snow', /snow|hail/.test(W));
+  stage.classList.toggle('fx-tr', !!f.trickroom);
+  const T = (f.terrain || '').toLowerCase();
+  for (const t of ['grassy', 'electric', 'psychic', 'misty']) stage.classList.toggle('fx-' + t, T.startsWith(t));
+  stage.classList.toggle('fx-tw0', !!(v.sides[0].conditions || {}).tailwind); stage.classList.toggle('fx-tw1', !!(v.sides[1].conditions || {}).tailwind);
   if (f.weather) info.push(['w', `${ES.weather[f.weather]||f.weather} · ${f.weatherTurns} t`]);
   if (f.terrain) info.push(['w', `${ES.terrain[f.terrain]||f.terrain} · ${f.terrainTurns} t`]);
   if (f.trickroom) info.push(['w', `Espacio Raro · ${f.trickroom} t`]);
@@ -187,7 +247,7 @@ function drawControls(){
       const sel = (PEND[slot]?.move===mv.id) || (pick && pick.move===mv.id);
       if (sel) b.classList.add('sel');
       const info = [mv.basePower ? `${mv.basePower}` : '', mv.priority ? `prio ${mv.priority>0?'+':''}${mv.priority}` : ''].filter(Boolean).join(' · ');
-      b.innerHTML = `<div class="n">${esc(mv.name)}</div><div class="s">
+      b.innerHTML = `<span class="tyi">${typeIcon(mv.type)}</span><div class="n">${esc(mv.name)}</div><div class="s">
         <span class="ty">${esc(TYPE_ES[mv.type] || mv.type)}</span><span>${esc(ES.cat[mv.category] || mv.category)}</span>
         ${info ? `<span>${info}</span>` : ''}<span class="pp">${mv.pp}/${mv.maxpp}</span></div>`;
       b.title = mv.desc || '';
@@ -243,9 +303,18 @@ function drawControls(){
   }
   const sum = document.createElement('div'); sum.id='summary';
   const ready = PICK[0] && PICK[1];
-  sum.innerHTML = (ready ? `<span class="lab">Tu jugada</span><div style="margin-top:4px;font-weight:600">${esc(jointLabel())}</div>` : '<span class="muted">Elige la acción de cada Pokémon (y el objetivo si te lo pide).</span>');
+  const foes = liveFoes().map(m => m.name);
+  const fakeOut = mine.some(m => m.active && m.firstTurn && (m.moves || []).some(x => x.id === 'fakeout'));
+  const prompts = [`Antes de atacar, piensa: <b>¿qué hará ${esc(foes[0] || 'el rival')} este turno?</b>`,
+    '<b>¿Quién se mueve primero?</b> Mira las velocidades antes de decidir.',
+    '<b>¿Hace falta proteger a alguien,</b> o puedes atacar con los dos?',
+    'Piensa en <b>su mejor jugada</b>, no sólo en la tuya.'];
+  if (fakeOut) prompts.push('Tienes <b>Fake Out</b> este turno: ¿a quién le hace más daño que no se mueva?');
+  if (foes[1]) prompts.push(`<b>¿A quién apuntas?</b> ${esc(foes[0])} y ${esc(foes[1])} no amenazan igual.`);
+  sum.innerHTML = rooHTML(pickOf(prompts, POS.id), 'think', 40) +
+    (ready ? `<div class="sumpick"><span class="lab">Tu jugada</span><b>${esc(jointLabel())}</b></div>` : '<div class="sumpick muted">Elige la acción de cada Pokémon (y el objetivo si te lo pide).</div>');
   const bar=document.createElement('div'); bar.className='row';
-  const go=document.createElement('button'); go.className='btn primary'; go.textContent='Confirmar y analizar'; go.disabled=!ready||BUSY; go.onclick=evaluate;
+  const go=document.createElement('button'); go.className='btn primary'; go.textContent='Confirmar · Intro'; go.disabled=!ready||BUSY; go.onclick=evaluate;
   const undo=document.createElement('button'); undo.className='btn'; undo.textContent='Deshacer'; undo.disabled=BUSY; undo.onclick=()=>{PICK=[null,null];PEND=[null,null];drawControls();};
   bar.append(go, undo); sum.appendChild(bar); c.appendChild(sum);
 }
@@ -283,34 +352,33 @@ function jointLabel(){ return [PICK[0],PICK[1]].map(p=>p.kind==='pass'?'—':p.l
 /* ---------------- flujo ---------------- */
 function setStatus(html, spin){ $('#status').innerHTML = (spin?'<span class="spin"></span>':'<span class="arrow">▸</span>') + `<span>${html}</span>`; }
 const MODES = {
-  inicio:  {t: 'Inicio', d: 'Elige qué quieres entrenar.'},
-  sesion:  {t: 'Entrenar hoy', d: 'Una sesión guiada: repasos de tus errores, decisiones críticas, team preview y cálculo rápido, con informe al final.', b: 'Empezar la sesión'},
-  progreso: {t: 'Mi progreso', d: 'Tu rating, tus puntos semana a semana y en qué tipo de decisión mejoras o empeoras.', b: 'Actualizar'},
-  critica: {t: 'Decisiones críticas', d: 'Solo posiciones donde equivocarse cuesta: la jugada que más tienta pierde mucho o casi todo es peor que la mejor. Cuentan para tu rating.', b: 'Nueva decisión'},
-  mixto:   {t: 'Posiciones', d: 'Posiciones al azar de cualquier fase. Elige la jugada de tus dos Pokémon.', b: 'Nueva posición'},
+  inicio:  {t: 'Entrenar', d: 'Tu sesión de hoy y cómo vas.'},
+  sesion:  {t: 'Entrenar', d: 'Sesión de hoy: tus errores pendientes, posiciones críticas, un team preview y velocidades.', b: 'Siguiente ▸'},
+  progreso: {t: 'Mi progreso', d: 'Tu punto débil, tu rating y cómo vas en cada tipo de decisión.', b: 'Actualizar'},
+  mixto:   {t: 'Posiciones', d: 'Posiciones de cualquier fase en las que equivocarse cuesta. Elige la jugada de tus dos Pokémon.', b: 'Nueva posición'},
   lead:    {t: 'Posiciones', d: 'Turno 1 justo después del team preview: qué hacen tus dos leads.', b: 'Nueva posición'},
-  medio:   {t: 'Posiciones', d: 'Un turno intermedio (del 2 al 5) de una partida simulada.', b: 'Nueva posición'},
+  medio:   {t: 'Posiciones', d: 'Un turno del medio de la partida en el que equivocarse cuesta.', b: 'Nueva posición'},
   final:   {t: 'Posiciones', d: 'Quedan 2 o menos por bando: la app juega la partida hasta el final y te dice cuánto ganas con cada jugada.', b: 'Nueva posición'},
   preview: {t: 'Team preview', d: 'Ves los 6 de cada lado y eliges tus 4 y tu lead. Verás qué amenazas suyas deja sin respuesta tu selección.', b: 'Nuevo team preview'},
-  repaso:  {t: 'Repasar errores', d: 'Vuelven las posiciones que fallaste, sin decirte qué elegiste la otra vez.', b: 'Siguiente error'},
+  repaso:  {t: 'Repasar errores', d: 'Vuelven las posiciones que fallaste, sin decirte qué elegiste.', b: 'Siguiente error'},
   focus:   {t: 'Mi punto débil', d: 'Posiciones en las que importa la categoría que estás entrenando.', b: 'Nueva posición'},
   quiz:    {t: 'Velocidades y daños', d: 'Preguntas rápidas: quién se mueve antes, si te deja KO y el orden de acción con prioridad, Espacio Raro, Viento Afín y parálisis. Con el rango real de SP del rival.', b: 'Nueva pregunta'},
-  replay:  {t: 'Analizar partida', d: 'Pega una repetición tuya y revisa cada turno: qué jugaste y qué era mejor.', b: 'Abrir el analizador'},
-  weak:    {t: 'Mi punto débil', d: 'Tu acierto por tipo de decisión, de peor a mejor. Pulsa «Entrenar» en la que quieras mejorar.', b: 'Entrenar el más débil'},
-  revision: {t: 'Revisar la app', d: 'Jugadas de jugadores de 1500+ que la app marca como error. Tú decides quién tiene razón: así sabemos su precisión real, y analizas posiciones difíciles de jugadores fuertes. Los casos salen de un banco de partidas nuevas, en orden al azar.', b: 'Siguiente desacuerdo'},
+  replay:  {t: 'Analizar partida', d: 'Pega una repetición tuya y revisa cada turno: qué jugaste y qué era mejor. Tus errores pasan a «Repasar errores» y a tu punto débil.', b: 'Abrir el analizador'},
+  revision: {t: 'Revisar la app', d: 'Jugadas de jugadores de 1500+ que la app marca como error. Tú decides quién tiene razón: así sabemos su precisión real.', b: 'Siguiente desacuerdo'},
   plan:    {t: 'Fichas de plan', d: 'Tu plan contra un rival concreto: leads, amenazas, respuestas y velocidades.', b: 'Abrir fichas'},
 };
 const PHASES = ['mixto', 'lead', 'medio', 'final'];
 let PHASE = 'mixto';
 try { const p = localStorage.getItem('vgclab.fase'); if (PHASES.includes(p)) PHASE = p; } catch(e){}
-const NAV_OF = {mixto: 'posiciones', lead: 'posiciones', medio: 'posiciones', final: 'posiciones', focus: 'weak'};
+const NAV_OF = {mixto: 'posiciones', lead: 'posiciones', medio: 'posiciones', final: 'posiciones', focus: 'progreso',
+  sesion: 'inicio', critica: 'posiciones', weak: 'progreso', revision: 'progreso'};
 function goNav(k, phase){
   if (SESSION && SESSION.active && k !== 'sesion') SESSION.awaiting = false;   // fuera de la sesión: no cuenta
   if (k === 'inicio') return showHome();
   leaveHome();
   if (k === 'sesion' && SESSION && SESSION.active) { sessionNext(); return; }
-  if (k === 'weak') { markNav('weak'); showProgress(false); showWeak(); return; }
-  $('#weakCard').style.display = 'none';
+  if (k === 'weak') k = 'progreso';          // «Mi punto débil» está ahora dentro de «Mi progreso»
+  if (k === 'critica') k = 'posiciones';     // todas las posiciones son ya decisiones críticas
   if (phase) { PHASE = phase; try { localStorage.setItem('vgclab.fase', PHASE); } catch(e){} }
   $('#kind').value = k === 'posiciones' ? PHASE : k; newExercise();
 }
@@ -338,8 +406,16 @@ function showPane(p){
   if (p === 'log') $('#tabLog').classList.remove('unread');
   drawSheet();
 }
+let NAV_WAIT = null;
 async function newExercise(){
-  if (BUSY) return;
+  if (BUSY) {
+    // aún está calculando lo anterior: en vez de ignorar el clic, se hace en cuanto acabe
+    clearTimeout(NAV_WAIT);
+    setStatus('Un momento: termino lo que estaba calculando y voy…', true);
+    NAV_WAIT = setTimeout(newExercise, 400);
+    return;
+  }
+  clearTimeout(NAV_WAIT);
   leaveHome();
   markNav($('#kind').value);
   clearTimeout(POLL);
@@ -356,9 +432,9 @@ async function newExercise(){
   if (kind === 'preview') return newPreview();
   BUSY = true; $('#newBtn').disabled = true;
   const repaso = kind === 'repaso';
-  setStatus(repaso ? 'Buscando un error para repasar…' : kind === 'critica' ? 'Buscando una decisión crítica (se descartan las posiciones fáciles)…' : 'Generando posición (jugando una partida interna)…', true);
+  setStatus(repaso ? 'Buscando un error para repasar…' : kind === 'focus' ? 'Buscando una posición en la que importe lo que quieres entrenar…' : 'Buscando una posición en la que equivocarse cueste (la siguiente ya se prepara sola)…', true);
   overlay(repaso ? '<div class="ball spin"></div><b>Recuperando un error…</b><p>Te lo planteo otra vez, sin decirte qué elegiste.</p>'
-                 : '<div class="ball spin"></div><b>Preparando el combate…</b><p>Jugando una partida interna hasta la posición.</p>');
+                 : '<div class="ball spin"></div><b>Preparando el combate…</b><p>Jugando partidas internas hasta dar con una posición en la que equivocarse cueste.</p>');
   $('#resultCard').style.display='none';
   try {
     const k2 = kind === 'focus' ? (FOCUS ? 'focus:' + FOCUS : 'focus') : kind;
@@ -477,13 +553,24 @@ function showResult(r){
   $('#resultCard').style.display='block';
   const box = $('#result'); box.style.display='block';
   const qs = r.options.map(o=>o.q), lo=Math.min(...qs,-0.1), hi=Math.max(...qs,0.1);
-  let h = `<div class="verdict ${r.tone}"><div class="ring" style="--p:${r.points}"><span>${r.points}</span></div>
-    <div class="vt"><b>${esc(r.verdict)}</b><small>Pérdida frente a la mejor: ${r.loss.toFixed(2)}${r.seconds !== undefined ? ` · pensaste ${r.seconds}s` : ''} · valor de la posición ${r.value>=0?'+':''}${r.value.toFixed(2)}${flagsHTML({realistic:r.realistic, endgame:r.endgame})}</small></div></div>
-`;
+  const best = r.options.find(o => o.best), mineO = r.options.find(o => o.mine);
+  const mood = r.tone === 'good' ? 'good' : r.tone === 'ok' ? 'ok' : 'bad';
+  const bestTxt = best ? `<b>${esc(best.label)}</b>` : '';
+  const said = {
+    good: best && !best.mine ? `${pickOf(['¡Bien visto!', '¡Eso es!', 'Buena lectura.'], POS.id)} También valía ${bestTxt}.` : `${pickOf(['¡Bien visto!', '¡Eso es!', 'Buena lectura.'], POS.id)} Es justo lo que haría yo.`,
+    ok: r.prudente ? 'Discutible: tu jugada prepara el turno que viene y el cálculo de un turno la ve peor. Pregúntate si ese plan rinde de verdad.'
+                   : `Casi. La mejor era ${bestTxt}, pero la diferencia es pequeña.`,
+    bad: `${pickOf(['Uy, esta costaba.', 'Aquí se escapaba algo.', 'Ésta tenía trampa.'], POS.id)} La mejor era ${bestTxt}.`,
+  }[mood];
+  const play = lbl => esc(lbl || '').split(' | ').map(x => `<div>${x.replace(/^([^:]+):/, '<b>$1:</b>')}</div>`).join('');
+  let h = rooHTML(said, mood, 60) +
+    `<div class="vrow"><span class="vbadge ${r.tone}">${esc(r.tone === 'bad' ? r.verdict : r.verdict.split(':')[0])}</span>
+      <span class="muted">${r.tone === 'good' ? '' : `pierdes <b>${r.loss.toFixed(2)}</b> frente a la mejor · `}<b>${r.points}</b> puntos${r.seconds !== undefined ? ` · pensaste ${r.seconds} s` : ''}${flagsHTML({realistic:r.realistic, endgame:r.endgame})}</span></div>`;
+  if (best && !best.mine) h += `<div class="vplays"><div class="vp best"><span>Mejor jugada</span>${play(best.label)}</div><div class="vp"><span>Tu jugada</span>${play(mineO && mineO.label)}</div></div>`;
   const after = `${ratingHTML(r.rating)}${catsHTML(r.cats)}${reviewHTML(r.review)}`;
-  const best = r.options.find(o => o.best);
-  if (best && !best.mine) h += `<div class="bestline"><span>Mejor jugada</span><b>${esc(best.label)}</b></div>`;
-  h += `<div class="sumwhy">${whyShort(r.why)}</div>${after}<h4 class="dethead">Detalles</h4>`;
+  h += `<h4 class="whyhead">Por qué</h4><div class="sumwhy">${whyShort(r.why)}</div>${after}
+    <div class="row vnext"><button class="btn primary" data-next>${SESSION && SESSION.active ? 'Siguiente ▸' : 'Siguiente posición ▸'}</button><span class="muted">Intro = siguiente</span></div>
+    <h4 class="dethead">Detalles</h4>`;
   h += sec('opts', 'Tus opciones', topTable(
     r.endgame ? '<tr><th>Opción</th><th style="width:100px">Valor 1 turno</th><th style="width:130px">Ganas (hasta el final)</th><th style="width:52px">Equil.</th></tr>'
            : '<tr><th>Opción</th><th style="width:110px">Valor</th><th style="width:52px">Equil.</th></tr>', r.options,
@@ -511,6 +598,7 @@ function showResult(r){
   h += LEGEND_POS;
   box.innerHTML = h;
   wireResult(box);
+  const nx = box.querySelector('[data-next]'); if (nx) nx.onclick = () => $('#newBtn').click();
 }
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
 function who(ident){ const mine = ident.startsWith('p1'); return (mine?'Tu ':'El rival ') + ident.split(': ').slice(1).join(': '); }
@@ -998,6 +1086,10 @@ document.addEventListener('keydown', e => {
     if (key === 'enter' && TP.sel.length === 4) { evaluateTP(); e.preventDefault(); return; }
     return;
   }
+  // con el veredicto a la vista, Intro pasa a la siguiente
+  if (key === 'enter' && !BUSY && $('#resultCard').style.display === 'block' && document.querySelector('#result [data-next]') && !e.target.closest('input,textarea,select,button')) {
+    e.preventDefault(); $('#newBtn').click(); return;
+  }
   if (!POS || BUSY || $('#controlsCard').style.display === 'none' || $('#result').style.display === 'block' && $('#resultCard').style.display === 'block') return;
   const slot = kbSlot();
   const me = slot === null ? null : POS.view.sides[0].pokemon.find(m => m.active && m.slot === slot);
@@ -1154,43 +1246,23 @@ async function nextRevision(){
 
 /* ---------------- sesión guiada ---------------- */
 let SESSION = null;
-const SESS_PLANS = {
-  corta:  {label: 'Corta · ~15 min', blocks: [['repaso', 3], ['critica', 6], ['preview', 1], ['quiz', 5]]},
-  normal: {label: 'Normal · ~30 min', blocks: [['repaso', 5], ['critica', 11], ['preview', 2], ['quiz', 10]]},
-  larga:  {label: 'Larga · ~45 min', blocks: [['repaso', 8], ['critica', 17], ['preview', 3], ['quiz', 15]]},
-};
-const SESS_NAMES = {repaso: 'Repasar errores', critica: 'Decisiones críticas', preview: 'Team preview completo', quiz: 'Velocidades, daños y orden'};
+const SESS_PLAN = [['repaso', 4], ['mixto', 6], ['preview', 1], ['quiz', 5]];      // unos 15 minutos
+const SESS_NAMES = {repaso: 'Tus errores pendientes', mixto: 'Posiciones críticas', critica: 'Posiciones críticas', preview: 'Team preview completo', quiz: 'Velocidades y daños'};
 function showSessionCard(on){
   $('#sessCard').style.display = on ? 'block' : 'none';
-  if (on) for (const id of ['#fieldCard', '#controlsCard', '#resultCard', '#quizCard', '#replayCard', '#planCard', '#weakCard', '#progCard']) $(id).style.display = 'none';
+  if (on) for (const id of ['#fieldCard', '#controlsCard', '#resultCard', '#quizCard', '#replayCard', '#planCard', '#progCard']) $(id).style.display = 'none';
 }
 async function enterSession(){
-  clearTimeout(RPPOLL);  showQuizMode(false); showPlanMode(false); showReplayMode(false); showProgress(false);
-  showSessionCard(true);
+  clearTimeout(RPPOLL);
   let h = {};
   try { h = await api('/api/history'); } catch(e){}
-  const pend = (h.repaso || {}).pendientes || 0;
-  const pick = (() => { try { return localStorage.getItem('vgclab.sessLen') || 'normal'; } catch(e){ return 'normal'; } })();
-  let html = `<p class="hint" style="margin-bottom:12px">Una rutina completa en el orden que más rinde: primero lo que fallaste (${pend ? `<b>${pend}</b> pendiente${pend > 1 ? 's' : ''} hoy` : 'hoy no tienes repasos pendientes: ese bloque se salta'}), luego decisiones difíciles, lecturas, team preview y cálculo rápido para terminar. </p><div class="sess-opts">`;
-  for (const [k, p] of Object.entries(SESS_PLANS)) {
-    html += `<label class="sess-opt ${k === pick ? 'on' : ''}"><input type="radio" name="sesslen" value="${k}" ${k === pick ? 'checked' : ''}><b>${p.label}</b><ul>${p.blocks.map(([b, n]) =>
-      `<li>${n} · ${SESS_NAMES[b]}${b === 'repaso' ? ` <span class="muted">(${Math.min(n, pend)} hoy)</span>` : ''}</li>`).join('')}</ul></label>`;
-  }
-  html += '</div><div class="row"><button class="btn primary" id="sessGo">Empezar la sesión</button></div><div id="sessLast"></div>';
-  $('#sess').innerHTML = html;
-  for (const r of document.querySelectorAll('input[name=sesslen]')) r.onchange = () => {
-    for (const l of document.querySelectorAll('.sess-opt')) l.classList.toggle('on', l.querySelector('input').checked);
-    try { localStorage.setItem('vgclab.sessLen', r.value); } catch(e){}
-  };
-  $('#sessGo').onclick = () => startSession(document.querySelector('input[name=sesslen]:checked').value, h);
-  if (SESSION && !SESSION.active && SESSION.report) $('#sessLast').innerHTML = SESSION.report;
-  setStatus('Elige la duración y pulsa «Empezar la sesión».');
+  startSession(h);
 }
-function startSession(len, h){
+function startSession(h){
   const pend = ((h || {}).repaso || {}).pendientes || 0;
-  const blocks = SESS_PLANS[len].blocks.map(([kind, n]) => ({kind, n: kind === 'repaso' ? Math.min(n, pend) : n, done: 0, pts: [], ok: 0}))
+  const blocks = SESS_PLAN.map(([kind, n]) => ({kind, n: kind === 'repaso' ? Math.min(n, pend) : n, done: 0, pts: [], ok: 0}))
     .filter(b => b.n > 0);
-  SESSION = {active: true, len, blocks, i: 0, t0: Date.now(), awaiting: false, ratingStart: (h.rating || {}), errors: 0};
+  SESSION = {active: true, len: 'diaria', blocks, i: 0, t0: Date.now(), awaiting: false, ratingStart: (h.rating || {}), errors: 0};
   showSessionCard(false);
   sessionNext();
 }
@@ -1244,25 +1316,29 @@ async function sessionEnd(early){
   const html = `<div class="pchart"><h4>${early ? 'Sesión terminada antes de tiempo' : '¡Sesión completada!'} · ${mins} min</h4>
     <table class="ptab"><tr><th>Bloque</th><th>Hechos</th><th>Resultado</th></tr>${rows.map(r => `<tr><td>${esc(SESS_NAMES[r.kind])}</td><td>${r.n}</td><td><b>${esc(r.score)}</b></td></tr>`).join('')}</table>
     <p style="margin:10px 0 0">Rating táctico ${r1.tactico ? r1.tactico.r : '–'} (${sign(dr('tactico'))}) · Team preview ${r1.preview ? r1.preview.r : '–'} (${sign(dr('preview'))}) · ${SESSION.errors} fallo${SESSION.errors === 1 ? '' : 's'}${SESSION.errors ? ', guardados para repasar' : ''}.</p></div>`;
-  SESSION.report = html;
+  SESSION.report = rows.length ? html : '';
+  if (rows.length && !early && !SESSION.errors) confetti();
   try { await api('/api/session/save', {minutes: mins, len: SESSION.len, early, blocks: rows, errors: SESSION.errors, dTactico: dr('tactico'), dPreview: dr('preview')}); } catch(e){}
-  $('#kind').value = 'sesion';
-  enterSession();
-  markNav('sesion');
+  showHome();
   loadHistory();
 }
 
 /* ---------------- mi progreso ---------------- */
 function showProgress(on){
   $('#progCard').style.display = on ? 'block' : 'none';
-  if (on) for (const id of ['#fieldCard', '#controlsCard', '#resultCard', '#quizCard', '#replayCard', '#planCard', '#weakCard']) $(id).style.display = 'none';
+  if (on) for (const id of ['#fieldCard', '#controlsCard', '#resultCard', '#quizCard', '#replayCard', '#planCard']) $(id).style.display = 'none';
   else { $('#fieldCard').style.display = ''; $('#controlsCard').style.display = ''; }
 }
 async function enterProgress(){
   clearTimeout(RPPOLL);  showQuizMode(false); showPlanMode(false); showReplayMode(false);
   showProgress(true);
   setStatus('Tu progreso.');
-  try { drawProgress(await api('/api/progress')); }
+  try {
+    const [P, w] = await Promise.all([api('/api/progress'), api('/api/weak').catch(() => null)]);
+    drawProgress(P);
+    if (w) { $('#prog').insertAdjacentHTML('afterbegin', `<div class="pchart weakbox"><h4>Tu punto débil</h4>${weakHTML(w)}</div>`); wireWeak($('#prog')); }
+    for (const b of document.querySelectorAll('#prog [data-go]')) b.onclick = () => goNav(b.dataset.go);
+  }
   catch(e){ $('#prog').innerHTML = `<div class="rv bad">⚠ ${esc(e.message)}</div>`; }
 }
 const fmtD = s => { const d = new Date(s.replace(' ', 'T')); return isNaN(d) ? s : `${d.getDate()}/${d.getMonth() + 1}`; };
@@ -1409,7 +1485,7 @@ function drawProgress(P){
   if ((P.partidas || []).length) h += `<div class="pchart"><h4>Partidas analizadas</h4><table class="ptab"><tr><th>Fecha</th><th>Rival</th><th>Resultado</th><th>Precisión</th></tr>` +
     P.partidas.slice().reverse().slice(0, 10).map(r => `<tr><td>${esc(r.fecha)}</td><td>${esc(r.rival)}</td><td>${esc(r.resultado || '–')}</td><td><b>${esc(r.precision)}</b></td></tr>`).join('') + '</table></div>';
   const CBs = P.calibracion;
-  h += `<details class="sec appstate" style="margin-top:18px"><summary>Estado de la app<small>${CBs && CBs.acuerdo != null ? `acuerdo con 1500+: ${CBs.acuerdo} %` : 'calibración, juez y experimentos'}</small></summary><div class="body">${tech}</div></details>`;
+  h += `<details class="sec appstate" style="margin-top:18px"><summary>Estado de la app<small>${CBs && CBs.acuerdo != null ? `acuerdo con 1500+: ${CBs.acuerdo} %` : 'calibración, juez y experimentos'}</small></summary><div class="body"><div class="row" style="margin:0 0 12px"><button class="btn" data-go="revision">⚖ Revisar desacuerdos de la app</button><span class="muted" style="font-size:12px">Jugadas de 1500+ que la app marca como error: tú decides quién tiene razón.</span></div>${tech}</div></details>`;
   $('#prog').innerHTML = h;
 }
 
@@ -1424,78 +1500,71 @@ function calibBankHTML(CB){
 }
 
 
-/* ---------------- inicio: todas las opciones de un vistazo ---------------- */
-const HOME = {
-  entrenar: [
-    ['critica', 'Decisiones críticas', 'Solo posiciones donde equivocarse cuesta. Cuentan para tu rating.'],
-    ['posiciones', 'Posiciones', 'Elige la jugada de tus dos Pokémon en la fase que quieras.'],
-    ['preview', 'Team preview', 'Tus 4 y tu lead contra un equipo real, con las amenazas que dejas sin respuesta.'],
-  ],
-  mejorar: [
-    ['repaso', 'Repasar errores', 'Vuelven las posiciones que fallaste, sin decirte qué elegiste.'],
-    ['weak', 'Mi punto débil', 'Tu acierto por tipo de decisión y posiciones para entrenar lo que peor llevas.'],
-    ['progreso', 'Mi progreso', 'Ratings, puntos por semana y cómo vas en cada tipo de decisión.'],
-    ['revision', 'Revisar la app', 'Jugadas de 1500+ que la app marca como error: tú decides quién tiene razón.'],
-    ['replay', 'Analizar partida', 'Pega una repetición tuya y revisa cada turno: qué jugaste y qué era mejor.'],
-  ],
-  mas: [
-    ['quiz', 'Velocidades y daños', 'Preguntas rápidas: quién se mueve antes y si te deja KO.'],
-    ['plan', 'Fichas de plan', 'Tu plan contra un rival concreto.'],
-  ],
-};
+/* ---------------- inicio: la sesión de hoy y cómo vas ---------------- */
 function homeIcon(k){ const sv = document.querySelector(`#rail .nav[data-kind="${k}"] svg`); return sv ? sv.outerHTML : ''; }
+function sparkline(vals){
+  if (!vals || vals.length < 2) return '';
+  const lo = Math.min(...vals), hi = Math.max(...vals), sp = Math.max(1, hi - lo);
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * 300).toFixed(1)},${(36 - (v - lo) / sp * 30).toFixed(1)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" aria-label="Evolución del rating"><polyline points="${pts}"/></svg>`;
+}
 async function showHome(){
   clearTimeout(POLL); clearTimeout(RPPOLL);  showQuizMode(false); showPlanMode(false); showReplayMode(false); showProgress(false);
-  if (typeof showSessionCard === 'function') showSessionCard(false);
-  for (const id of ['#fieldCard', '#controlsCard', '#resultCard', '#weakCard', '#progCard']) $(id).style.display = 'none';
+  showSessionCard(false);
+  for (const id of ['#fieldCard', '#controlsCard', '#resultCard', '#progCard']) $(id).style.display = 'none';
   document.body.classList.add('home');
-  const box = $('#homeCard'); box.style.display = 'block';
+  const box = $('#homeCard'); box.style.display = '';
   markNav('inicio');
   setStatus('');
   let h = {}, w = {};
   try { [h, w] = await Promise.all([api('/api/history'), api('/api/weak').catch(() => ({}))]); } catch(e){}
-  const rt = (h.rating || {}).tactico, pend = (h.repaso || {}).pendientes || 0, worst = w.peor;
-  const stat = {
-    repaso: pend ? `<b>${pend}</b> por repasar hoy` : 'Nada pendiente hoy',
-    weak: worst ? `Ahora: <b>${esc(worst.label)}</b> · ${worst.pct} %` : 'Aún con pocos datos',
-    progreso: rt ? `Rating táctico <b>${rt.r}</b>` : '',
-    critica: rt ? `${rt.n} decisiones hechas` : '',
-  };
-  const card = ([k, t, d], small) => `<button class="hcard${small ? ' sm' : ''}" data-go="${k}">
-      <span class="hi">${homeIcon(k)}</span><span class="ht"><b>${t}</b><span>${d}</span>${stat[k] ? `<em>${stat[k]}</em>` : ''}</span>
-      ${k === 'posiciones' ? `<span class="hph">${[['mixto', 'Mixta'], ['lead', 'Lead'], ['medio', 'Medio'], ['final', 'Final']].map(([p, l]) => `<span data-ph="${p}" class="${p === PHASE ? 'on' : ''}">${l}</span>`).join('')}</span>` : ''}
-    </button>`;
-  const tile = (v, l, sub) => `<div class="htile"><b>${v}</b><span>${l}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const rt = (h.rating || {}).tactico, pend = (h.repaso || {}).pendientes || 0, worst = w.peor, ra = h.racha || {};
+  const plan = SESS_PLAN.map(([k, n]) => k === 'repaso' ? [k, Math.min(n, pend)] : [k, n]).filter(([, n]) => n > 0);
+  const hr = new Date().getHours(), saludo = hr < 6 ? 'Buenas noches' : hr < 14 ? 'Buenos días' : hr < 21 ? 'Buenas tardes' : 'Buenas noches';
+  const fecha = new Date().toLocaleDateString('es-ES', {weekday: 'long', day: 'numeric', month: 'long'});
+  const tip = worst ? `<b>Hoy toca ${esc(worst.label.toLowerCase())}:</b> aciertas el ${worst.pct} % de esas decisiones. ${pend ? `Empezamos por tus ${Math.min(pend, 4)} errores pendientes y luego te pongo posiciones donde eso decide.` : 'Te pongo posiciones donde eso decide.'}`
+    : pend ? `<b>Tienes ${pend} errores por repasar.</b> Empezamos por ellos y luego vamos con posiciones críticas.` : '<b>¡Vamos!</b> Una sesión corta cada día rinde más que una larga de vez en cuando.';
+  const STR = {repaso: 'errores para repasar', mixto: 'posiciones críticas', preview: 'team preview', quiz: 'velocidades y daños'};
+  const cal = (ra.semanas || []).map(wk => `<div class="cal-w">${wk.map(d => `<span class="${d.hoy ? 'hoy' : d.futuro ? 'fut' : d.ok ? 'si' : ''}" title="${d.d}"></span>`).join('')}</div>`).join('');
   box.innerHTML = `
+    ${SESSION && !SESSION.active && SESSION.report ? `<div class="hlast">${SESSION.report}</div>` : ''}
+    <div class="hhead"><div><small>${esc(fecha)}</small><h3>${saludo}</h3></div>${rooHTML(tip, worst || pend ? 'tip' : 'good', 64)}</div>
     <div class="hero">
-      <div><h3>¿Qué entrenamos hoy?</h3><p>Todo lo de la app, en un sitio. Si no sabes por dónde empezar, la sesión guiada lo ordena por ti.</p></div>
-      <button class="btn primary hgo" data-go="sesion">${homeIcon('sesion')}Entrenar hoy<small>sesión guiada · 15-45 min</small></button>
+      <div class="hero-l"><span class="kicker">Sesión de hoy · unos 15 min</span><h3>${pend ? `Empieza por tus ${Math.min(pend, 4)} errores pendientes` : 'Entrena lo que más cuenta'}</h3>
+        <ol class="hplan">${plan.map(([k, n]) => `<li><b>${n}</b><span>${esc(STR[k] || SESS_NAMES[k])}</span></li>`).join('')}</ol></div>
+      <button class="btn primary hgo" data-go="sesion">Empezar <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
     </div>
     <div class="htiles">
-      ${tile(rt ? rt.r : '–', 'rating táctico', rt && rt.week ? `${rt.week > 0 ? '+' : ''}${rt.week} esta semana` : '')}
-      ${tile(h.n ? h.ultimos20 : '–', 'puntos de media', h.n ? 'últimos 20 ejercicios' : 'aún sin ejercicios')}
-      ${tile(pend, 'errores por repasar', pend ? 'hoy' : 'al día')}
-      ${tile(worst ? worst.pct + ' %' : '–', 'tu punto débil', worst ? esc(worst.label) : 'pocos datos')}
+      <div class="htile"><span>Rating táctico</span><div><b class="cnt" data-to="${rt ? rt.r : ''}">${rt ? rt.r : '–'}</b>${rt && rt.week ? `<em class="${rt.week > 0 ? 'up' : 'down'}">${rt.week > 0 ? '+' : ''}${rt.week} esta semana</em>` : ''}</div>${sparkline(h.ratingHist)}</div>
+      <button class="htile act" data-go="repaso"><span>Errores por repasar</span><div><b>${pend}</b></div><small>${pend ? 'Repasar ahora ▸' : 'Al día'}</small></button>
+      <button class="htile act" ${worst ? `data-cat="${worst.cat}"` : 'data-go="progreso"'}><span>Tu punto débil</span><div><b class="sm">${worst ? esc(worst.label) : 'Pocos datos todavía'}</b></div>
+        ${worst ? `<div class="hbar"><i style="width:${worst.pct}%"></i></div><small><span class="muted">aciertas el ${worst.pct} %</span> Entrenarlo ▸</small>` : '<small>Mi progreso ▸</small>'}</button>
     </div>
-    <h4 class="hsec">Entrenar</h4><div class="hgrid">${HOME.entrenar.map(c => card(c)).join('')}</div>
-    <h4 class="hsec">Mejorar</h4><div class="hgrid">${HOME.mejorar.map(c => card(c)).join('')}</div>
-    <h4 class="hsec">Más</h4><div class="hgrid sm">${HOME.mas.map(c => card(c, true)).join('')}</div>`;
-  for (const b of box.querySelectorAll('[data-go]')) b.onclick = e => {
-    const ph = e.target.closest('[data-ph]');
-    goNav(b.dataset.go, ph ? ph.dataset.ph : null);
-  };
+    <div class="hrow2">
+      <section class="hcard2 racha"><div class="rk-l"><div class="rk-n"><svg viewBox="0 0 24 24" aria-hidden="true">${TYPE_ICON.Fire}</svg><b>${ra.actual || 0} ${ra.actual === 1 ? 'día' : 'días'}</b></div>
+        <span>seguidos entrenando</span><small>Tu mejor racha: <b>${ra.mejor || 0} días</b></small><small>Este mes: <b>${ra.sesionesMes || 0} ${ra.sesionesMes === 1 ? 'sesión' : 'sesiones'}</b></small></div>
+        <div class="cal"><div class="cal-h">${'LMXJVSD'.split('').map(x => `<span>${x}</span>`).join('')}</div>${cal}</div></section>
+      <section class="hcard2 equipo"><div class="eq-h"><b>${esc(($('#team').selectedOptions[0] || {}).textContent || '')}</b><span><button class="lnk" id="eqNew">＋ Añadir equipo</button><button class="lnk" id="eqChange">Cambiar ▸</button></span></div>
+        <div id="eqAdd" class="eqadd" hidden></div>
+        <div class="eq-mons" id="eqMons"></div><small class="muted">Válido en ${esc((document.querySelector('.brand small') || {}).textContent || '').replace(/^.*·\s*/, '')}</small></section>
+    </div>
+    <button class="hreplay" data-go="replay">${homeIcon('replay')}<span><b>¿Has jugado hoy? Analiza tu última partida</b><small>Pega la repetición: tus errores reales van a «Repasar errores» y a tu punto débil.</small></span><em>Pegar ▸</em></button>`;
+  for (const b of box.querySelectorAll('[data-go]')) b.onclick = () => goNav(b.dataset.go);
+  wireWeak(box);
+  countUp(box.querySelector('.cnt'), +(rt && rt.r));
+  $('#eqNew').onclick = () => addTeamForm(box);
+  $('#eqChange').onclick = () => { $('#team').focus(); $('#team').showPicker && $('#team').showPicker(); };
+  try {
+    const t = await api('/api/team?path=' + encodeURIComponent($('#team').value));
+    $('#eqMons').innerHTML = '';
+    for (const n of t.pokemon || []) { const d = document.createElement('div'); d.className = 'eqm'; d.appendChild(iconImg(monFromName(n))); d.insertAdjacentHTML('beforeend', `<span>${esc(n)}</span>`); $('#eqMons').appendChild(d); }
+  } catch(e){}
 }
 /* ---------------- puntos débiles y ejercicios dirigidos ---------------- */
 let FOCUS = null;
 try { FOCUS = localStorage.getItem('vgclab.focus') || null; } catch(e){}
-async function showWeak(){
-   for (const id of ['#fieldCard', '#controlsCard', '#resultCard', '#quizCard', '#replayCard', '#planCard', '#progCard']) $(id).style.display = 'none';
-  const card = $('#weakCard'); card.style.display = 'block';
-  $('#weak').innerHTML = '<div class="empty"><span class="spin" style="display:inline-block"></span></div>';
-  card.scrollIntoView({behavior: 'smooth', block: 'start'});
-  try {
-    const w = await api('/api/weak');
-    let h = '';
+function weakHTML(w){
+  let h = '';
     if (w.peor) h += `<div class="wk-rec">🎯 Tu punto más débil ahora mismo: <b>${esc(w.peor.label)}</b> (aciertas el ${w.peor.pct} % de ${w.peor.n} situaciones). <button class="btn primary" data-cat="${w.peor.cat}" style="margin-left:8px;padding:5px 12px">Entrenarlo</button></div>`;
     else h += '<div class="wk-rec">Aún hay pocos datos: haz ejercicios o analiza partidas y aquí verás en qué fallas más.</div>';
     const cats = w.categorias.slice().sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101));
@@ -1508,13 +1577,11 @@ async function showWeak(){
         <div><button class="btn" data-cat="${c.cat}">Entrenar</button></div></div>`;
     }
     h += '<p class="note">Cada decisión se clasifica según lo que interviene (proteger, Fake Out, foco, Mega…). Cuenta como acierto si tu jugada era buena o coincidía con la mejor en esa parte. Incluye ejercicios, repasos y partidas analizadas (últimas 400 anotaciones). ↗ ↘: tendencia de las 15 más recientes.</p>';
-    $('#weak').innerHTML = h;
-    for (const b of document.querySelectorAll('#weak [data-cat]')) b.onclick = () => trainFocus(b.dataset.cat);
-  } catch(e){ $('#weak').innerHTML = `<div class="empty">⚠ ${esc(e.message)}</div>`; }
+  return h;
 }
+function wireWeak(box){ for (const b of box.querySelectorAll('[data-cat]')) b.onclick = () => trainFocus(b.dataset.cat); }
 function trainFocus(cat){
   FOCUS = cat; try { localStorage.setItem('vgclab.focus', cat); } catch(e){}
-  $('#weakCard').style.display = 'none';
   $('#kind').value = 'focus';
   newExercise();
 }
@@ -1637,24 +1704,56 @@ async function loadHistory(){
     $('#repasoCnt').title = rp.total ? `${rp.pendientes} pendientes de ${rp.total} guardados` : '';
   } catch(e){}
 }
+/* selectores de equipo por secciones: tus equipos, los de torneos (y ladder) y el resto de la regulación */
+function fillTeams(teams){
+  const REGN = ((document.querySelector('.brand small') || {}).textContent || '').replace(/^.*·\s*/, '');
+  const GRUPOS = {mios: 'Tus equipos', torneo: `${REGN} · torneos y ladder`, otros: `${REGN} · más equipos`};
+  for (const sel of [$('#team'), $('#rival')]) {
+    const keep = sel.value;
+    sel.querySelectorAll('optgroup').forEach(g => g.remove());
+    const gs = {};
+    for (const t of teams) {
+      const g = t.grupo || 'otros';
+      if (!gs[g]) { gs[g] = document.createElement('optgroup'); gs[g].label = GRUPOS[g] || g; sel.appendChild(gs[g]); }
+      gs[g].appendChild(new Option((g === 'mios' && sel.id === 'team' ? '★ ' : '') + t.name, t.path));
+    }
+    if (keep && teams.some(t => t.path === keep)) sel.value = keep;
+  }
+}
+/* añadir un equipo tuyo desde pokepast.es (o el texto de Showdown) */
+function addTeamForm(box){
+  const f = box.querySelector('#eqAdd');
+  if (!f) return;
+  f.innerHTML = `<textarea id="eqSrc" rows="3" placeholder="Enlace de pokepast.es (https://pokepast.es/…) o el equipo en texto de Showdown"></textarea>
+    <div class="row"><input id="eqName" placeholder="Nombre (opcional)" maxlength="80"><button class="btn primary" id="eqGo">Añadir</button><button class="btn" id="eqCancel">Cancelar</button></div>
+    <div id="eqMsg" class="muted"></div>`;
+  f.hidden = false; $('#eqSrc').focus();
+  $('#eqCancel').onclick = () => { f.hidden = true; f.innerHTML = ''; };
+  $('#eqGo').onclick = async () => {
+    const msg = $('#eqMsg'); $('#eqGo').disabled = true; msg.className = 'muted'; msg.textContent = 'Descargando y comprobando el equipo…';
+    try {
+      const r = await api('/api/team/add', {source: $('#eqSrc').value, nombre: $('#eqName').value});
+      fillTeams((await api('/api/teams')).teams);
+      $('#team').value = r.path; try { localStorage.setItem('vgclab.team', r.path); } catch(e){}
+      setStatus(`Equipo añadido: <b>${esc(r.name)}</b>${r.notas && r.notas.length ? ' · ' + esc(r.notas.join('; ')) : ''}`);
+      showHome();
+    } catch(e){ msg.className = 'bad'; msg.textContent = e.message || String(e); $('#eqGo').disabled = false; }
+  };
+}
+
 async function init(){
   const {teams} = await api('/api/teams');
   const mine = $('#team'), riv = $('#rival');
   const saved = (()=>{ try { return localStorage.getItem('vgclab.team'); } catch(e){ return null; } })();
-  for (const t of teams) {
-    mine.add(new Option(t.path.includes('/mc/') ? t.name : '★ '+t.name, t.path));
-    riv.add(new Option(t.name, t.path));
-  }
+  fillTeams(teams);
+  $('.brand').onclick = () => goNav('inicio');
   if (saved && teams.some(t=>t.path===saved)) mine.value = saved;
   mine.onchange = () => { try { localStorage.setItem('vgclab.team', mine.value); } catch(e){} };
   $('#newBtn').onclick = () => {
     if (SESSION && SESSION.active) return sessionNext();
-    const worst = $('#weakCard').style.display === 'block' && document.querySelector('#weak [data-cat]');
-    if (worst) return worst.click();
     newExercise();
   };
   $('#rpGo').onclick = startReplay;
-  $('#weakClose').onclick = () => { $('#weakCard').style.display = 'none'; showProgress(false); markNav($('#kind').value); };
   $('#planGo').onclick = () => startPlan(false);
   $('#planRefresh').onclick = () => startPlan(true);
   $('#planPrint').onclick = () => window.print();
@@ -1664,13 +1763,11 @@ async function init(){
   rin.addEventListener('dragover', e => { e.preventDefault(); rin.classList.add('drag'); });
   rin.addEventListener('dragleave', () => rin.classList.remove('drag'));
   rin.addEventListener('drop', e => { e.preventDefault(); rin.classList.remove('drag'); if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
-  $('#optReal').checked = !!OPT.realistic;
   for (const b of document.querySelectorAll('#phaseSeg .tgl')) b.onclick = () => {
     b.blur(); PHASE = b.dataset.ph; try { localStorage.setItem('vgclab.fase', PHASE); } catch(e){}
     if (SESSION && SESSION.active) SESSION.awaiting = false;
     $('#kind').value = PHASE; newExercise();
   };
-  $('#optReal').onchange = e => { OPT.realistic = e.target.checked; saveOpts(); };
   $('#tabMine').onclick = () => { SHEET_TAB = 0; try { localStorage.setItem('vgclab.sheetTab', 0); } catch(e){} showPane('sheet'); };
   $('#tabFoe').onclick = () => { SHEET_TAB = 1; try { localStorage.setItem('vgclab.sheetTab', 1); } catch(e){} showPane('sheet'); };
   $('#tabLog').onclick = () => showPane('log');

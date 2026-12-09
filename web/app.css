@@ -873,3 +873,201 @@ details.more > summary:hover p, details.more > summary:hover::after{color:var(--
   #rail, #topbar, aside{display:none !important}
   .app{display:block}
 }
+
+/* ---------- v36: portada «Entrenar» ---------- */
+.hero .kicker{display:block;margin-bottom:6px;font-size:11.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--gold)}
+.hplan{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px}
+.hplan li{padding:5px 12px;border-radius:999px;background:#ffffff0d;border:1px solid var(--line);font-size:13px;color:var(--muted)}
+.hplan li b{color:var(--ink);margin-right:3px}
+.htile.act{text-align:left;cursor:pointer;color:inherit;font:inherit;transition:border-color .15s,transform .15s}
+.htile.act:hover{border-color:#f5c54277;transform:translateY(-2px)}
+.htile.act small{color:var(--gold)}
+.hreplay{display:flex;align-items:center;gap:14px;width:100%;margin-top:16px;padding:16px 18px;border-radius:16px;border:1px dashed #f5c54255;
+  background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.hreplay:hover{border-style:solid;background:#f5c5420d}
+.hreplay svg{width:26px;height:26px;flex:none;fill:none;stroke:var(--gold);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.hreplay b{display:block;font:600 16px/1.2 var(--display)}
+.hreplay small{display:block;margin-top:3px;color:var(--muted);font-size:13px}
+.hlast{margin-bottom:16px}
+.weakbox .wk-rec{margin-top:0}
+
+/* =====================================================================
+   v37: RooBot de profesor, portada nueva, movimientos con su tipo, clima
+   ===================================================================== */
+/* RooBot */
+.roo{display:flex;align-items:flex-start;gap:14px;min-width:0}
+.roo-av{position:relative;flex:none;width:var(--s);height:var(--s)}
+.roo-av img{width:100%;height:100%;border-radius:calc(var(--s) * .28);image-rendering:pixelated;display:block;box-shadow:0 0 0 3px var(--rc,#8fc1ff)}
+.roo-av i{position:absolute;right:-6px;bottom:-6px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:800 12px/1 Figtree,sans-serif;
+  font-style:normal;color:#0b111c;background:var(--rc,#8fc1ff);border:2px solid var(--bg)}
+.roo.m-good{--rc:var(--good)}.roo.m-ok{--rc:var(--ok)}.roo.m-bad{--rc:var(--bad)}.roo.m-tip{--rc:var(--gold)}.roo.m-think{--rc:#8fc1ff}
+.roo-b{position:relative;padding:11px 15px;border-radius:4px 16px 16px 16px;background:#eaf0f8;color:#0b111c;font-size:14.5px;line-height:1.45;max-width:620px;
+  animation:rooIn .35s ease-out both}
+.roo-b b{color:#0b111c}
+@keyframes rooIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* portada */
+.hhead{display:flex;flex-wrap:wrap;align-items:flex-start;gap:18px 32px;margin-bottom:22px}
+.hhead small{display:block;color:var(--muted);font-size:13px;text-transform:capitalize}
+.hhead h3{margin:4px 0 0;font:600 34px/1.1 var(--display)}
+.hhead .roo{flex:1 1 420px}
+.hero{padding:30px 32px;border-radius:22px;background:linear-gradient(135deg,#1b2c4b,#141f35);border:1px solid #2f4670;gap:24px}
+.hero-l{flex:1 1 460px;min-width:0}
+.hero h3{font-size:30px;margin:8px 0 18px}
+.hplan{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:0}
+.hplan li{display:block;padding:12px 14px;border-radius:14px;background:#ffffff0a;border:1px solid var(--line);color:var(--muted)}
+.hplan li b{display:block;font:600 22px/1 var(--display);color:var(--gold);margin:0 0 6px}
+.hplan li span{font-size:13px;color:#c9d4e3}
+.hgo{display:flex;align-items:center;gap:12px;padding:18px 28px;border-radius:16px;font:700 20px/1 var(--display);box-shadow:0 10px 30px #ffcb3d33}
+.hgo svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;grid-row:auto}
+.htiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}
+@media (max-width:900px){.htiles{grid-template-columns:1fr}}
+.htile{padding:18px 20px;border-radius:18px;background:#131d30;border-color:#22324d;display:flex;flex-direction:column;gap:6px}
+.htile>span{font-size:13px;color:var(--muted);font-weight:500;margin:0}
+.htile>div{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.htile b{font:600 36px/1 var(--display);color:var(--ink)}
+.htile b.sm{font-size:22px;line-height:1.15}
+.htile em{font-style:normal;font-size:13.5px;font-weight:700}.htile em.up{color:var(--good)}.htile em.down{color:var(--bad)}
+.htile small{display:flex;justify-content:space-between;gap:8px;margin-top:auto;font-size:13.5px;font-weight:700;color:var(--gold);white-space:normal}
+.htile .spark{width:100%;height:38px;margin-top:6px}
+.spark polyline{fill:none;stroke:var(--gold);stroke-width:2.5;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.hbar{height:8px;border-radius:99px;background:#22324d;overflow:hidden;margin-top:6px}.hbar i{display:block;height:100%;background:var(--ok)}
+.hrow2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+@media (max-width:900px){.hrow2{grid-template-columns:1fr}}
+.hcard2{padding:18px 20px;border-radius:18px;background:#131d30;border:1px solid #22324d;min-width:0}
+.racha{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.rk-l{flex:1 1 160px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.rk-n{display:flex;align-items:center;gap:8px}.rk-n svg{width:26px;height:26px;fill:#f08a3c}.rk-n b{font:600 30px/1 var(--display)}
+.rk-l>span{color:#c9d4e3;font-size:14px;margin-bottom:8px}.rk-l small{font-size:13px;color:var(--muted)}.rk-l small b{color:var(--ink)}
+.cal{display:flex;flex-direction:column;gap:6px}
+.cal-h,.cal-w{display:flex;gap:6px}
+.cal-h span{width:24px;text-align:center;font-size:11px;color:var(--dim)}
+.cal-w span{width:24px;height:24px;border-radius:7px;background:#22324d}
+.cal-w span.si{background:#f08a3c}.cal-w span.hoy{background:var(--gold);box-shadow:0 0 0 2px #ffcb3d66}
+.cal-w span.fut{background:transparent;border:1px dashed var(--line)}
+.eq-h{display:flex;justify-content:space-between;align-items:center}.eq-h b{font:600 19px/1.2 var(--display)}
+.lnk{background:none;border:0;color:var(--gold);font-weight:700;font-size:13px;padding:4px}
+.eq-mons{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:14px 0 10px}
+.eqm{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.eqm img{width:56px;height:56px;object-fit:contain;image-rendering:pixelated;border-radius:50%;background:radial-gradient(circle at 50% 70%,#2f4670,#172338);border:1px solid #2f4670}
+.eqm span{font-size:11.5px;color:#c9d4e3;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hreplay{margin-top:16px;border-radius:18px;padding:18px 22px}
+.hreplay>span{flex:1;min-width:0}.hreplay em{font-style:normal;font-weight:700;color:var(--gold)}
+
+/* campo: clima, terreno, Espacio Raro, Viento Afín */
+#stage::before{content:'';position:absolute;inset:0;z-index:4;pointer-events:none;opacity:0;transition:opacity .5s}
+#stage.fx-rain::before{opacity:1;background:repeating-linear-gradient(105deg,transparent 0 22px,#cfe6ff38 22px 23px,transparent 23px 47px),linear-gradient(180deg,#0b1a3366,transparent 55%);
+  animation:lluvia .8s linear infinite}
+#stage.fx-sun::before{opacity:1;background:radial-gradient(60% 70% at 85% -10%,#fff2a8aa,transparent 70%);animation:sol 4s ease-in-out infinite alternate}
+#stage.fx-sand::before{opacity:1;background:repeating-linear-gradient(170deg,transparent 0 9px,#e8c07a40 9px 11px),#c9a15a33;animation:arena .7s linear infinite}
+#stage.fx-snow::before{opacity:1;background:radial-gradient(circle,#fff 0 1.5px,transparent 2px) 0 0/34px 34px,radial-gradient(circle,#fffc 0 1px,transparent 1.5px) 17px 9px/26px 26px,linear-gradient(180deg,#dfefff33,transparent);
+  animation:nieve 3s linear infinite}
+#stage.fx-tr #mons::before{content:'';position:absolute;inset:0;background:repeating-linear-gradient(45deg,#c58bff14 0 2px,transparent 2px 26px),radial-gradient(80% 80%,transparent 50%,#a06bff44);pointer-events:none}
+#stage.fx-grassy{box-shadow:inset 0 -60px 60px -30px #3ccf6a66}
+#stage.fx-electric{box-shadow:inset 0 -60px 60px -30px #fae07888}
+#stage.fx-psychic{box-shadow:inset 0 -60px 60px -30px #f2668b77}
+#stage.fx-misty{box-shadow:inset 0 -60px 60px -30px #ffc0e888}
+#stage.fx-tw0 .me0,#stage.fx-tw0 .me1,#stage.fx-tw1 .foe0,#stage.fx-tw1 .foe1{filter:drop-shadow(-10px 0 0 #8fc1ff33)}
+@keyframes lluvia{from{background-position:0 0,0 0}to{background-position:-60px 240px,0 0}}
+@keyframes arena{from{background-position:0 0}to{background-position:-80px 20px}}
+@keyframes nieve{from{background-position:0 0,17px 9px,0 0}to{background-position:-20px 68px,0 61px,0 0}}
+@keyframes sol{from{opacity:.65}to{opacity:1}}
+.mon .bar i,.stat .bar i,.stat .hp i{transition:width .6s ease}
+
+/* movimientos: color e icono de su tipo */
+.mv{display:grid;grid-template-columns:32px minmax(0,1fr);column-gap:10px;align-items:center;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--tc) 30%,#182640),color-mix(in srgb,var(--tc) 7%,#182640));
+  border:1px solid color-mix(in srgb,var(--tc) 45%,#2b3a5d);box-shadow:none}
+.mv:hover:not(:disabled){background:linear-gradient(135deg,color-mix(in srgb,var(--tc) 40%,#1d2a47),color-mix(in srgb,var(--tc) 12%,#1d2a47));
+  border-color:var(--tc);box-shadow:none}
+.mv .tyi{grid-row:1 / span 2;width:32px;height:32px;border-radius:9px;background:var(--tc);display:grid;place-items:center}
+.mv .tyi svg{width:18px;height:18px;fill:#0b111c}
+.mv .n,.mv .s{grid-column:2;min-width:0}
+.mv{overflow:hidden}.mv .s{flex-wrap:wrap;row-gap:1px}
+.mv.sel{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold),0 8px 22px -10px #f5c542bb;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--tc) 34%,#2a2a3c),#2a2a24)}
+
+/* los dos Pokémon uno al lado del otro y la barra de confirmar con RooBot */
+#controlsCard{container-type:inline-size}
+@container (min-width:760px){
+  #controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:22px}
+  #controls .slot{border-bottom:0}
+  #controls>.empty,#summary{grid-column:1 / -1}
+}
+#summary{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding:14px 0 2px;border-top:1px solid var(--line)}
+#summary .roo{flex:1 1 320px}
+#summary .roo-b{font-size:13.5px;padding:8px 12px}
+.sumpick{flex:1 1 220px;min-width:0;font-size:13.5px}.sumpick .lab{display:block;margin-bottom:3px}
+#summary>.row{margin:0}
+@media (min-width:1181px){main{grid-template-columns:minmax(520px, calc((100vh - 540px) * 1.68)) minmax(340px,1fr)}}
+
+/* veredicto */
+#result>.roo{margin-bottom:16px}
+.vrow{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:14px}
+.vbadge{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:99px;font:700 17px/1 var(--display);border:1px solid;animation:salto .45s ease-out both}
+.vbadge.good{background:#3ccf6a22;border-color:#3ccf6a88;color:#8ee8a8}
+.vbadge.ok{background:#f2b23322;border-color:#f2b23388;color:#ffd58a}
+.vbadge.bad{background:#ff5a5a22;border-color:#ff5a5a88;color:#ffb3ad}
+@keyframes salto{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.08);opacity:1}100%{transform:scale(1)}}
+.vplays{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px}
+@media (max-width:700px){.vplays{grid-template-columns:1fr}}
+.vp{padding:12px 14px;border-radius:14px;background:#ffffff08;border:1px solid var(--line);font-size:14px;line-height:1.5}
+.vp span{display:block;font-size:11.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.vp.best{background:#3ccf6a12;border-color:#3ccf6a55}.vp.best span{color:var(--good)}
+.whyhead{margin:4px 0 6px;font:600 16px/1.2 var(--display)}
+.vnext{margin:16px 0 6px;padding-top:14px;border-top:1px solid var(--line)}
+.vnext .muted{font-size:12.5px;margin-left:auto}
+
+/* confeti */
+.confeti{position:fixed;inset:0;pointer-events:none;z-index:999;overflow:hidden}
+.confeti i{position:absolute;top:-12px;width:9px;height:14px;border-radius:2px;animation:confeti linear forwards}
+@keyframes confeti{to{top:105%;transform:translateX(40px) rotate(720deg)}}
+@media (prefers-reduced-motion:reduce){.confeti,.roo-b,.vbadge,#stage::before{animation:none!important}}
+
+/* v37: el logo vuelve a la portada */
+button.brand{background:none;border:0;padding:4px 6px;color:inherit;text-align:left;cursor:pointer;border-radius:14px;font:inherit}
+button.brand:hover .ball{transform:scale(1.06)}
+button.brand:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.brand .ball{transition:transform .15s}
+optgroup{font-style:normal;color:var(--muted)}
+option{color:var(--ink)}
+.eq-h>span{display:flex;gap:6px}
+.eqadd{margin:12px 0 6px;display:flex;flex-direction:column;gap:8px}
+.eqadd textarea{width:100%;resize:vertical;min-height:70px;padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:#0e1626;color:var(--ink);font:13px/1.4 ui-monospace,Consolas,monospace}
+.eqadd .row{display:flex;gap:8px;flex-wrap:wrap;margin:0}
+.eqadd input{flex:1 1 180px;padding:9px 12px;border-radius:10px;border:1px solid var(--line2);background:#0e1626;color:var(--ink);font:inherit}
+.eqadd #eqMsg{font-size:13px}.eqadd #eqMsg.bad{color:#ffb3ad}
+
+/* =====================================================================
+   v37: pantallas grandes (1920×1080 y similares)
+   ===================================================================== */
+@media (min-width:1700px){
+  .ctrl select{max-width:340px}
+  #team{min-width:300px}
+  /* portada a dos columnas: la sesión a la izquierda, racha y equipo a la derecha */
+  body.home main{max-width:1640px}
+  #homeCard{display:grid;grid-template-columns:minmax(0,1fr) 460px;column-gap:20px;align-items:start;
+    grid-template-areas:"last last" "head head" "hero side" "tiles side" "replay side"}
+  #homeCard>.hlast{grid-area:last}
+  #homeCard>.hhead{grid-area:head}
+  #homeCard>.hero{grid-area:hero}
+  #homeCard>.htiles{grid-area:tiles}
+  #homeCard>.hrow2{grid-area:side;grid-template-columns:1fr;margin-top:0;align-self:stretch;grid-auto-rows:min-content}
+  #homeCard>.hreplay{grid-area:replay}
+  #homeCard .racha{flex-wrap:nowrap}
+}
+/* posición: el banquillo pasa a la columna derecha y el campo se ajusta para que los movimientos quepan sin bajar */
+@media (min-width:1700px) and (min-height:950px){
+  main{grid-template-columns:minmax(760px, calc((100vh - 610px) * 1.68)) minmax(380px,1fr)}
+  body.wide aside>#teambar{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);margin-bottom:18px;padding:14px 16px}
+}
+@media (min-width:1700px) and (min-height:950px){
+  #summary{flex-wrap:nowrap}
+  #summary .roo{flex:1 1 240px;min-width:0}
+  #summary .sumpick{flex:1 1 200px}
+  #summary>.row{flex:none;flex-wrap:nowrap}
+}
+/* sin campo (velocidades, fichas, progreso, analizar partida): fuera la columna del registro, el contenido a lo ancho */
+body:not(.home) main:has(>section>#fieldCard[style*="none"]){grid-template-columns:minmax(0,1fr) !important;grid-template-areas:"main" !important;max-width:1320px}
+body:not(.home) main:has(>section>#fieldCard[style*="none"])>aside{display:none}
+.eq-h{flex-wrap:wrap;gap:6px 12px}.eq-h .lnk{white-space:nowrap}
