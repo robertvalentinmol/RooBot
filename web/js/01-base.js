@@ -19,7 +19,7 @@ function spriteIdFromName(name){ const i=name.indexOf('-'); if(i<0) return toID(
 const monFromName = name => ({name, spriteid:spriteIdFromName(name), baseSpriteid:toID(name.split('-')[0])});
 
 let POS = null, PICK = [null, null], PEND = [null, null], BUSY = false;
-const APP_VERSION = '42';
+const APP_VERSION = '43';
 const OPT = {realistic: true};   // siempre como en torneo: del rival, sólo su hoja abierta
 const FIRST_TURN_MOVES = ['fakeout', 'firstimpression', 'matblock'];
 

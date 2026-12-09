@@ -33,11 +33,7 @@ async function showHome(){
       <span>🔥 <b>${ra.actual || 0}</b> ${ra.actual === 1 ? 'día seguido' : 'días seguidos'}</span>
       ${worst ? `<span>Punto débil: <b>${esc(worst.label)}</b> (${worst.pct} %)</span>` : ''}
       ${pend ? `<span><b>${pend}</b> errores por repasar</span>` : ''}
-    </div>
-    <details class="libre"><summary>Práctica libre</summary><div class="libre-b">
-      <button class="btn" data-go="posiciones">Posiciones</button><button class="btn" data-go="preview">Team preview</button>
-      <button class="btn" data-go="repaso">Repasar errores${pend ? ` (${pend})` : ''}</button><button class="btn" data-go="quiz">Velocidades y daños</button>
-    </div></details>`;
+    </div>`;
   for (const b of box.querySelectorAll('[data-go]')) b.onclick = () => goNav(b.dataset.go);
   countUp(box.querySelector('.cnt'), +(rt && rt.r));
   cicloPartidas(pend);

@@ -39,7 +39,7 @@ from .veredicto import LOSS_ERROR
 from . import sprites
 
 WEB = ROOT / "web"
-APP_VERSION = "42"
+APP_VERSION = "43"
 
 
 def toid(s: str) -> str:

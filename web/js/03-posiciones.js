@@ -12,7 +12,8 @@ const MODES = {
   final:   {t: 'Posiciones', d: 'Final: calculado hasta el último turno.', b: 'Nueva posición'},
   preview: {t: 'Team preview', d: 'Elige tus 4: los 2 primeros salen de lead.', b: 'Nuevo team preview'},
   repaso:  {t: 'Repasar errores', d: 'Las posiciones que fallaste.', b: 'Siguiente error'},
-  focus:   {t: 'Mi punto débil', d: 'Posiciones de lo que estás entrenando.', b: 'Nueva posición'},
+  focus:   {t: 'Punto débil', d: 'Posiciones donde importa lo que más fallas.', b: 'Nueva posición'},
+  amenaza: {t: 'Contra amenazas', d: 'Posiciones contra equipos con lo que más castiga a tu equipo.', b: 'Nueva posición'},
   quiz:    {t: 'Velocidades y daños', d: '¿Quién se mueve antes? ¿Te deja KO?', b: 'Nueva pregunta'},
   replay:  {t: 'Tus partidas', d: 'Se buscan solas en Showdown; también puedes pegar una.', b: 'Actualizar'},
   revision: {t: 'Revisar la app', d: 'Tú decides quién tiene razón.', b: 'Siguiente desacuerdo'},
@@ -20,21 +21,42 @@ const MODES = {
 };
 const PHASES = ['mixto', 'lead', 'medio', 'final'];
 const PHASE = 'mixto';     // la app elige la fase: busca las posiciones donde más cuesta equivocarse
-// menú de 4: todo lo de entrenar cuelga de «Entrenar»
-const NAV_OF = {mixto: 'inicio', lead: 'inicio', medio: 'inicio', final: 'inicio', focus: 'inicio', posiciones: 'inicio', preview: 'inicio',
-  repaso: 'inicio', quiz: 'inicio', sesion: 'inicio', critica: 'inicio', weak: 'progreso', revision: 'progreso', estado: 'progreso'};
+// qué botón del menú se marca en cada modo (en la sesión de hoy, siempre «Entrenar»)
+const NAV_OF = {mixto: 'posiciones', lead: 'posiciones', medio: 'posiciones', final: 'posiciones', critica: 'posiciones',
+  sesion: 'inicio', weak: 'progreso', revision: 'progreso', estado: 'progreso'};
 /* entrenar contra una amenaza de la ficha: posiciones contra equipos que la llevan */
 let THREAT = null;
 function rivalFor(){
   if (THREAT && THREAT.equipos.length) return THREAT.equipos[Math.floor(Math.random() * THREAT.equipos.length)];
   return $('#rival').value;
 }
+/* «Contra amenazas» suelto: las 3 amenazas principales de la ficha de tu equipo, una tras otra */
+let AMZ_I = 0;
+async function prepAmenaza(){
+  try {
+    const f = await api('/api/ficha/start', {team: $('#team').value, solo_cache: true});
+    const top = f.ready ? (f.ficha.amenazas || []).slice(0, 3) : [];
+    if (!top.length) {
+      $('#resultCard').style.display = 'none';
+      overlay(`<div class="ball"></div><b>Primero, la ficha de tu equipo</b><p>Las amenazas salen de la ficha: ábrela una vez en «Mi equipo» (tarda un minuto) y vuelve.</p><button class="btn primary" onclick="goNav('plan')">Ir a Mi equipo</button>`);
+      setStatus('Abre la ficha de tu equipo en «Mi equipo».');
+      return false;
+    }
+    for (let n = 0; n < top.length; n++) {
+      const a = top[AMZ_I++ % top.length];
+      const r = await api('/api/rivales_con?especie=' + encodeURIComponent(a.base || a.foe));
+      if (r.equipos.length) { THREAT = r; return true; }
+    }
+  } catch(e){ setStatus('⚠ ' + esc(e.message)); return false; }
+  setStatus('No hay equipos del metajuego con tus amenazas: prueba con otro equipo.');
+  return false;
+}
 function threatNote(){
   return THREAT ? `<p class="threat">🎯 Contra equipos con <b>${esc(THREAT.especie)}</b>, una amenaza de tu equipo.</p>` : '';
 }
 function goNav(k, phase, keepThreat){
   relojStop();
-  if (!keepThreat) THREAT = null;
+  if (!keepThreat && k !== 'amenaza') THREAT = null;
   if (SESSION && SESSION.active && k !== 'sesion') SESSION.awaiting = false;   // fuera de la sesión: no cuenta
   if (k === 'inicio') return showHome();
   leaveHome();
@@ -49,7 +71,7 @@ function leaveHome(){
 }
 function markNav(kind){
   const m = MODES[kind] || MODES.mixto;
-  const nav = NAV_OF[kind] || kind;
+  const nav = SESSION && SESSION.active ? 'inicio' : NAV_OF[kind] || kind;
   for (const b of document.querySelectorAll('#rail .nav')) b.classList.toggle('on', b.dataset.kind === nav);
   $('#modeTitle').textContent = m.t; $('#modeDesc').textContent = m.d;
   if (m.b) $('#newBtn').textContent = m.b;
@@ -89,6 +111,7 @@ async function newExercise(){
   showPlanMode(false);
   showQuizMode(false); showReplayMode(false); delete $('#log').dataset.quiz;
   if (kind === 'preview') return newPreview();
+  if (kind === 'amenaza' && !(SESSION && SESSION.active) && !(await prepAmenaza())) return;
   BUSY = true; $('#newBtn').disabled = true;
   const repaso = kind === 'repaso';
   setStatus(repaso ? 'Buscando un error para repasar…' : kind === 'focus' ? 'Buscando una posición…' : 'Buscando una posición…', true);
@@ -96,7 +119,8 @@ async function newExercise(){
                  : '<div class="ball spin"></div><b>Preparando el combate…</b><p>Jugando partidas internas hasta dar con una posición en la que equivocarse cueste.</p>');
   $('#resultCard').style.display='none';
   try {
-    const k2 = kind === 'focus' ? (FOCUS ? 'focus:' + FOCUS : 'focus') : kind;
+    // punto débil: el de ahora (lo elige el servidor); «contra amenazas» son posiciones normales contra esos equipos
+    const k2 = kind === 'focus' ? (SESSION && SESSION.active && FOCUS ? 'focus:' + FOCUS : 'focus') : kind === 'amenaza' ? 'mixto' : kind;
     if (kind === 'focus') { setStatus('Buscando una posición en la que importe lo que quieres entrenar…', true); }
     const r = repaso ? await api('/api/review_next', {})
                      : await api('/api/new', {team:$('#team').value, rival: rivalFor(), kind: k2, realistic: OPT.realistic});

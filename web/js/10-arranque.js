@@ -10,6 +10,7 @@ async function loadHistory(){
       html += `<div class="chip rt"><div class="big"><b>${rt.general.r}</b><span>rating</span></div>${wk(rt.general.week).trim()}</div>`;
     }
     $('#hist').innerHTML = html;
+    $('#repasoCnt').textContent = rp.pendientes || '';
 
   } catch(e){}
 }

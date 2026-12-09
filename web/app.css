@@ -995,9 +995,6 @@ body:not(.home) main:has(>section>#fieldCard[style*="none"])>aside{display:none}
 .hline{display:flex;flex-wrap:wrap;gap:8px 26px;align-items:baseline;margin:16px 2px 4px;color:var(--muted);font-size:14px}
 .hline b{color:var(--ink);font-size:16px}.hline .cnt{font:600 22px/1 var(--display);color:var(--gold)}
 .hline em{font-style:normal;font-weight:700}.hline em.up{color:var(--good)}.hline em.down{color:var(--bad)}
-.libre{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
-.libre summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:14px}
-.libre-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .navmini{margin-top:6px}
 .navmini .nav{font-size:12.5px;opacity:.75}
 .eqsel{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin-bottom:10px}

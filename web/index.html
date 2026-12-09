@@ -22,9 +22,19 @@
   <nav id="rail" aria-label="Modos">
     <button class="brand" type="button" title="Volver al inicio" aria-label="RooBot: volver al inicio"><div class="ball"></div><div><h1>Roo<span>Bot</span></h1><small>Champions · __REGULACION__</small></div></button>
     <button class="nav" data-kind="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>Entrenar</button>
+    <div class="navgrp"><p>Entrenamiento libre</p>
+    <button class="nav" data-kind="posiciones"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l10 10M4 4h4M4 4v4M20 4L10 14M20 4h-4M20 4v4M8 16l-4 4M16 16l4 4M7 13l4 4M17 13l-4 4"/></svg>Posiciones</button>
+    <button class="nav" data-kind="preview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Team preview</button>
+    <button class="nav" data-kind="repaso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4"/></svg>Repasar errores<span class="cnt" id="repasoCnt"></span></button>
+    <button class="nav" data-kind="focus"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8"/></svg>Punto débil</button>
+    <button class="nav" data-kind="amenaza"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M12 8v5M12 16v.5"/></svg>Contra amenazas</button>
+    <button class="nav" data-kind="quiz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 13h6l-1 8 8-10h-6z"/></svg>Velocidades y daños</button>
+    </div>
+    <div class="navgrp"><p>Tu juego</p>
     <button class="nav" data-kind="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>Tus partidas</button>
     <button class="nav" data-kind="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h4"/></svg>Mi equipo</button>
     <button class="nav" data-kind="progreso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Mi progreso</button>
+    </div>
     <div id="navMore" class="navmini"></div>
     <div id="hist"></div>
   </nav>
@@ -40,7 +50,7 @@
     <option value="medio">Medio juego</option><option value="final">Final (2 vs 2)</option>
     <option value="preview">Team preview (elige leads)</option>
     <option value="repaso">🔁 Repasar mis errores</option>
-    <option value="focus">🎯 Entrenar mi punto débil</option>
+    <option value="focus">🎯 Entrenar mi punto débil</option><option value="amenaza">🛡 Contra mis amenazas</option>
     <option value="quiz">⚡ Velocidades y daños</option>
     <option value="replay">📼 Analizar partida</option>
     <option value="plan">Mi equipo</option>
