@@ -70,6 +70,8 @@ function toggleTP(i){
   if (TP.result || BUSY) return;
   const k = TP.sel.indexOf(i);
   if (k >= 0) TP.sel.splice(k, 1); else if (TP.sel.length < 4) TP.sel.push(i);
+  // con tus 4 elegidos, la app ya va simulando tu selección con tu lead: al confirmar, la nota sale al momento
+  if (TP.sel.length === 4) api('/api/preview_hint', {id: TP.id, sel: TP.sel}).catch(() => {});
   drawTP(); drawTPControls();
 }
 function drawTPControls(){
@@ -134,7 +136,10 @@ function showTPResultFull(r){
   sessionRecord({points: r.points, tone: r.tone});
   $('#resultCard').style.display = 'block';
   const box = $('#result'); box.style.display = 'block';
-  let h = verdictHTML(r, `Ganas el ${Math.round(r.mine.win * 100)} % de las partidas simuladas`);
+  const pc = x => Math.round(x * 100);
+  const sub = `Ganas el ${pc(r.mine.win)} % de las partidas simuladas` + (r.bestStats && pc(r.bestStats.win) !== pc(r.mine.win) && r.bestLabel ? ` · con la mejor, el ${pc(r.bestStats.win)} %` : '') +
+    (r.tandas > 1 ? ` (media de ${r.tandas} tandas, con tu lead)` : '');
+  let h = verdictHTML(r, sub);
   const bo = r.ranking.find(o => o.best), mo = r.ranking.find(o => o.mine);
   if (bo && mo && !mo.best) h += `<div class="vplays"><div class="vp best"><span>Mejor selección</span>${esc(bo.label)}</div><div class="vp"><span>La tuya</span>${esc(mo.label)}</div></div>`;
   h += reviewHTML(r.review);

@@ -87,6 +87,15 @@ Se abre en tu navegador (http://127.0.0.1:8765, sólo accesible desde tu PC). Tu
 
 **Reloj de torneo** (v41): como en el juego, **45 s por turno** en las posiciones y **90 s en el team preview**. Si se acaba, pasa lo mismo que en el juego: quien no había elegido usa su primer movimiento (en el team preview se completan tus 4 con los primeros de tu equipo) y se corrige igual. Pulsa la barra del reloj para apagarlo y «⏱ Reloj apagado» para encenderlo (se recuerda en `logs\ajustes.json`).
 
+**Team preview completo** (v45): eliges tus 4 y los 2 primeros salen de lead. La nota mezcla el turno 1 de tu lead (40 %), las partidas simuladas de tus 4 (40 %) y cómo cubren a los que suele traer el rival (20 %). Cómo se calcula:
+- Primero, una tanda de unas 32 partidas por cada grupo de 4, para cribar.
+- Mientras piensas, las 3 mejores opciones se vuelven a simular con **4 tandas** y **cada una con su lead**.
+- En cuanto eliges tus 4, aún sin confirmar, se simula tu selección igual, con tu lead.
+
+Así la nota no depende de una tanda con suerte ni de un lead que no elegiste, y al confirmar sale al momento. El resultado dice qué porcentaje de partidas ganas tú y cuál gana la mejor selección. Las partidas se guardan por pareja del rival, así que en la partida 2 y 3 del Bo3 se usan bien aunque cambie su lead más probable.
+
+**Sin esperar al team preview** (v45): mientras resuelves uno, la app ya calcula el siguiente en segundo plano (contra otro rival del metajuego), así que «Nuevo team preview» sale al momento. En la sesión de hoy, el team preview se calcula mientras haces los bloques anteriores. Sólo se espera la primera vez que entras en «Team preview» desde «Entrenamiento libre». Lo que se calcula en segundo plano se aparta en cuanto esperas otra cosa.
+
 **Bo3 en el team preview** (v41): al acabar un team preview completo, «Partida 2 del Bo3 ▸» repite contra el mismo rival y te dice qué trajo y con qué lead abrió en la anterior (y luego la 3). Lo que trajo sale de su modelo; en la siguiente partida es más probable que repita (su lead anterior cuenta el doble), pero puede cambiar. Es una estimación, no un rival concreto.
 
 **Pantalla de la posición** (v37): los botones de movimiento llevan el color y el icono de su tipo (los iconos están en `web\img\tipos`; no se suben a git, como los sprites: si faltan, se ve un dibujo sencillo). Sobre el campo se ve el clima (lluvia, sol, arena, nieve), el terreno (un brillo del color del campo) y el Espacio Raro. Con la pantalla ancha (p. ej. 1920 px) los dos Pokémon se eligen uno al lado del otro; en pantallas más estrechas, uno debajo del otro. El veredicto muestra tu jugada junto a la mejor, el «Por qué» y el botón **Siguiente** (o pulsa **Intro**). Nada más: las tablas de detalle se quitaron en la v42.

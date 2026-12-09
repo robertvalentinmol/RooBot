@@ -38,7 +38,7 @@ function startSession(h, w, amenaza){
     amenaza.elegido = amenaza.equipos[Math.floor(Math.random() * amenaza.equipos.length)];
     api('/api/preparar', {team, kinds: ['mixto'], rival: amenaza.elegido}).catch(() => {});
   }
-  api('/api/preparar', {team, kinds: ['mixto']}).catch(() => {});
+  api('/api/preparar', {team, kinds: ['mixto', 'preview']}).catch(() => {});   // y el team preview entero, en segundo plano
   showSessionCard(false);
   sessionNext();
 }

@@ -39,7 +39,7 @@ from .veredicto import LOSS_ERROR
 from . import sprites
 
 WEB = ROOT / "web"
-APP_VERSION = "44"
+APP_VERSION = "45"
 
 
 def toid(s: str) -> str:
@@ -355,6 +355,8 @@ class App:
         self._siguiente: Dict[Any, Dict[str, Any]] = {}   # las próximas posiciones, ya generadas
         self._gen_lock = threading.Lock()                 # generar en segundo plano, de una en una
         self._quiz_listas: Dict[Any, Dict[str, Any]] = {}  # la próxima pregunta de velocidades, ya hecha
+        self._pv_sig: Dict[Any, Dict[str, Any]] = {}       # el próximo team preview, calculado en segundo plano
+        self._pv_activos = 0                                # team previews que estás esperando (los de fondo se apartan)
         self._fg = 0                                      # peticiones en primer plano (tú esperando)
         self._fg_cv = threading.Condition()
 
@@ -533,13 +535,16 @@ class App:
         quiz = "quiz" in kinds and (my_team, "", "mix") not in self._quiz_listas
         if quiz:
             self._quiz_preparar((my_team, "", "mix"))
+        preview = "preview" in kinds and (my_team, "", True) not in self._pv_sig
+        if preview:
+            threading.Thread(target=self._preparar_preview, args=(my_team, "", True), daemon=True).start()
 
         def run():
             for c in claves:
                 self._preparar_siguiente(c)
         if claves:
             run() if _sync else threading.Thread(target=run, daemon=True).start()
-        return {"preparando": [c[2] for c in claves] + (["quiz"] if quiz else [])}
+        return {"preparando": [c[2] for c in claves] + (["quiz"] if quiz else []) + (["preview"] if preview else [])}
 
     def _focus_position(self, my_team: str, rival: str, kind: str, realistic: bool) -> Dict[str, Any]:
         """Ejercicios dirigidos: posiciones en las que importa esa categoría (o tu punto más débil)."""
@@ -988,7 +993,8 @@ class App:
         if item["tipo"] == "preview":
             return self._start_preview(item["ours"], item["theirs"], item["my_team"], item["rival_file"],
                                        item.get("realistic", False),
-                                       setup=item["setup"], vals=item["vals"], review=item, rolls=item.get("rolls"))
+                                       setup=item["setup"], vals=item["vals"], review=item, rolls=item.get("rolls"),
+                                       ref=item.get("ref"))
         return self._present(item["pos"], item["ours"], item["theirs"], item["my_team"], item["rival_file"],
                              item.get("realistic", False), review=item)
 
@@ -1879,12 +1885,57 @@ class App:
         return rival if rival else random.choice(candidates)["path"]
 
     def preview_new(self, my_team: str, rival: str, realistic: bool = False) -> Dict[str, Any]:
+        e = self._tomar_preview((my_team, rival, bool(realistic)))
+        if e is not None:                          # ya estaba preparado (o a medias): sale al momento
+            self._cancelar_previews(e)
+            e["t0"] = time.time()
+            if e["ref_event"].is_set():            # y ya se puede ir preparando el siguiente
+                threading.Thread(target=self._preparar_preview, args=(my_team, rival, bool(realistic)), daemon=True).start()
+            return self._preview_out(self._register(e), e, None)
         ours = self._read_team(my_team)
         rival_file = self._pick_rival(my_team, rival)
         theirs = self._read_team(rival_file)
         if len(ours) < 4 or len(theirs) < 4:
             raise ValueError("Hacen falta equipos de al menos 4 Pokémon")
-        return self._start_preview(ours, theirs, my_team, rival_file, realistic)
+        return self._start_preview(ours, theirs, my_team, rival_file, realistic, pedido=rival)
+
+    # ------------------------------------------------------------------ el siguiente team preview, preparado
+    def _tomar_preview(self, clave) -> Optional[Dict[str, Any]]:
+        """El team preview preparado en segundo plano con esos ajustes (equipo, rival pedido, realista), si lo hay.
+        Si aún se está calculando, deja de apartarse: desde ahora es lo que esperas."""
+        e = self._pv_sig.pop(clave, None)
+        if e is None or e["cancel"] or e["error"]:
+            return None
+        with self._fg_cv:
+            e["fondo"] = False
+            self._fg_cv.notify_all()
+        return e
+
+    def _preparar_preview(self, my_team: str, rival: str, realistic: bool = True) -> None:
+        """Calcula un team preview entero en segundo plano (mientras haces otra cosa), apartándose en cuanto esperas
+        algo. Sólo se guarda uno: el de los últimos ajustes."""
+        clave = (my_team, rival, bool(realistic))
+        if clave in self._pv_sig:
+            return
+        try:
+            ours = self._read_team(my_team)
+            rival_file = self._pick_rival(my_team, rival)
+            theirs = self._read_team(rival_file)
+            if len(ours) < 4 or len(theirs) < 4:
+                return
+            e, tasks = self._preview_entry(ours, theirs, my_team, rival_file, realistic)
+        except Exception:
+            return
+        e["fondo"], e["pedido"] = True, rival
+        for viejo in self._pv_sig.values():
+            viejo["cancel"] = True
+        self._pv_sig = {clave: e}
+        self._compute_preview(e, tasks)
+
+    def _cancelar_previews(self, salvo=None) -> None:
+        for e in self.positions.values():          # cancelar cálculos de ejercicios anteriores
+            if e.get("kind") == "preview" and e is not salvo:
+                e["cancel"] = True
 
     def preview_bo3(self, pid: str) -> Dict[str, Any]:
         """Partida 2 (o 3) del Bo3 contra el mismo rival: te dice qué trajo y con qué lead abrió en la anterior.
@@ -1911,7 +1962,7 @@ class App:
         nuevo.sort(key=lambda r: -r["p"])
         setup = dict(e["setup"], rivalLeads=nuevo)
         out = self._start_preview(e["orig_ours"], e["orig_theirs"], e["my_team"], e["rival_file"], e.get("realistic", False),
-                                  setup=setup, vals=e["vals"], rolls=e["rolls"])
+                                  setup=setup, vals=e["vals"], rolls=e["rolls"], ref=e.get("ref"))
         visto = {"juego": juego - 1, "lead": [Th[i]["name"] for i in rev["order"][:2]], "atras": [Th[i]["name"] for i in rev["order"][2:4]]}
         historial = e.get("bo3_hist", []) + [visto]
         nuevo_e = self.positions[out["id"]]
@@ -1921,8 +1972,22 @@ class App:
 
     ROLL_WEIGHT = 4      # una tarea de partidas enteras pesa como 4 de turno 1 en la barra de progreso
 
+    REF_SEMILLAS = (17, 1017, 2017, 3017)   # la nota: tu selección y las mejores, con 4 tandas de partidas y su lead
+    REF_TOP = 3                             # cuántas de las mejores se afinan mientras piensas
+    PV_PARTIDAS = 32                        # partidas simuladas por tanda (repartidas entre los leads del rival)
+
     def _start_preview(self, ours, theirs, my_team, rival_file, realistic, setup=None, vals=None, review=None,
-                       rolls=None):
+                       rolls=None, ref=None, pedido=None):
+        e, tasks = self._preview_entry(ours, theirs, my_team, rival_file, realistic, setup=setup, vals=vals,
+                                       review=review, rolls=rolls, ref=ref)
+        e["pedido"] = pedido
+        self._cancelar_previews()
+        pid = self._register(e)
+        self._lanzar_preview(e, tasks)
+        return self._preview_out(pid, e, review)
+
+    def _preview_entry(self, ours, theirs, my_team, rival_file, realistic, setup=None, vals=None, review=None,
+                       rolls=None, ref=None):
         if setup is None or "bring" not in setup:
             work_theirs = setup["sets"]["theirs"] if setup else theirs
             if realistic and setup is None:   # sólo su hoja: SP y naturalezas estimados
@@ -1934,70 +1999,167 @@ class App:
                 setup = fresh
             else:   # repaso guardado antes de existir la selección de 4
                 setup = dict(setup, bring=fresh["bring"])
-        for e in self.positions.values():          # cancelar cálculos de ejercicios anteriores
-            if e.get("kind") == "preview":
-                e["cancel"] = True
         tasks = [] if vals else [("lead", _k(p["pair"]), _k(r["pair"]), p["order"], r["order"])
                                  for r in setup["rivalLeads"] for p in setup["myPairs"]]
         if not rolls:
             tasks += [("roll", _k(b["set"]), b["order"]) for b in setup["bring"]]
+        tasks.sort(key=lambda t: t[0] != "roll")   # primero las partidas enteras (más largas)
         weight = sum(self.ROLL_WEIGHT if t[0] == "roll" else 1 for t in tasks)
+        w_ref = self.REF_TOP * len(self.REF_SEMILLAS) * self.ROLL_WEIGHT   # lo que se afina después (como mucho)
         entry = {"kind": "preview", "setup": setup, "vals": dict(vals or {}), "rolls": dict(rolls or {}), "done": 0,
-                 "total": weight or 1, "t0": time.time(), "rival": Path(rival_file).stem,
+                 "total": weight + w_ref, "t0": time.time(), "rival": Path(rival_file).stem,
                  "ours": setup["sets"]["ours"], "theirs": setup["sets"]["theirs"], "event": threading.Event(),
-                 "cancel": False, "error": None, "realistic": realistic, "my_team": my_team,
+                 "ref_event": threading.Event(), "ref": {k: dict(v) for k, v in (ref or {}).items()}, "ref_lock": threading.Lock(),
+                 "cancel": False, "error": None, "realistic": realistic, "my_team": my_team, "fondo": False,
                  "rival_file": rival_file, "orig_ours": ours, "orig_theirs": theirs,
                  "review_id": review["id"] if review else None}
-        pid = self._register(entry)
-        if tasks:
-            # primero las partidas enteras (más largas), repartidas entre todos los motores
-            tasks.sort(key=lambda t: t[0] != "roll")
-            threading.Thread(target=self._compute_preview, args=(entry, tasks), daemon=True).start()
-        else:
-            entry["done"] = entry["total"]
-            entry["event"].set()
-        return {"id": pid, "kind": "preview", "rival": self.nombre_equipo(rival_file), "ours": setup["ours"], "theirs": setup["theirs"],
-                "total": entry["total"], "realistic": realistic, "review": self._review_info(review)}
+        return entry, tasks
 
-    def _compute_preview(self, entry: Dict[str, Any], tasks) -> None:
+    def _lanzar_preview(self, entry, tasks) -> None:
+        threading.Thread(target=self._compute_preview, args=(entry, tasks), daemon=True).start()
+
+    def _preview_out(self, pid, entry, review) -> Dict[str, Any]:
+        setup = entry["setup"]
+        return {"id": pid, "kind": "preview", "rival": self.nombre_equipo(entry["rival_file"]), "ours": setup["ours"],
+                "theirs": setup["theirs"], "total": entry["total"], "realistic": entry["realistic"],
+                "review": self._review_info(review)}
+
+    # ------------------------------------------------------------------ cálculo del team preview
+    @staticmethod
+    def _por_rival(v, i, r):
+        """(victorias, margen) de una tanda contra un lead del rival. Se busca por su pareja: así sirve aunque el
+        Bo3 reordene los leads. Los repasos de antes de la v45 sólo tienen la lista, en el orden de entonces."""
+        por = v.get("por")
+        if por and _k(r["pair"]) in por:
+            return por[_k(r["pair"])]
+        return v["wr"][i], v["margin"][i]
+
+    @staticmethod
+    def _juego_ref(R, tandas):
+        """Media de varias tandas: (victorias, valor de partida) ponderados por lo que suele traer el rival."""
+        ws, gs = [], []
+        for v in tandas:
+            w = sum(r["p"] * v["por"][_k(r["pair"])][0] for r in R)
+            m = sum(r["p"] * v["por"][_k(r["pair"])][1] for r in R)
+            ws.append(w)
+            gs.append(0.5 * (2 * w - 1) + 0.5 * m)
+        return sum(ws) / len(ws), sum(gs) / len(gs)
+
+    @staticmethod
+    def _orden(setup, S, L) -> List[int]:
+        """Tus 4 con ese lead delante (los de atrás, en el orden de siempre de ese grupo)."""
+        base = next((b["order"] for b in setup["bring"] if _k(b["set"]) == _k(S)), list(S))
+        return list(L) + [x for x in base if x not in L]
+
+    def _ceder_preview(self, entry) -> None:
+        """Un team preview preparado en segundo plano se aparta mientras esperas otra cosa (o calculas otro)."""
+        with self._fg_cv:
+            while entry.get("fondo") and not entry["cancel"] and (self._fg > 0 or self._pv_activos > 0):
+                self._fg_cv.wait(1.0)
+
+    def _trabajar(self, entry, tasks) -> None:
+        """Reparte las tareas entre los motores. Guarda las partidas por pareja del rival."""
         engines = self.pool.engines
         n = len(engines)
         K, seeds = 6, 4
-
         R = entry["setup"]["rivalLeads"]
-        n_games = 32
-        games = [max(6, round(n_games * r["p"])) for r in R]
+        games = [max(6, round(self.PV_PARTIDAS * r["p"])) for r in R]
+        rivals = [r["order"] for r in R]
+        errores = []
+
+        def por(v):
+            return {_k(r["pair"]): [v["wr"][0][i], v["margin"][0][i]] for i, r in enumerate(R)}
 
         def work(eng, chunk):
-            for t in chunk:
-                if entry["cancel"]:
-                    return
-                if t[0] == "roll":
-                    _, sk, order = t
-                    v = eng.call("bring_rollouts", ours=entry["ours"], theirs=entry["theirs"], selections=[order],
-                                 rivals=[r["order"] for r in R], games=games, seed0=17)
-                    entry["rolls"][sk] = {"wr": v["wr"][0], "margin": v["margin"][0], "order": order}
-                    entry["done"] += self.ROLL_WEIGHT
+            try:
+                for t in chunk:
+                    self._ceder_preview(entry)
+                    if entry["cancel"]:
+                        return
+                    if t[0] == "roll":
+                        _, sk, order = t
+                        v = eng.call("bring_rollouts", ours=entry["ours"], theirs=entry["theirs"], selections=[order],
+                                     rivals=rivals, games=games, seed0=17)
+                        entry["rolls"][sk] = {"wr": v["wr"][0], "margin": v["margin"][0], "order": order, "por": por(v)}
+                        entry["done"] += self.ROLL_WEIGHT
+                    elif t[0] == "ref":
+                        _, ok, order, seed = t
+                        v = eng.call("bring_rollouts", ours=entry["ours"], theirs=entry["theirs"], selections=[order],
+                                     rivals=rivals, games=games, seed0=seed)
+                        entry["ref"].setdefault(ok, {})[seed] = {"por": por(v)}
+                        entry["done"] += self.ROLL_WEIGHT
+                    else:
+                        _, mk, rk, mo, ro = t
+                        v = eng.call("lead_value", ours=entry["ours"], theirs=entry["theirs"], oursOrder=mo, theirsOrder=ro,
+                                     K=K, Kopp=K, seeds=seeds)
+                        entry["vals"].setdefault(mk, {})[rk] = v["value"]
+                        entry["done"] += 1
+            except Exception as e:
+                errores.append(e)
+        hilos = [threading.Thread(target=work, args=(engines[i], tasks[i::n]), daemon=True) for i in range(n)]
+        for h in hilos:
+            h.start()
+        for h in hilos:
+            h.join()
+        if errores:
+            raise errores[0]
+
+    def _tareas_ref(self, entry, opciones) -> List[Any]:
+        """Las tandas que faltan para afinar esas opciones (la 1.ª, si su lead es el de siempre, ya está hecha)."""
+        setup, tareas = entry["setup"], []
+        for o in opciones:
+            ok, order = f"{o['sk']}|{o['lk']}", self._orden(setup, o["S"], o["L"])
+            hechas = entry["ref"].setdefault(ok, {})
+            for seed in self.REF_SEMILLAS:
+                if seed in hechas:
                     continue
-                _, mk, rk, mo, ro = t
-                v = eng.call("lead_value", ours=entry["ours"], theirs=entry["theirs"], oursOrder=mo, theirsOrder=ro,
-                             K=K, Kopp=K, seeds=seeds)
-                entry["vals"].setdefault(mk, {})[rk] = v["value"]
-                entry["done"] += 1
+                base = entry["rolls"].get(o["sk"])
+                if seed == 17 and base and base.get("por") and list(base.get("order") or []) == order:
+                    hechas[seed] = {"por": base["por"]}
+                    continue
+                tareas.append(("ref", ok, order, seed))
+        return tareas
+
+    def _compute_preview(self, entry: Dict[str, Any], tasks) -> None:
+        """1) el turno 1 de cada lead y una tanda de partidas por grupo de 4; 2) mientras piensas, más tandas para
+        las mejores opciones, cada una con su lead (para que la nota no dependa de una tanda con suerte)."""
+        primer_plano = not entry.get("fondo")
+        if primer_plano:
+            with self._fg_cv:
+                self._pv_activos += 1
         try:
-            futs = [self.pool.exec.submit(work, engines[i], tasks[i::n]) for i in range(n)]
-            for f in futs:
-                f.result()
+            self._trabajar(entry, tasks)
         except Exception as e:
             entry["error"] = str(e).splitlines()[0][:300]
         finally:
             entry["event"].set()
+        try:
+            if not entry["error"] and not entry["cancel"]:
+                sc = self._selection_scores(entry["setup"], entry["vals"], entry["rolls"])
+                top = sc["options"][:self.REF_TOP]
+                tareas = self._tareas_ref(entry, top)
+                entry["done"] += self.REF_TOP * len(self.REF_SEMILLAS) * self.ROLL_WEIGHT - len(tareas) * self.ROLL_WEIGHT
+                self._trabajar(entry, tareas)
+        except Exception:
+            pass                                    # si falla, la nota se calcula como antes
+        finally:
+            entry["done"] = entry["total"]
+            entry["ref_event"].set()
+            if primer_plano:
+                with self._fg_cv:
+                    self._pv_activos -= 1
+                    self._fg_cv.notify_all()
+        # el siguiente, mientras haces éste (no en repasos ni en el Bo3, ni si ya era uno preparado)
+        if not entry.get("review_id") and not entry.get("bo3_game") and entry.get("pedido") is not None \
+                and not entry.get("fondo") and not entry["cancel"] and not entry["error"]:
+            threading.Thread(target=self._preparar_preview, args=(entry["my_team"], entry["pedido"], entry["realistic"]),
+                             daemon=True).start()
 
     def preview_progress(self, pid: str) -> Dict[str, Any]:
         e = self.positions.get(pid)
         if not e or e.get("kind") != "preview":
             return {"done": 0, "total": 0}
-        return {"done": e["done"], "total": e["total"], "ready": e["event"].is_set()}
+        return {"done": e["done"], "total": e["total"], "ready": e.get("ref_event", e["event"]).is_set()}
 
     def preview_eval(self, pid: str, pair: List[int]) -> Dict[str, Any]:
         e = self.positions.get(pid)
@@ -2080,9 +2242,10 @@ class App:
         """Puntúa las 90 opciones (4 de 6 × lead) contra lo que suele traer el rival."""
         R, Th = setup["rivalLeads"], setup["theirs"]
         leadv = {k: sum(r["p"] * vals[k][_k(r["pair"])] for r in R) for k in vals}
-        winp = {k: sum(r["p"] * v["wr"][i] for i, r in enumerate(R)) for k, v in rolls.items()}
+        winp = {k: sum(r["p"] * cls._por_rival(v, i, r)[0] for i, r in enumerate(R)) for k, v in rolls.items()}
         # partida: victorias y margen final de las partidas simuladas (el margen reduce el ruido)
-        game = {k: 0.5 * (2 * winp[k] - 1) + 0.5 * sum(r["p"] * v["margin"][i] for i, r in enumerate(R)) for k, v in rolls.items()}
+        game = {k: 0.5 * (2 * winp[k] - 1) + 0.5 * sum(r["p"] * cls._por_rival(v, i, r)[1] for i, r in enumerate(R))
+                for k, v in rolls.items()}
         D = duel_matrix(setup["table"])
         presence = [sum(r["p"] for r in R if j in r["order"]) for j in range(len(Th))]
         pw = sum(presence) or 1.0
@@ -2102,6 +2265,83 @@ class App:
         options.sort(key=lambda o: -o["total"])
         return {"options": options, "leadv": leadv, "winp": winp, "game": game, "cover": cover, "D": D, "presence": presence}
 
+    @classmethod
+    def _afinar(cls, options, leadv, cover, winp, game, R, ref, mine):
+        """La nota con las tandas afinadas: las opciones con todas sus tandas (cada una con su lead) usan la media;
+        la mejor se elige entre ellas. Sin tandas afinadas queda como antes (una tanda por grupo de 4).
+        Devuelve (mejor, la tuya, pérdida) y deja en cada opción su «win», «game» y «total»."""
+        wl, wg, wc = cls.SEL_W
+        for o in options:
+            res = ref.get(f"{o['sk']}|{o['lk']}") or {}
+            if len(res) >= len(cls.REF_SEMILLAS):
+                o["win"], o["game"] = cls._juego_ref(R, list(res.values()))
+                o["total"] = wl * leadv[o["lk"]] + wg * o["game"] + wc * cover[o["sk"]]
+                o["fino"] = True
+            else:
+                o["win"], o["game"] = winp[o["sk"]], game[o["sk"]]
+        options.sort(key=lambda o: -o["total"])
+        finos = [o for o in options if o.get("fino") and o is not mine]
+        cands = finos + [mine] if mine.get("fino") and finos else options
+        best = max(cands, key=lambda o: o["total"])
+        return best, mine, max(0.0, best["total"] - mine["total"])
+
+    def _afinar_la_tuya(self, e, mine) -> None:
+        """Las tandas que falten de tu selección, con tu lead. Se piden en cuanto eliges tus 4 (preview_hint), así
+        que al confirmar normalmente ya están; si no, se terminan entonces (unos segundos)."""
+        with e.setdefault("ref_lock", threading.Lock()):
+            tareas = self._tareas_ref(e, [mine])
+            if not tareas:
+                return
+            try:
+                with self._primer_plano():
+                    self._trabajar(e, tareas)
+            except Exception:
+                pass
+
+    def _detalles_lead(self, e, keys) -> None:
+        """El detalle del turno 1 (para el «por qué») de esos leads contra el lead más probable del rival."""
+        setup = e["setup"]
+        top = setup["rivalLeads"][0]
+        order_of = {_k(p["pair"]): p["order"] for p in setup["myPairs"]}
+        with e.setdefault("det_lock", threading.Lock()):
+            e.setdefault("details", {})
+            need = [k for k in dict.fromkeys(keys) if k not in e["details"]]
+            engs = self.pool.engines
+            futs = {k: self.pool.exec.submit(engs[i % len(engs)].call, "lead_detail", ours=e["ours"], theirs=e["theirs"],
+                                             oursOrder=order_of[k], theirsOrder=top["order"], K=6, Kopp=6, seeds=4)
+                    for i, k in enumerate(need)}
+            for k, f in futs.items():
+                try:
+                    e["details"][k] = f.result()
+                except Exception:
+                    e["details"][k] = None
+
+    def preview_hint(self, pid: str, sel: List[int]) -> Dict[str, Any]:
+        """Ya has elegido tus 4 (aún sin confirmar): se simula tu selección con tu lead mientras te lo piensas."""
+        e = self.positions.get(pid)
+        if not e or e.get("kind") != "preview" or len(sel) != 4 or len(set(sel)) != 4:
+            return {"ok": False}
+
+        def run():
+            e["event"].wait(900)
+            if e["error"] or e["cancel"]:
+                return
+            sc = self._selection_scores(e["setup"], e["vals"], e["rolls"])
+            mS, mL = sorted(sel), sel[:2]
+            o = next((o for o in sc["options"] if o["sk"] == _k(mS) and o["lk"] == _k(mL)), None)
+            if not o:
+                return
+            self._afinar_la_tuya(e, o)
+            e["ref_event"].wait(300)
+            sc = self._selection_scores(e["setup"], e["vals"], e["rolls"])      # la mejor, ya afinada
+            o = next(x for x in sc["options"] if x["sk"] == _k(mS) and x["lk"] == _k(mL))
+            best, _, _ = self._afinar(sc["options"], sc["leadv"], sc["cover"], sc["winp"], sc["game"],
+                                      e["setup"]["rivalLeads"], e.get("ref") or {}, o)
+            with self._primer_plano():
+                self._detalles_lead(e, [best["lk"], o["lk"]])
+        threading.Thread(target=run, daemon=True).start()
+        return {"ok": True}
+
     def _preview_eval_full(self, e, sel: List[int]) -> Dict[str, Any]:
         """Team preview completo: tus 4 y tu lead contra lo que suele traer el rival."""
         secs = time.time() - e["t0"]
@@ -2112,11 +2352,15 @@ class App:
         R, O, Th = setup["rivalLeads"], setup["ours"], setup["theirs"]
         sc = self._selection_scores(setup, vals, rolls)
         options, leadv, winp, game, cover, D, presence = (sc[k] for k in ("options", "leadv", "winp", "game", "cover", "D", "presence"))
+        tots = sorted((o["total"] for o in options), reverse=True)     # para la dificultad: con la criba, como siempre
         W_LEAD, W_GAME, W_COVER = self.SEL_W
         mS, mL = sorted(sel), sel[:2]
         mine = next(o for o in options if o["sk"] == _k(mS) and o["lk"] == _k(mL))
-        best = options[0]
-        loss = max(0.0, best["total"] - mine["total"])
+        e.get("ref_event", e["event"]).wait(300)       # lo que se afinaba mientras pensabas
+        self._afinar_la_tuya(e, mine)
+        best, mine, loss = self._afinar(options, leadv, cover, winp, game, R, e.get("ref") or {}, mine)
+        winp = dict(winp, **{mine["sk"]: mine["win"]})
+        winp[best["sk"]] = best["win"]
         pts = round(100 * max(0.0, 1 - loss / 0.4))
         if loss < 0.04:
             verdict, pts, tone = "Selección correcta: de las mejores contra este rival", max(pts, 90), "good"
@@ -2132,20 +2376,7 @@ class App:
         # el detalle de los leads (turno 1) con las explicaciones de siempre
         severe = {k: sum(r["p"] * sum(1 for f in r["pair"] for m in [int(x) for x in k.split("-")]
                                       if setup["table"]["thr"][m][f] >= 0.5) for r in R) for k in leadv}
-        top = R[0]
-        order_of = {_k(p["pair"]): p["order"] for p in setup["myPairs"]}
-        e.setdefault("details", {})
-        need = [k for k in {best["lk"], mine["lk"]} if k not in e["details"]]
-        engs = self.pool.engines
-        futs = {k: self.pool.exec.submit(engs[i % len(engs)].call, "lead_detail", ours=e["ours"], theirs=e["theirs"],
-                                         oursOrder=order_of[k], theirsOrder=top["order"],
-                                         K=6, Kopp=6, seeds=4)
-                for i, k in enumerate(need)}
-        for k, f in futs.items():
-            try:
-                e["details"][k] = f.result()
-            except Exception:
-                e["details"][k] = None
+        self._detalles_lead(e, [best["lk"], mine["lk"]])
         try:
             why_lead = explain_best(setup, leadv, severe, mine["lk"], best["lk"], e["details"].get(best["lk"]),
                                     e["details"].get(mine["lk"])) if mine["lk"] != best["lk"] else \
@@ -2157,27 +2388,31 @@ class App:
         ranking = []
         for i, o in enumerate(options):
             if i < 10 or o is mine:
-                ranking.append({"rank": i + 1, "label": label(o), "lead": round(leadv[o["lk"]], 3), "win": round(winp[o["sk"]], 3),
-                                "game": round(game[o["sk"]], 3), "cover": round(cover[o["sk"]], 3), "q": round(o["total"], 3), "mine": o is mine, "best": o is best,
+                ranking.append({"rank": i + 1, "label": label(o), "lead": round(leadv[o["lk"]], 3), "win": round(o["win"], 3),
+                                "game": round(o["game"], 3), "cover": round(cover[o["sk"]], 3), "q": round(o["total"], 3), "mine": o is mine, "best": o is best,
                                 "sel": o["L"] + [x for x in o["S"] if x not in o["L"]]})
         weak_m = selection_weaknesses(D, mS, presence)
         weak_b = selection_weaknesses(D, best["S"], presence)
+        def win_rival(o, n, r):          # contra ese lead del rival: la media de las tandas afinadas, si las hay
+            res = (e.get("ref") or {}).get(f"{o['sk']}|{o['lk']}") or {}
+            if o.get("fino") and res:
+                return sum(v["por"][_k(r["pair"])][0] for v in res.values()) / len(res)
+            return self._por_rival(rolls[o["sk"]], n, r)[0]
         rival_rows = [{"label": " + ".join(Th[i]["name"] for i in r["pair"]), "pair": r["pair"], "p": r["p"], "tags": r["tags"],
                        "back": [i for i in r["order"] if i not in r["pair"]],
                        "mine": round(vals[mine["lk"]][_k(r["pair"])], 3), "best": round(vals[best["lk"]][_k(r["pair"])], 3),
-                       "winMine": round(rolls[mine["sk"]]["wr"][n], 3), "winBest": round(rolls[best["sk"]]["wr"][n], 3)}
+                       "winMine": round(win_rival(mine, n, r), 3), "winBest": round(win_rival(best, n, r), 3)}
                       for n, r in enumerate(R)]
         self._log("preview", e["rival"], label(mine), label(best), pts, loss, secs)
         rating = None
         if not e.get("review_id") and not e.get("rated"):
             e["rated"] = True
-            tots = sorted((o["total"] for o in options), reverse=True)
             spread = tots[0] - tots[len(tots) // 4]          # lo que se pierde ya en el primer cuartil
             near = sum(1 for t in tots if tots[0] - t < 0.04)
             diff = 1000 + 1000 * max(0.0, min(1.0, spread / 0.3 - 0.05 * max(0, near - 2)))
             rating = self.rating.update("preview", diff, pts)
         review = self._after_eval({**e, "ours": e["orig_ours"], "theirs": e["orig_theirs"]}, tone, label(mine), label(best), loss,
-                                  {"tipo": "preview", "setup": setup, "vals": vals, "rolls": rolls})
+                                  {"tipo": "preview", "setup": setup, "vals": vals, "rolls": rolls, "ref": e.get("ref")})
         if e.get("review_id") and review is not None:
             e["review_done"] = True
         return {"full": True, "rating": rating, "review": review, "realistic": e.get("realistic", False),
@@ -2185,8 +2420,9 @@ class App:
                 "loss": round(loss, 3), "seconds": round(secs), "value": round(mine["total"], 3),
                 "why": why, "whyLead": why_lead, "ranking": ranking, "rivalLeads": rival_rows,
                 "best": best["L"] + [x for x in best["S"] if x not in best["L"]], "bestLabel": label(best),
-                "mine": {"lead": round(leadv[mine["lk"]], 3), "win": round(winp[mine["sk"]], 3), "cover": round(cover[mine["sk"]], 3)},
-                "bestStats": {"lead": round(leadv[best["lk"]], 3), "win": round(winp[best["sk"]], 3), "cover": round(cover[best["sk"]], 3)},
+                "mine": {"lead": round(leadv[mine["lk"]], 3), "win": round(mine["win"], 3), "cover": round(cover[mine["sk"]], 3)},
+                "bestStats": {"lead": round(leadv[best["lk"]], 3), "win": round(best["win"], 3), "cover": round(cover[best["sk"]], 3)},
+                "tandas": len(self.REF_SEMILLAS) if mine.get("fino") else 1,
                 "weights": {"lead": W_LEAD, "game": W_GAME, "cover": W_COVER},
                 "matrix": {"d": [[{"v": c["v"], "hu": c["hu"], "ht": c["ht"], "spd": c["spd"], "off": c["off"], "thr": c["thr"]}
                                   for c in row] for row in D], "presence": [round(p, 3) for p in presence],
@@ -2539,6 +2775,8 @@ def make_handler(app: App):
                         self._json(app.preview_new(body["team"], body.get("rival") or "", bool(body.get("realistic"))))
                 elif u.path == "/api/preview_bo3":
                     self._json(app.preview_bo3(body.get("id", "")))
+                elif u.path == "/api/preview_hint":
+                    self._json(app.preview_hint(body.get("id", ""), [int(x) for x in body.get("sel") or []]))
                 elif u.path == "/api/preview_eval":
                     self._json(app.preview_eval(body["id"], [int(x) for x in body["pair"]]))
                 elif u.path == "/api/evaluate":
