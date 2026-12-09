@@ -22,14 +22,13 @@ import os
 import time
 import zlib
 from collections import defaultdict
-from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import numpy as np
 
 from .rutas import ROOT
 from .regulacion import REG
-from .calibrar import (REPLAY_DIR, BANCO_EVAL, _index, all_bank_ids, fetch_log, guardadas, load_bank, rating_weight)
+from .calibrar import (BANCO_EVAL, _index, all_bank_ids, fetch_log, guardadas, load_bank, rating_weight)
 
 EXP = ROOT / "engine" / "experiencia.json"
 OUT = ROOT / "logs" / "calibracion" / "experiencia"
@@ -128,11 +127,6 @@ def extract(app, ids: List[str]):
 
 
 # ------------------------------------------------------------------ 2) aprender
-def _seg(starts, n):
-    ends = np.append(starts[1:], n)
-    return starts, ends
-
-
 def fit_clogit(X, starts, y, w, mask, l2=1.0, iters=25):
     """Logit condicional (softmax dentro de cada decisión) con L2, por Newton. mask: decisiones a usar."""
     sel = np.where(mask)[0]

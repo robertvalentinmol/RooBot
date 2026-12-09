@@ -1056,18 +1056,55 @@ option{color:var(--ink)}
   #homeCard>.hreplay{grid-area:replay}
   #homeCard .racha{flex-wrap:nowrap}
 }
-/* posición: el banquillo pasa a la columna derecha y el campo se ajusta para que los movimientos quepan sin bajar */
-@media (min-width:1700px) and (min-height:950px){
-  main{grid-template-columns:minmax(760px, calc((100vh - 610px) * 1.68)) minmax(380px,1fr)}
-  body.wide aside>#teambar{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);margin-bottom:18px;padding:14px 16px}
-}
-@media (min-width:1700px) and (min-height:950px){
-  #summary{flex-wrap:nowrap}
-  #summary .roo{flex:1 1 240px;min-width:0}
-  #summary .sumpick{flex:1 1 200px}
-  #summary>.row{flex:none;flex-wrap:nowrap}
-}
 /* sin campo (velocidades, fichas, progreso, analizar partida): fuera la columna del registro, el contenido a lo ancho */
 body:not(.home) main:has(>section>#fieldCard[style*="none"]){grid-template-columns:minmax(0,1fr) !important;grid-template-areas:"main" !important;max-width:1320px}
 body:not(.home) main:has(>section>#fieldCard[style*="none"])>aside{display:none}
 .eq-h{flex-wrap:wrap;gap:6px 12px}.eq-h .lnk{white-space:nowrap}
+
+/* =====================================================================
+   v38: pantallas anchas (≥1400 px): campo a la izquierda, movimientos y veredicto a la derecha,
+   para elegir sin desplazarse. El registro va debajo del campo.
+   ===================================================================== */
+@media (min-width:1400px){
+  body:not(.home) main{grid-template-columns:minmax(0, calc((100vh - 330px) * 1.68)) minmax(520px, 1fr);
+    grid-template-areas:"field ctrl" "log ctrl";max-width:1900px;row-gap:18px}
+  body:not(.home) main>section, body:not(.home) main>aside{display:contents}
+  body:not(.home) main .card + .card{margin-top:0}
+  #fieldCard{grid-area:field}
+  #sidepanel{grid-area:log}
+  #sidepanel #log{height:auto;min-height:140px;max-height:420px}
+  #controlsCard, #resultCard, #replayCard{grid-area:ctrl;align-self:start;position:sticky;top:108px;
+    max-height:calc(100vh - 128px);overflow:auto}
+  main:has(#resultCard[style*="block"]) #controlsCard{display:none}
+  #planCard, #quizCard, #progCard{grid-column:1 / -1}
+  /* sin campo: una sola columna a lo ancho y sin registro */
+  body:not(.home) main:has(>section>#fieldCard[style*="none"]){grid-template-columns:minmax(0,1fr);grid-template-areas:none;max-width:1320px}
+  body:not(.home) main:has(>section>#fieldCard[style*="none"]) .card{grid-area:auto;grid-column:1 / -1;position:static;max-height:none}
+  body:not(.home) main:has(>section>#fieldCard[style*="none"]) #sidepanel{display:none}
+}
+.wk-more>summary{cursor:pointer;color:var(--gold);font-weight:700;font-size:13px;padding:8px 0;list-style:none}
+.wk-more>summary::-webkit-details-marker{display:none}
+.wk-more[open]>summary{display:none}
+
+/* v38: ficha del equipo */
+.pl-head h3{margin:0;font:600 22px/1.2 var(--display)}
+.pl-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.pl-card{display:grid;grid-template-columns:48px 1fr;gap:4px 10px;padding:10px 12px;border-radius:12px;background:#ffffff06;border:1px solid var(--line)}
+.pl-ch img{width:48px;height:42px;object-fit:contain;image-rendering:pixelated}
+.pl-cl b{display:block;font-size:14.5px}.pl-cl small{display:block;color:var(--muted);font-size:12px;line-height:1.35}
+.pl-mv{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:4px}
+.pl-mv span{font-size:11.5px;padding:2px 7px;border-radius:6px;background:color-mix(in srgb,var(--tc) 30%,#16213a);border:1px solid color-mix(in srgb,var(--tc) 50%,transparent)}
+.pl-leads{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:10px}
+.pl-leads li b{font-size:15px}.pl-leads small{display:block;color:var(--muted)}.pl-leads em{display:block;font-style:normal;color:var(--good);font-size:12.5px}
+.pl-thr{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;font-size:13px}
+.pl-thr li{padding-bottom:8px;border-bottom:1px solid var(--line)}.pl-thr li:last-child{border:0}
+.pl-thr .ans{color:var(--good)}
+.pl-spd{border-collapse:collapse}
+#planNotes{width:100%;min-height:90px;resize:vertical;padding:10px 12px;border-radius:10px;border:1px solid var(--line2);background:#0e1626;color:var(--ink);font:inherit}
+.pl-player{margin:12px 0 4px;border:1px solid var(--line);border-radius:12px;padding:8px 14px;background:#0f1828}
+.pl-player summary{cursor:pointer;font-weight:600;color:var(--gold)}
+.pl-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px 14px;margin:12px 0 6px}
+.pl-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.pl-form input,.pl-form select{padding:8px 10px;border-radius:9px;border:1px solid var(--line2);background:#0e1626;color:var(--ink);font:inherit;font-size:13.5px}
+@media print{ .pl-card,.pl-mv span{background:#fff !important;color:#111;border-color:#bbb} .pl-cl small,.pl-leads small{color:#444} #planNotes{background:#fff;color:#111;border-color:#bbb} }
+.pl-spd{max-width:420px;width:100%}

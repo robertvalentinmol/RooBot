@@ -32,7 +32,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from .engine_client import DEFAULT_FORMAT, Engine
 from .nombres import guardar_meta

@@ -39,7 +39,7 @@ from .veredicto import LOSS_ERROR
 from . import sprites
 
 WEB = ROOT / "web"
-APP_VERSION = "37"
+APP_VERSION = "38"
 # análisis a 2 turnos: respuestas por bando en el turno siguiente, semillas y mezcla con la valoración de 1 turno
 # umbrales de pérdida (escala −1…+1) para llamar «error» a una jugada: validados viendo si la posición empeora después
 # Veredicto prudente (v33): jugadas «de plan» (proteger, cambiar, estado, control de velocidad) frente a atacar.
@@ -307,14 +307,23 @@ class App:
                 except ValueError:
                     rel = str(f.resolve())
                 nombre, grupo = self.nombres.de(f, mio=f.parent == ROOT / "teams")
-                out.append({"path": rel.replace("\\", "/"), "name": nombre, "grupo": grupo})
+                out.append({"path": rel.replace("\\", "/"), "name": nombre, "grupo": grupo, "info": self.nombres.detalle(f)})
         seen, uniq = set(), []
         for t in out:
             if t["path"] not in seen:
                 seen.add(t["path"])
                 uniq.append(t)
         orden = {"mios": 0, "torneo": 1, "otros": 2}
-        uniq.sort(key=lambda t: (orden.get(t["grupo"], 3), t["name"].lower()))
+        uniq.sort(key=lambda t: (orden.get(t["grupo"], 3), t["name"].lower(), t["path"]))
+        # nombres repetidos (mismo par de Megas): se numeran
+        total: Dict[str, int] = {}
+        for t in uniq:
+            total[t["name"]] = total.get(t["name"], 0) + 1
+        visto: Dict[str, int] = {}
+        for t in uniq:
+            if total[t["name"]] > 1:
+                visto[t["name"]] = visto.get(t["name"], 0) + 1
+                t["name"] = f'{t["name"]} ({visto[t["name"]]})'
         return uniq
 
     def add_team(self, source: str, nombre: str = "") -> Dict[str, Any]:
@@ -325,7 +334,6 @@ class App:
         if not source:
             raise ValueError("Pega un enlace de pokepast.es o el equipo en texto de Showdown")
         m = I.PASTE_RE.search(source)
-        titulo = ""
         if m:
             pid = m.group(1).lower()
             cache = ROOT / ".cache_pastes"
@@ -334,7 +342,7 @@ class App:
                 raw = I.fetch_paste(pid, cache)
             except Exception:
                 raise ValueError("No he podido descargar el paste. ¿Tienes internet y el enlace es de pokepast.es?")
-            titulo = I.paste_title(pid) if not nombre.strip() else ""
+
         elif "Ability:" in source or re.search(r"^- ", source, re.M):
             pid, raw = "", I.saltos(source)
         else:
@@ -358,7 +366,7 @@ class App:
         for f in carpeta.glob("*.txt"):
             if f.read_text(encoding="utf-8").strip() == text.strip():
                 raise ValueError(f"Ya tienes este equipo: «{self.nombres.de(f, mio=True)[0]}»")
-        nombre = (nombre.strip() or titulo or nombre_por_pokemon(text))[:80]
+        nombre = (nombre.strip() or nombre_por_pokemon(text))[:80]
         base = I.safe_name(nombre)
         f, n = carpeta / f"{base}.txt", 2
         while f.exists():
@@ -370,6 +378,10 @@ class App:
 
     def nombre_equipo(self, rel: str) -> str:
         """Nombre legible de un equipo (para enseñarlo; en los registros se guarda el nombre del archivo)."""
+        rel = str(rel).replace("\\", "/")
+        for t in self.team_files():
+            if t["path"] == rel:
+                return t["name"]
         f = Path(rel)
         f = f if f.is_absolute() else ROOT / f
         return self.nombres.de(f, mio=f.parent == ROOT / "teams")[0]
@@ -882,122 +894,171 @@ class App:
         return self._present(item["pos"], item["ours"], item["theirs"], item["my_team"], item["rival_file"],
                              item.get("realistic", False), review=item)
 
-    # ------------------------------------------------------------------ fichas de plan por cruce
+    # ------------------------------------------------------------------ ficha del equipo (general, contra el metajuego)
+    FICHA_RIVALES = 12          # equipos del metajuego con los que se mide
+
     def _plan_dir(self) -> Path:
         d = self.logs / "fichas"
         d.mkdir(exist_ok=True)
         return d
 
     @staticmethod
-    def _plan_key(team: str, rival: str) -> str:
-        safe = lambda x: re.sub(r"[^A-Za-z0-9_-]+", "_", Path(x).stem)[:70]
-        return f"{safe(team)}__{safe(rival)}"
+    def _ficha_key(team: str) -> str:
+        return "equipo_" + re.sub(r"[^A-Za-z0-9_-]+", "_", Path(team).stem)[:80]
 
-    def plan_start(self, team: str, rival: str, refresh: bool = False) -> Dict[str, Any]:
-        if not rival:
-            raise ValueError("Elige un rival concreto arriba (no «Aleatorio») para hacer su ficha")
-        key = self._plan_key(team, rival)
+    def _ficha_rivales(self, team: str) -> List[str]:
+        """Los equipos con los que se mide la ficha: los más recientes de torneos y ladder, y los más recientes del resto."""
+        num = lambda t: int(m.group(1)) if (m := re.match(r"[A-Za-z]+(\d+)_", Path(t["path"]).name)) else 0
+        todos = [t for t in self.team_files() if t["path"] != team and t["grupo"] != "mios"]
+        torneo = sorted((t for t in todos if t["grupo"] == "torneo"), key=num, reverse=True)
+        otros = sorted((t for t in todos if t["grupo"] != "torneo"), key=num, reverse=True)
+        n = self.FICHA_RIVALES
+        elegidos = torneo[: n // 2] + otros[: n - min(len(torneo), n // 2)]
+        return [t["path"] for t in elegidos[:n]]
+
+    def _frecuencias_meta(self) -> Dict[str, float]:
+        """Fracción de equipos de la regulación que llevan cada especie (forma base, sin Mega)."""
+        cuenta: Dict[str, int] = {}
+        total = 0
+        for t in self.team_files():
+            if t["grupo"] == "mios":
+                continue
+            f = ROOT / t["path"]
+            m = re.match(r"^([A-Z]{1,3}\d{1,5})_", f.name)
+            meta = self.nombres.meta_de(f.parent).get(m.group(1)) if m else None
+            pokemon = (meta or {}).get("pokemon") or []
+            if not pokemon:
+                continue
+            total += 1
+            for p in {re.sub(r"-Mega(-[XYZ])?$", "", x) for x in pokemon}:
+                cuenta[p] = cuenta.get(p, 0) + 1
+        return {k: v / total for k, v in cuenta.items()} if total else {}
+
+    def ficha_start(self, team: str, refresh: bool = False) -> Dict[str, Any]:
+        if not team:
+            raise ValueError("Elige tu equipo arriba")
+        key = self._ficha_key(team)
         f = self._plan_dir() / f"{key}.json"
         if f.exists() and not refresh:
             return {"ready": True, "ficha": json.loads(f.read_text(encoding="utf-8"))}
-        ours, theirs = self._read_team(team), self._read_team(rival)
-        out = self._start_preview(ours, theirs, team, rival, True)
-        self.positions[out["id"]]["plan"] = {"key": key, "team": team, "rival": rival}
-        return {"ready": False, "id": out["id"], "total": out["total"]}
+        for pid, e in list(self.positions.items()):
+            if e.get("kind") == "ficha" and e.get("key") == key and not e["event"].is_set():
+                return {"ready": False, "id": pid, "total": e["total"]}
+        ours = self._read_team(team)
+        rivales = [(r, self._read_team(r)) for r in self._ficha_rivales(team)]
+        setups = []
+        with self.lock:
+            for r, theirs in rivales:
+                guess = self.pool.main.call("guess_team", team=theirs)
+                setups.append(self.pool.main.call("preview_setup", ours=ours, theirs=guess))
+        tasks = []
+        for j, st in enumerate(setups):
+            leads = sorted(st["rivalLeads"], key=lambda x: -x["p"])[:2]
+            for r in leads:
+                for p in st["myPairs"]:
+                    tasks.append((j, _k(p["pair"]), _k(r["pair"]), p["order"], r["order"]))
+        entry = {"kind": "ficha", "key": key, "team": team, "ours": ours, "setups": setups, "vals": {}, "done": 0,
+                 "total": len(tasks) or 1, "event": threading.Event(), "error": None, "t0": time.time()}
+        pid = self._register(entry)
+        threading.Thread(target=self._compute_ficha, args=(entry, tasks), daemon=True).start()
+        return {"ready": False, "id": pid, "total": entry["total"]}
 
-    def plan_progress(self, pid: str) -> Dict[str, Any]:
+    def _compute_ficha(self, entry: Dict[str, Any], tasks) -> None:
+        engines = self.pool.engines
+        n = len(engines)
+
+        def work(eng, chunk):
+            for j, mk, rk, mo, ro in chunk:
+                st = entry["setups"][j]
+                v = eng.call("lead_value", ours=st["sets"]["ours"], theirs=st["sets"]["theirs"], oursOrder=mo, theirsOrder=ro,
+                             K=6, Kopp=6, seeds=2)
+                entry["vals"][(j, mk, rk)] = v["value"]
+                entry["done"] += 1
+        try:
+            futs = [self.pool.exec.submit(work, engines[i], tasks[i::n]) for i in range(n)]
+            for fu in futs:
+                fu.result()
+            entry["ficha"] = self._build_ficha_equipo(entry)
+        except Exception as e:
+            entry["error"] = str(e).splitlines()[0][:300]
+        finally:
+            entry["event"].set()
+
+    def ficha_progress(self, pid: str) -> Dict[str, Any]:
         e = self.positions.get(pid)
-        if not e or "plan" not in e:
-            return {"error": "Ficha caducada; vuelve a generarla"}
+        if not e or e.get("kind") != "ficha":
+            return {"error": "Ficha caducada; vuelve a crearla"}
         if not e["event"].is_set():
             return {"ready": False, "done": e["done"], "total": e["total"]}
         if e.get("error"):
-            return {"error": e["error"]}
-        try:
-            if "ficha" not in e:
-                e["ficha"] = self._build_ficha(e)
-        except Exception as ex:
-            return {"error": f"No pude montar la ficha: {str(ex).splitlines()[0][:200]}"}
+            return {"error": f"No pude montar la ficha: {e['error']}"}
         return {"ready": True, "ficha": e["ficha"]}
 
-    def _build_ficha(self, e) -> Dict[str, Any]:
-        setup, vals, info = e["setup"], e["vals"], e["plan"]
-        R, T, O, Th = setup["rivalLeads"], setup["table"], setup["ours"], setup["theirs"]
-        order_of = {_k(p["pair"]): p["order"] for p in setup["myPairs"]}
+    def _build_ficha_equipo(self, e) -> Dict[str, Any]:
+        setups, vals = e["setups"], e["vals"]
+        O = setups[0]["ours"]
         nm = lambda k: " + ".join(O[int(i)]["name"] for i in k.split("-"))
-        back = lambda k: " y ".join(O[i]["name"] for i in order_of[k][2:])
-        scores, severe = {}, {}
-        for p in setup["myPairs"]:
-            k = _k(p["pair"])
-            scores[k] = sum(r["p"] * vals[k][_k(r["pair"])] for r in R)
-            severe[k] = sum(r["p"] * sum(1 for f in r["pair"] for m in p["pair"] if T["thr"][m][f] >= 0.5) for r in R)
-        best = max(scores, key=scores.get)
-        top = R[0]
+        # leads: valor medio del turno 1 contra los leads más probables de cada equipo
+        por_par: Dict[str, List[float]] = {}
+        atras: Dict[str, Dict[tuple, int]] = {}
+        for j, st in enumerate(setups):
+            leads = sorted(st["rivalLeads"], key=lambda x: -x["p"])[:2]
+            ptot = sum(r["p"] for r in leads) or 1
+            for p in st["myPairs"]:
+                mk = _k(p["pair"])
+                v = sum(r["p"] * vals.get((j, mk, _k(r["pair"])), 0.0) for r in leads) / ptot
+                por_par.setdefault(mk, []).append(v)
+                bk = tuple(p["order"][2:])
+                atras.setdefault(mk, {})[bk] = atras.setdefault(mk, {}).get(bk, 0) + 1
+        leads_out = []
+        for mk, vs in sorted(por_par.items(), key=lambda kv: -sum(kv[1]) / len(kv[1]))[:3]:
+            bk = max(atras[mk], key=atras[mk].get)
+            leads_out.append({"label": nm(mk), "pair": [int(i) for i in mk.split("-")],
+                              "back": " y ".join(O[i]["name"] for i in bk), "buenos": sum(1 for v in vs if v > 0),
+                              "total": len(vs), "q": round(sum(vs) / len(vs), 3)})
+        # amenazas: Pokémon frecuentes del metajuego que pegan fuerte a varios de los tuyos
+        freq = self._frecuencias_meta()
+        amen: Dict[str, Dict[str, Any]] = {}
+        sets_meta: Dict[str, Any] = {}
+        for st in setups:
+            T, Th = st["table"], st["theirs"]
+            for f_ in range(len(Th)):
+                base = re.sub(r"-Mega(-[XYZ])?$", "", Th[f_].get("baseSpecies") or Th[f_]["name"])
+                sets_meta.setdefault(base, st["sets"]["theirs"][f_])
+                hits = sum(1 for i in range(len(O)) if T["thr"][i][f_] >= 0.5)
+                m = max(range(len(O)), key=lambda i: T["thr"][i][f_])
+                a = max(range(len(O)), key=lambda i: T["off"][i][f_])
+                cand = {"foe": Th[f_]["name"], "base": base, "hits": hits,
+                        "move": (T.get("tmoves") or [[None] * len(Th)] * len(O))[m][f_], "target": O[m]["name"],
+                        "dmg": round(100 * min(T["thr"][m][f_], 1.2)),
+                        "answer": {"mon": O[a]["name"], "move": T["moves"][a][f_] if T.get("moves") else None,
+                                   "pct": round(100 * min(T["off"][a][f_], 1.2))}}
+                old = amen.get(base)
+                if not old or (cand["hits"], cand["dmg"]) > (old["hits"], old["dmg"]):
+                    amen[base] = cand
+        for x in amen.values():
+            x["meta"] = round(100 * freq.get(x["base"], 0))
+        amenazas = sorted((x for x in amen.values() if x["hits"] >= 2),
+                          key=lambda x: -(max(x["meta"], 3) * x["hits"]))[:5]
+        # velocidades: las tuyas y las de los Pokémon más frecuentes del metajuego
+        comunes = [b for b, _ in sorted(freq.items(), key=lambda kv: -kv[1]) if b in sets_meta][:8]
         with self.lock:
-            det = self.pool.main.call("lead_detail", ours=e["ours"], theirs=e["theirs"], oursOrder=order_of[best],
-                                      theirsOrder=top["order"], K=6, Kopp=6, seeds=4)
-            speeds = self.pool.main.call("speed_tiers", ours=e["ours"], theirs=e["theirs"])["rows"]
-            cards_o = self.pool.main.call("sheet", team=e["orig_ours"], mine=True)
-            cards_t = self.pool.main.call("sheet", team=e["orig_theirs"])
-        try:
-            why_best = explain_best(setup, scores, severe, best, best, det, None)
-        except Exception as ex:
-            why_best = [f"(No pude generar el plan: {ex})"]
-        ranking = sorted(({"label": nm(k), "pair": [int(i) for i in k.split("-")], "back": back(k), "q": round(v, 3),
-                           "severe": round(severe[k], 1)} for k, v in scores.items()), key=lambda o: -o["q"])[:5]
-        vs_leads = []
-        for r in R:
-            rk = _k(r["pair"])
-            bk = max(vals, key=lambda k: vals[k][rk])
-            vs_leads.append({"label": " + ".join(Th[i]["name"] for i in r["pair"]), "pair": r["pair"], "p": r["p"], "tags": r["tags"],
-                             "best": nm(bk), "bestPair": [int(i) for i in bk.split("-")], "bestBack": back(bk),
-                             "bestValue": round(vals[bk][rk], 3), "generalValue": round(vals[best][rk], 3)})
-        threats = []
-        for f in range(len(Th)):
-            m = max(range(len(O)), key=lambda i: T["thr"][i][f])
-            hits = sum(1 for i in range(len(O)) if T["thr"][i][f] >= 0.5)
-            threats.append({"foe": Th[f]["name"], "move": (T.get("tmoves") or [[None]])[m][f], "target": O[m]["name"],
-                            "pct": round(100 * min(T["thr"][m][f], 1.2)), "hits": hits})
-        threats.sort(key=lambda x: (-x["hits"], -x["pct"]))
-        answers = []
-        for f in range(len(Th)):
-            m = max(range(len(O)), key=lambda i: T["off"][i][f])
-            answers.append({"foe": Th[f]["name"], "mon": O[m]["name"], "move": T["moves"][m][f] if T.get("moves") else None,
-                            "pct": round(100 * min(T["off"][m][f], 1.2))})
-        answers.sort(key=lambda x: x["pct"])
-        f = self._plan_dir() / f"{info['key']}.json"
+            speeds = self.pool.main.call("speed_tiers", ours=e["ours"], theirs=[sets_meta[b] for b in comunes])["rows"]
+            cards = self.pool.main.call("sheet", team=e["ours"], mine=True)
+        f = self._plan_dir() / f"{e['key']}.json"
         notes = ""
         if f.exists():
             try:
                 notes = json.loads(f.read_text(encoding="utf-8")).get("notes", "")
             except Exception:
                 pass
-        selection = None
-        if e.get("rolls") and setup.get("bring"):
-            try:
-                sc = self._selection_scores(setup, vals, e["rolls"])
-                bo = sc["options"][0]
-                bk_ = bo["lk"]
-                weak = selection_weaknesses(sc["D"], bo["S"], sc["presence"])
-                selection = {"lead": " + ".join(O[i]["name"] for i in bo["L"]), "back": " y ".join(O[i]["name"] for i in bo["S"] if i not in bo["L"]),
-                             "pair": bo["L"], "win": round(sc["winp"][bo["sk"]], 3), "leadValue": round(sc["leadv"][bk_], 3),
-                             "weak": [{"foe": Th[w["j"]]["name"], "p": round(w["p"], 2), "beats": [O[i]["name"] for i in w["beats"]]} for w in weak[:3]],
-                             "top": [{"lead": " + ".join(O[i]["name"] for i in o["L"]), "back": " y ".join(O[i]["name"] for i in o["S"] if i not in o["L"]),
-                                      "win": round(sc["winp"][o["sk"]], 3), "q": round(o["total"], 3)}
-                                     for o in [x for n, x in enumerate(sc["options"])
-                                               if x["sk"] not in {y["sk"] for y in sc["options"][:n]}][:5]]}
-            except Exception:
-                selection = None
-        ficha = {"key": info["key"], "team": info["team"], "rival": info["rival"], "rivalName": self.nombre_equipo(info["rival"]),
-                 "teamName": self.nombre_equipo(info["team"]), "fecha": time.strftime("%Y-%m-%d %H:%M"),
-                 "ours": cards_o, "theirs": cards_t, "best": {"label": nm(best), "pair": [int(i) for i in best.split("-")],
-                 "back": back(best), "q": round(scores[best], 3)}, "plan": why_best, "ranking": ranking,
-                 "vsLeads": vs_leads, "threats": threats, "answers": answers, "speeds": speeds, "notes": notes,
-                 "selection": selection}
+        ficha = {"key": e["key"], "team": e["team"], "teamName": self.nombre_equipo(e["team"]),
+                 "fecha": time.strftime("%Y-%m-%d %H:%M"), "rivales": len(setups), "cards": cards,
+                 "leads": leads_out, "amenazas": amenazas, "speeds": speeds, "notes": notes}
         f.write_text(json.dumps(ficha, ensure_ascii=False), encoding="utf-8")
         return ficha
 
-    def plan_notes(self, key: str, notes: str) -> Dict[str, Any]:
+    def ficha_notes(self, key: str, notes: str) -> Dict[str, Any]:
         f = self._plan_dir() / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', key)}.json"
         if not f.exists():
             raise ValueError("No encuentro esa ficha")
@@ -1006,22 +1067,11 @@ class App:
         f.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return {"ok": True}
 
-    def plan_list(self) -> Dict[str, Any]:
-        out = []
-        for f in sorted(self._plan_dir().glob("*.json"), key=lambda x: -x.stat().st_mtime):
-            try:
-                d = json.loads(f.read_text(encoding="utf-8"))
-                out.append({"key": d["key"], "team": d["team"], "rival": d["rival"], "rivalName": d["rivalName"],
-                            "teamName": d["teamName"], "fecha": d["fecha"], "notas": bool(d.get("notes"))})
-            except Exception:
-                continue
-        return {"fichas": out}
-
-    def plan_get(self, key: str) -> Dict[str, Any]:
-        f = self._plan_dir() / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', key)}.json"
-        if not f.exists():
-            raise ValueError("No encuentro esa ficha")
-        return {"ready": True, "ficha": json.loads(f.read_text(encoding="utf-8"))}
+    def team_sheet(self, team: str) -> Dict[str, Any]:
+        """La hoja del equipo (objeto, habilidad, naturaleza, movimientos y stats) para la hoja del torneo."""
+        ours = self._read_team(team)
+        with self.lock:
+            return {"cards": self.pool.main.call("sheet", team=ours, mine=True), "name": self.nombre_equipo(team)}
 
     # ------------------------------------------------------------------ análisis de partidas reales
     @staticmethod
@@ -2000,6 +2050,10 @@ def make_handler(app: App):
                     self.wfile.flush()
                 # latido cada 2 s: una ventana cerrada se detecta al fallar la escritura (≤ 5 s)
                 servir_eventos(app.buzon, rol, escribir, lambda: True, latido=2.0, cid=cid)
+            elif u.path == "/vendor/pdf-lib.min.js":
+                self._send(200, (WEB / "vendor" / "pdf-lib.min.js").read_bytes(), "text/javascript; charset=utf-8", cache=True)
+            elif u.path == "/plantillas/team-list.pdf":
+                self._send(200, (WEB / "plantillas" / "team-list.pdf").read_bytes(), "application/pdf")
             elif u.path == "/manifest.webmanifest":      # RooBot instalable como app (Chrome en Android)
                 self._send(200, (WEB / "manifest.webmanifest").read_bytes(), "application/manifest+json")
             elif u.path == "/sw.js":
@@ -2032,10 +2086,13 @@ def make_handler(app: App):
                 self._json(app.history())
             elif u.path == "/api/progress":
                 self._json(app.progress())
-            elif u.path == "/api/plan/list":
-                self._json(app.plan_list())
-            elif u.path == "/api/plan/progress":
-                self._json(app.plan_progress(parse_qs(u.query).get("id", [""])[0]))
+            elif u.path == "/api/teamsheet":
+                try:
+                    self._json(app.team_sheet(parse_qs(u.query).get("path", [""])[0]))
+                except ValueError as e:
+                    self._json({"error": str(e)}, 400)
+            elif u.path == "/api/ficha/progress":
+                self._json(app.ficha_progress(parse_qs(u.query).get("id", [""])[0]))
             elif u.path == "/api/weak":
                 self._json(app.debil.stats())
             elif u.path == "/api/replay/progress":
@@ -2073,12 +2130,10 @@ def make_handler(app: App):
                 if u.path == "/api/new":
                     self._json(app.new_position(body["team"], body.get("rival") or "", body.get("kind", "mixto"),
                                                 bool(body.get("realistic"))))
-                elif u.path == "/api/plan/start":
-                    self._json(app.plan_start(body.get("team", ""), body.get("rival", ""), bool(body.get("refresh"))))
-                elif u.path == "/api/plan/get":
-                    self._json(app.plan_get(body.get("key", "")))
-                elif u.path == "/api/plan/notes":
-                    self._json(app.plan_notes(body.get("key", ""), body.get("notes", "")))
+                elif u.path == "/api/ficha/start":
+                    self._json(app.ficha_start(body.get("team", ""), bool(body.get("refresh"))))
+                elif u.path == "/api/ficha/notes":
+                    self._json(app.ficha_notes(body.get("key", ""), body.get("notes", "")))
                 elif u.path == "/api/session/save":
                     self._json(app.session_save(body))
                 elif u.path == "/api/replay/start":

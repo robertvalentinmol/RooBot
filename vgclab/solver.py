@@ -34,14 +34,3 @@ def regret_matching(M: Sequence[Sequence[float]], iters: int = 4000) -> Tuple[Li
     row = r_sum / r_sum.sum()
     col = c_sum / c_sum.sum()
     return row.tolist(), col.tolist(), float(row @ A @ col)
-
-
-def blend(row: Sequence[float], M: Sequence[Sequence[float]], worst_case_weight: float = 0.3) -> List[float]:
-    """Mezcla el equilibrio con una política más segura (maximin puro), como hace mikumiku37
-    al combinar 'peor caso' y 'valor esperado'. Devuelve una distribución sobre filas."""
-    A = np.asarray(M)
-    worst = A.min(axis=1)
-    safe = np.zeros(len(row))
-    safe[int(worst.argmax())] = 1.0
-    p = (1 - worst_case_weight) * np.asarray(row) + worst_case_weight * safe
-    return (p / p.sum()).tolist()

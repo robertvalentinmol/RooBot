@@ -16,7 +16,7 @@ try {
 function estado(a, b) {
 	const { PS, dexFor, importTeam, DEFAULT_FORMAT } = M.sim;
 	const dex = dexFor();
-	const t = f => importTeam(fs.readFileSync(path.join(R, 'teams', f), 'utf8'), dex);
+	const t = f => importTeam(fs.readFileSync(path.join(R, 'tests', 'equipos', f), 'utf8'), dex);
 	const battle = new PS.Battle({ formatid: DEFAULT_FORMAT, seed: [1, 2, 3, 4] });
 	battle.setPlayer('p1', { name: 'p1', team: PS.Teams.pack(t(a)) });
 	battle.setPlayer('p2', { name: 'p2', team: PS.Teams.pack(t(b)) });

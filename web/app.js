@@ -18,7 +18,7 @@ function spriteIdFromName(name){ const i=name.indexOf('-'); if(i<0) return toID(
 const monFromName = name => ({name, spriteid:spriteIdFromName(name), baseSpriteid:toID(name.split('-')[0])});
 
 let POS = null, PICK = [null, null], PEND = [null, null], BUSY = false;
-const APP_VERSION = '37';
+const APP_VERSION = '38';
 const OPT = {realistic: true};   // siempre como en torneo: del rival, sólo su hoja abierta
 const FIRST_TURN_MOVES = ['fakeout', 'firstimpression', 'matblock'];
 
@@ -34,15 +34,6 @@ function fitStage(){
   $('#field').style.height = Math.round(381 * k) + 'px';
 }
 new ResizeObserver(fitStage).observe($('#field'));
-/* pantallas grandes: el banquillo (tu equipo y la hoja del rival) va a la columna derecha */
-const WIDE = matchMedia('(min-width:1700px) and (min-height:950px)');
-function placeBench(){
-  const tb = $('#teambar'), side = document.querySelector('main>aside');
-  document.body.classList.toggle('wide', WIDE.matches);
-  if (WIDE.matches && tb.parentElement !== side) side.prepend(tb);
-  else if (!WIDE.matches && tb.parentElement !== $('#fieldCard')) $('#fieldCard').appendChild(tb);
-}
-WIDE.addEventListener('change', placeBench); placeBench();
 
 /* ---------------- RooBot, el profesor ---------------- */
 const ROO_IMG = '/img/roobot-192.png';
@@ -332,7 +323,6 @@ function moveBadge(me, mv){
   if (FIRST_TURN_MOVES.includes(mv.id)) return '<span class="fo ok" title="Acaba de entrar: funciona este turno">✓ primer turno</span>';
   return '';
 }
-function tint(hex, f){ const n=parseInt(hex.slice(1),16); const g=x=>Math.max(0,Math.min(255,Math.round(f>1? x+(255-x)*(f-1)*2.2 : x*f))); return `rgb(${g(n>>16)},${g((n>>8)&255)},${g(n&255)})`; }
 function findOpt(slot, move, target, mega){
   const o = POS.view.options[slot];
   return o.find(x=>x.kind==='move' && x.move===move && x.target===target && x.mega===mega) ||
@@ -352,20 +342,20 @@ function jointLabel(){ return [PICK[0],PICK[1]].map(p=>p.kind==='pass'?'—':p.l
 /* ---------------- flujo ---------------- */
 function setStatus(html, spin){ $('#status').innerHTML = (spin?'<span class="spin"></span>':'<span class="arrow">▸</span>') + `<span>${html}</span>`; }
 const MODES = {
-  inicio:  {t: 'Entrenar', d: 'Tu sesión de hoy y cómo vas.'},
-  sesion:  {t: 'Entrenar', d: 'Sesión de hoy: tus errores pendientes, posiciones críticas, un team preview y velocidades.', b: 'Siguiente ▸'},
-  progreso: {t: 'Mi progreso', d: 'Tu punto débil, tu rating y cómo vas en cada tipo de decisión.', b: 'Actualizar'},
-  mixto:   {t: 'Posiciones', d: 'Posiciones de cualquier fase en las que equivocarse cuesta. Elige la jugada de tus dos Pokémon.', b: 'Nueva posición'},
-  lead:    {t: 'Posiciones', d: 'Turno 1 justo después del team preview: qué hacen tus dos leads.', b: 'Nueva posición'},
-  medio:   {t: 'Posiciones', d: 'Un turno del medio de la partida en el que equivocarse cuesta.', b: 'Nueva posición'},
-  final:   {t: 'Posiciones', d: 'Quedan 2 o menos por bando: la app juega la partida hasta el final y te dice cuánto ganas con cada jugada.', b: 'Nueva posición'},
-  preview: {t: 'Team preview', d: 'Ves los 6 de cada lado y eliges tus 4 y tu lead. Verás qué amenazas suyas deja sin respuesta tu selección.', b: 'Nuevo team preview'},
-  repaso:  {t: 'Repasar errores', d: 'Vuelven las posiciones que fallaste, sin decirte qué elegiste.', b: 'Siguiente error'},
-  focus:   {t: 'Mi punto débil', d: 'Posiciones en las que importa la categoría que estás entrenando.', b: 'Nueva posición'},
-  quiz:    {t: 'Velocidades y daños', d: 'Preguntas rápidas: quién se mueve antes, si te deja KO y el orden de acción con prioridad, Espacio Raro, Viento Afín y parálisis. Con el rango real de SP del rival.', b: 'Nueva pregunta'},
-  replay:  {t: 'Analizar partida', d: 'Pega una repetición tuya y revisa cada turno: qué jugaste y qué era mejor. Tus errores pasan a «Repasar errores» y a tu punto débil.', b: 'Abrir el analizador'},
-  revision: {t: 'Revisar la app', d: 'Jugadas de jugadores de 1500+ que la app marca como error. Tú decides quién tiene razón: así sabemos su precisión real.', b: 'Siguiente desacuerdo'},
-  plan:    {t: 'Fichas de plan', d: 'Tu plan contra un rival concreto: leads, amenazas, respuestas y velocidades.', b: 'Abrir fichas'},
+  inicio:  {t: 'Entrenar', d: ''},
+  sesion:  {t: 'Entrenar', d: 'La sesión de hoy.', b: 'Siguiente ▸'},
+  progreso: {t: 'Mi progreso', d: '', b: 'Actualizar'},
+  mixto:   {t: 'Posiciones', d: 'Elige la jugada de tus dos Pokémon.', b: 'Nueva posición'},
+  lead:    {t: 'Posiciones', d: 'Turno 1: qué hacen tus leads.', b: 'Nueva posición'},
+  medio:   {t: 'Posiciones', d: 'Un turno del medio de la partida.', b: 'Nueva posición'},
+  final:   {t: 'Posiciones', d: 'Final: calculado hasta el último turno.', b: 'Nueva posición'},
+  preview: {t: 'Team preview', d: 'Elige tus 4: los 2 primeros salen de lead.', b: 'Nuevo team preview'},
+  repaso:  {t: 'Repasar errores', d: 'Las posiciones que fallaste.', b: 'Siguiente error'},
+  focus:   {t: 'Mi punto débil', d: 'Posiciones de lo que estás entrenando.', b: 'Nueva posición'},
+  quiz:    {t: 'Velocidades y daños', d: '¿Quién se mueve antes? ¿Te deja KO?', b: 'Nueva pregunta'},
+  replay:  {t: 'Analizar partida', d: 'Pega una repetición tuya.', b: 'Abrir el analizador'},
+  revision: {t: 'Revisar la app', d: 'Tú decides quién tiene razón.', b: 'Siguiente desacuerdo'},
+  plan:    {t: 'Ficha del equipo', d: 'Cómo juega tu equipo y su hoja para el torneo.', b: 'Crear ficha'},
 };
 const PHASES = ['mixto', 'lead', 'medio', 'final'];
 let PHASE = 'mixto';
@@ -432,7 +422,7 @@ async function newExercise(){
   if (kind === 'preview') return newPreview();
   BUSY = true; $('#newBtn').disabled = true;
   const repaso = kind === 'repaso';
-  setStatus(repaso ? 'Buscando un error para repasar…' : kind === 'focus' ? 'Buscando una posición en la que importe lo que quieres entrenar…' : 'Buscando una posición en la que equivocarse cueste (la siguiente ya se prepara sola)…', true);
+  setStatus(repaso ? 'Buscando un error para repasar…' : kind === 'focus' ? 'Buscando una posición…' : 'Buscando una posición…', true);
   overlay(repaso ? '<div class="ball spin"></div><b>Recuperando un error…</b><p>Te lo planteo otra vez, sin decirte qué elegiste.</p>'
                  : '<div class="ball spin"></div><b>Preparando el combate…</b><p>Jugando partidas internas hasta dar con una posición en la que equivocarse cueste.</p>');
   $('#resultCard').style.display='none';
@@ -451,12 +441,12 @@ async function newExercise(){
 }
 function flagsHTML(o){
   const f = [];
-  if (o.review) f.push('repaso'); if (o.realistic) f.push('realista'); if (o.endgame) f.push('final calculado');
+  if (o.review) f.push('repaso'); if (o.endgame) f.push('final calculado');
   return f.length ? `<span class="flags">${f.map(x=>`<span>${x}</span>`).join('')}</span>` : '';
 }
 function reviewIntro(rv){
   if (!rv) return '';
-  return `<p>🔁 <b>Repaso</b> de un error del ${esc(rv.fecha)}${rv.repasos ? ` (repasado ${rv.repasos} ${rv.repasos>1?'veces':'vez'})` : ''}${rv.adelantado ? '. Aún no tocaba: lo adelanto porque no tienes ninguno pendiente' : ''}. Juega como si fuera nuevo.</p>`;
+  return `<p>🔁 Repaso de un error del ${esc(rv.fecha)}.</p>`;
 }
 function startPosition(r){
   $('#replayCard').style.display = 'none'; $('#controlsCard').style.display = ''; $('#fieldCard').style.display = '';
@@ -465,21 +455,20 @@ function startPosition(r){
   drawField(); overlay(null); BUSY=false; drawControls();
   if (r.focus) { FOCUS = r.focus.cat; try { localStorage.setItem('vgclab.focus', FOCUS); } catch(e){} }
   $('#log').innerHTML = `<p class="turn">Turno ${POS.turn} · ${ES.kind[POS.kind]||POS.kind}</p>${flagsHTML(POS)}` + reviewIntro(POS.review) +
-    (r.focus ? `<p>🎯 Entrenando: <b>${esc(r.focus.label)}</b>. En esta posición importa.</p>` : '') +
-    (r.critical ? `<p>⚠ <b>Decisión crítica</b> · dificultad ${r.critical.difficulty}. Aquí una jugada razonable puede costar la partida.</p>` : '') +
-    `<p class="dim">Pasa el ratón por encima de un Pokémon para ver su hoja: tus stats reales; del rival, sólo lo que enseña su hoja de equipo.</p>` + fakeOutNote();
+    (r.focus ? `<p>🎯 Entrenando: <b>${esc(r.focus.label)}</b>.</p>` : '') +
+    `<p class="dim">Pasa el ratón por un Pokémon para ver su hoja.</p>`;
   SHEETS = POS.sheets || null; drawSheet();
   setStatus('¿Qué harán tus Pokémon?');
 }
 function reviewHTML(rv){
   if (!rv) return '';
-  if (rv.guardado) return '<div class="rv saved">📌 Guardado en <b>Repasar mis errores</b>: te lo volveré a plantear mañana.</div>';
+  if (rv.guardado) return '<div class="rv saved">📌 Guardado para repasar mañana.</div>';
   if (!rv.repaso) return '';
   const a = rv.antes || {};
-  const antes = a.eleccion ? `La otra vez (${esc(a.fecha||'')}) elegiste «${esc(a.eleccion)}» y perdiste ${(+a.perdida).toFixed(2)}.` : '';
-  if (rv.dominado) return `<div class="rv ok">🏆 <b>¡Dominado!</b> Lo has acertado en todos los repasos: ya no volverá a salir. ${antes}</div>`;
-  if (rv.ok) return `<div class="rv ok">✓ <b>Repaso superado.</b> ${antes} Volverá dentro de ${rv.proximo} días para afianzarlo.</div>`;
-  return `<div class="rv bad">✗ <b>Repaso fallado.</b> ${antes} Volverá mañana.</div>`;
+  const antes = a.eleccion ? ` La otra vez elegiste «${esc(a.eleccion)}».` : '';
+  if (rv.dominado) return `<div class="rv ok">🏆 <b>¡Dominado!</b> Ya no volverá a salir.</div>`;
+  if (rv.ok) return `<div class="rv ok">✓ <b>Repaso superado.</b> Vuelve en ${rv.proximo} días.</div>`;
+  return `<div class="rv bad">✗ <b>Repaso fallado.</b>${antes} Vuelve mañana.</div>`;
 }
 async function evaluate(){
   if (BUSY) return; BUSY = true; drawControls();
@@ -515,7 +504,8 @@ function wireResult(box){
     });
   }
   const card = $('#resultCard');
-  setTimeout(() => card.scrollIntoView({behavior: 'smooth', block: 'start'}), 50);
+  if (!matchMedia('(min-width:1400px)').matches) setTimeout(() => card.scrollIntoView({behavior: 'smooth', block: 'start'}), 50);
+  else card.scrollTop = 0;
 }
 function listBody(items){ return `<ul>${items.map(l=>`<li>${md(l)}</li>`).join('')}</ul>`; }
 function whyBody(lines){ return lines && lines.length ? `<div class="why">${listBody(lines)}</div>` : ''; }
@@ -543,6 +533,11 @@ const LEGEND_POS = `<details class="legend" data-key="legendPos" data-def="0"><s
 <li><b>Lo que esperaba el rival</b>: con qué frecuencia jugaría cada respuesta su estrategia óptima.</li>
 <li>Diferencias de 0,03–0,05 son ruido de la simulación: fíjate en las razones del «¿Por qué?».</li></ul></details>`;
 
+function rtDelta(rt){
+  if (!rt) return '';
+  const up = rt.delta >= 0;
+  return ` · rating <b>${rt.rating}</b> <em class="${up ? 'up' : 'down'}">${up ? '+' : ''}${rt.delta.toFixed(0)}</em>`;
+}
 function ratingHTML(rt){
   if (!rt) return '';
   const up = rt.delta >= 0;
@@ -555,20 +550,18 @@ function showResult(r){
   const qs = r.options.map(o=>o.q), lo=Math.min(...qs,-0.1), hi=Math.max(...qs,0.1);
   const best = r.options.find(o => o.best), mineO = r.options.find(o => o.mine);
   const mood = r.tone === 'good' ? 'good' : r.tone === 'ok' ? 'ok' : 'bad';
-  const bestTxt = best ? `<b>${esc(best.label)}</b>` : '';
   const said = {
-    good: best && !best.mine ? `${pickOf(['¡Bien visto!', '¡Eso es!', 'Buena lectura.'], POS.id)} También valía ${bestTxt}.` : `${pickOf(['¡Bien visto!', '¡Eso es!', 'Buena lectura.'], POS.id)} Es justo lo que haría yo.`,
-    ok: r.prudente ? 'Discutible: tu jugada prepara el turno que viene y el cálculo de un turno la ve peor. Pregúntate si ese plan rinde de verdad.'
-                   : `Casi. La mejor era ${bestTxt}, pero la diferencia es pequeña.`,
-    bad: `${pickOf(['Uy, esta costaba.', 'Aquí se escapaba algo.', 'Ésta tenía trampa.'], POS.id)} La mejor era ${bestTxt}.`,
+    good: pickOf(['¡Bien visto!', '¡Eso es!', 'Buena lectura.'], POS.id) + (best && !best.mine ? ' Había otra igual de buena.' : ''),
+    ok: r.prudente ? 'Discutible: tu jugada prepara el turno siguiente. ¿Rinde de verdad?' : 'Casi: la diferencia es pequeña.',
+    bad: pickOf(['Uy, esta costaba.', 'Aquí se escapaba algo.', 'Ésta tenía trampa.'], POS.id),
   }[mood];
   const play = lbl => esc(lbl || '').split(' | ').map(x => `<div>${x.replace(/^([^:]+):/, '<b>$1:</b>')}</div>`).join('');
   let h = rooHTML(said, mood, 60) +
     `<div class="vrow"><span class="vbadge ${r.tone}">${esc(r.tone === 'bad' ? r.verdict : r.verdict.split(':')[0])}</span>
-      <span class="muted">${r.tone === 'good' ? '' : `pierdes <b>${r.loss.toFixed(2)}</b> frente a la mejor · `}<b>${r.points}</b> puntos${r.seconds !== undefined ? ` · pensaste ${r.seconds} s` : ''}${flagsHTML({realistic:r.realistic, endgame:r.endgame})}</span></div>`;
+      <span class="muted"><b>${r.points}</b> puntos${rtDelta(r.rating)}${flagsHTML({endgame:r.endgame})}</span></div>`;
   if (best && !best.mine) h += `<div class="vplays"><div class="vp best"><span>Mejor jugada</span>${play(best.label)}</div><div class="vp"><span>Tu jugada</span>${play(mineO && mineO.label)}</div></div>`;
-  const after = `${ratingHTML(r.rating)}${catsHTML(r.cats)}${reviewHTML(r.review)}`;
-  h += `<h4 class="whyhead">Por qué</h4><div class="sumwhy">${whyShort(r.why)}</div>${after}
+  const why = (r.why || []).filter(l => !/^La mejor jugada era/.test(l));
+  h += `<h4 class="whyhead">Por qué</h4><div class="sumwhy">${whyShort(why, 2)}</div>${reviewHTML(r.review)}
     <div class="row vnext"><button class="btn primary" data-next>${SESSION && SESSION.active ? 'Siguiente ▸' : 'Siguiente posición ▸'}</button><span class="muted">Intro = siguiente</span></div>
     <h4 class="dethead">Detalles</h4>`;
   h += sec('opts', 'Tus opciones', topTable(
@@ -731,7 +724,7 @@ function startPreview(r){
   $('#resultCard').style.display='none';
   drawTP(); overlay(null); BUSY = false; drawTPControls();
   $('#log').innerHTML = `<p class="turn">Team preview · vs ${esc(TP.rival)}</p>${flagsHTML(TP)}` + reviewIntro(TP.review) +
-    `<p class="dim">Pasa el ratón por encima de cada Pokémon para ver su hoja. Elige tus 4 en orden: los 2 primeros salen de lead.</p>`;
+    `<p class="dim">Pasa el ratón por un Pokémon para ver su hoja.</p>`;
   setStatus('Elige tus 4: los 2 primeros salen de lead.');
   pollTP();
 }
@@ -780,9 +773,7 @@ function toggleTP(i){
 function drawTPControls(){
   const c = $('#controls'); c.innerHTML = '';
   const box = document.createElement('div'); box.className = 'slot';
-  box.innerHTML = `<div class="slot-h"><h3>Elige tus <em>4</em>: los 2 primeros salen de lead</h3></div>
-    <details class="hint"><summary>💡 Pista</summary> Mira qué 4 suele traer y con qué lead abre (sinergias: Fake Out + Viento Afín, clima + quien lo aprovecha, Espacio Raro + lentos…). Busca los 4 que dejan menos amenazas suyas sin respuesta y, dentro de ellos, el lead que mejor juega el turno 1.</details>
-    <p class="hint">Pulsa sobre tus Pokémon en el campo, en orden.</p>`;
+  box.innerHTML = `<div class="slot-h"><h3>Elige tus <em>4</em>: los 2 primeros salen de lead</h3></div>`;
   const chips = document.createElement('div'); chips.className = 'pickchips';
   for (let k = 0; k < 4; k++) {
     const i = TP.sel[k];
@@ -790,7 +781,7 @@ function drawTPControls(){
     const ch = document.createElement('span'); ch.className = 'pickchip'; ch.appendChild(iconImg(TP.ours[i])); ch.append(TP.ours[i].name); chips.appendChild(ch);
   }
   box.appendChild(chips);
-  box.insertAdjacentHTML('beforeend', '<div class="prog"><i id="tpprog" style="width:0"></i></div><div class="muted" id="tpprogt" style="font-size:11.5px;margin-top:4px"></div>');
+  box.insertAdjacentHTML('beforeend', '<div class="prog"><i id="tpprog" style="width:0"></i></div>');
   c.appendChild(box);
   const sum = document.createElement('div'); sum.id = 'summary';
   const ready = TP.sel.length === 4;
@@ -804,11 +795,10 @@ function drawTPControls(){
   updateProg();
 }
 function updateProg(){
-  const i = $('#tpprog'), t = $('#tpprogt'); if (!i || !TP) return;
+  const i = $('#tpprog'); if (!i || !TP) return;
   const f = TP.total ? TP.done / TP.total : 0;
   i.style.width = (TP.ready ? 100 : f * 100) + '%';
-  t.textContent = TP.ready ? 'Simulaciones listas: al confirmar verás el resultado al momento.'
-    : `Mientras piensas, simulo el turno 1 de cada lead tuyo y partidas enteras con cada selección de 4… ${Math.round(100 * f)} %`;
+  i.parentElement.title = TP.ready ? 'Listo: al confirmar, el resultado sale al momento' : `Simulando mientras eliges… ${Math.round(100 * f)} %`;
 }
 async function evaluateTP(){
   if (BUSY || !TP || TP.sel.length < 4) return;
@@ -860,17 +850,17 @@ function showTPResultFull(r){
   $('#resultCard').style.display = 'block';
   const box = $('#result'); box.style.display = 'block';
   const qs = r.ranking.map(o => o.q), lo = Math.min(...qs, -0.1), hi = Math.max(...qs, 0.1);
-  let h = verdictHTML(r, `Pérdida frente a la mejor: ${r.loss.toFixed(2)} · pensaste ${r.seconds}s · turno 1 ${r.mine.lead >= 0 ? '+' : ''}${r.mine.lead.toFixed(2)} · ganas el ${Math.round(r.mine.win * 100)} % de las partidas simuladas${flagsHTML({realistic: r.realistic})}`);
-  h += ratingHTML(r.rating) + reviewHTML(r.review);
+  let h = verdictHTML(r, `Ganas el ${Math.round(r.mine.win * 100)} % de las partidas simuladas${rtDelta(r.rating)}`);
+  h += reviewHTML(r.review);
   h += sec('whySel', '¿Por qué?', `<div class="tabs2"><button class="on">Tu selección</button><button>El lead</button></div>` +
     `<div class="tabp">${whyBody(r.why)}</div><div class="tabp" hidden>${whyBody(r.whyLead)}</div>`, true);
-  h += sec('mx', 'Quién gana a quién (1 contra 1)', matrixHTML(r), true,
+  h += sec('mx', 'Quién gana a quién (1 contra 1)', matrixHTML(r), false,
     r.weak.mine.length ? `${r.weak.mine.length} amenaza${r.weak.mine.length > 1 ? 's' : ''} sin respuesta en tus 4` : 'todas cubiertas');
   h += sec('rankSel', 'Ranking de selecciones', topTable(
     '<tr><th>Selección (lead · atrás)</th><th style="width:62px">Turno 1</th><th style="width:62px">Partidas</th><th style="width:52px">1 vs 1</th><th style="width:110px">Total</th></tr>', r.ranking,
     (o, i, cls) => `<tr class="${cls} ${o.mine ? 'mine' : ''} ${o.best ? 'best' : ''}"><td>${o.rank}. ${o.best ? '★ ' : ''}${esc(o.label)}${o.mine ? ' <b style="color:var(--gold)">(tú)</b>' : ''}</td>
       <td>${o.lead >= 0 ? '+' : ''}${o.lead.toFixed(2)}</td><td>${Math.round(o.win * 100)} %</td><td>${o.cover >= 0 ? '+' : ''}${o.cover.toFixed(2)}</td><td>${valueBar(o.q, lo, hi)}</td></tr>`, 6),
-    true, `tu selección: puesto ${r.ranking.find(o => o.mine).rank} de 90`);
+    false, `tu selección: puesto ${r.ranking.find(o => o.mine).rank} de 90`);
   h += sec('rivalSel', 'Contra lo que suele traer', '<table><tr><th>Su lead (y atrás)</th><th>Prob.</th><th>Turno 1 tú / mejor</th><th>Victorias tú / mejor</th></tr>' +
     r.rivalLeads.map(x => `<tr><td>${esc(x.label)}<div class="tags2">${x.back.map(i => `<span>${esc(TP.theirs[i].name)}</span>`).join('')}</div></td><td>${Math.round(x.p * 100)} %</td>
       <td><b style="color:${x.mine >= 0 ? 'var(--good)' : 'var(--bad)'}">${x.mine >= 0 ? '+' : ''}${x.mine.toFixed(2)}</b> / ${x.best >= 0 ? '+' : ''}${x.best.toFixed(2)}</td>
@@ -886,7 +876,7 @@ function showTPResult(r){
   $('#resultCard').style.display = 'block';
   const box = $('#result'); box.style.display = 'block';
   const qs = r.ranking.map(o=>o.q), lo = Math.min(...qs, -0.1), hi = Math.max(...qs, 0.1);
-  let h = verdictHTML(r, `Pérdida frente al mejor: ${r.loss.toFixed(2)} · pensaste ${r.seconds}s · valor medio de tu lead ${r.value>=0?'+':''}${r.value.toFixed(2)}${flagsHTML({realistic:r.realistic})}`);
+  let h = verdictHTML(r, `${r.points} puntos`);
   h += reviewHTML(r.review);
   // las dos explicaciones, en pestañas (empieza por la del mejor lead)
   const same = r.ranking.find(x => x.mine && x.best);
@@ -897,11 +887,11 @@ function showTPResult(r){
   h += sec('rank', 'Ranking de leads', topTable(
     '<tr><th>Lead</th><th style="width:110px">Valor</th><th style="width:60px" title="Golpes de ≥50 % que reciben de sus leads probables">Golpes graves</th></tr>', r.ranking,
     (o, i, cls) => `<tr class="${cls} ${o.mine?'mine':''} ${o.best?'best':''}"><td>${i+1}. ${o.best?'★ ':''}${esc(o.label)}${o.mine?' <b style="color:var(--gold)">(tú)</b>':''}</td><td>${valueBar(o.q, lo, hi)}</td><td>${o.severe}</td></tr>`, 5),
-    true, `tu lead: puesto ${r.ranking.findIndex(o => o.mine) + 1} de ${r.ranking.length}`);
+    false, `tu lead: puesto ${r.ranking.findIndex(o => o.mine) + 1} de ${r.ranking.length}`);
   h += sec('rivalLeads', 'Contra sus leads probables', '<table><tr><th>Su lead</th><th>Prob.</th><th>Tú</th><th>Mejor</th></tr>' +
     r.rivalLeads.map(x => `<tr><td>${esc(x.label)}<div class="tags2">${x.tags.slice(0,2).map(t=>`<span>${esc(t)}</span>`).join('')}</div></td><td>${Math.round(x.p*100)} %</td>
       <td style="color:${x.mine>=0?'var(--good)':'var(--bad)'}">${x.mine>=0?'+':''}${x.mine.toFixed(2)}</td><td>${x.best>=0?'+':''}${x.best.toFixed(2)}</td></tr>`).join('') + '</table>',
-    true, r.rivalLeads[0] ? `más probable: ${esc(r.rivalLeads[0].label)}` : '');
+    false, r.rivalLeads[0] ? `más probable: ${esc(r.rivalLeads[0].label)}` : '');
   h += LEGEND_TP.replace('id="legendTP"', 'data-key="legendTP" data-def="0"');
   box.innerHTML = h;
   wireResult(box);
@@ -930,7 +920,6 @@ function drawSheet(){
   if (!SHEETS) { box.innerHTML = '<div class="empty">Aquí verás la hoja de tu equipo (objetos, habilidades, naturalezas y movimientos) y la del rival.</div>'; return; }
   const list = SHEET_TAB === 0 ? SHEETS.ours : SHEETS.theirs;
   box.innerHTML = '';
-  if (SHEET_TAB === 1) box.insertAdjacentHTML('beforeend', '<p class="muted" style="font-size:11px;margin:0 0 6px">Hoja abierta del rival, como en un torneo: objetos, habilidades, movimientos y naturaleza (Stat Alignment); sus SP no se ven.</p>');
   for (const c of list) {
     const st = sheetState(c, SHEET_TAB);
     const d = document.createElement('div'); d.className = 'sh-m' + (st && st.cls === 'out' ? ' dim' : '');
@@ -1377,47 +1366,17 @@ function wireChart(id, pts, W){
   });
   svg.addEventListener('mouseleave', () => { tip.style.display = 'none'; xh.setAttribute('x1', -10); xh.setAttribute('x2', -10); hd.setAttribute('cx', -10); });
 }
-/* columnas por semana (una serie) */
-function colChart(rows, key, opts){
-  const W = 640, H = 180, P = {l: 36, r: 10, t: 16, b: 26};
-  const vals = rows.map(r => r[key]);
-  if (!vals.some(v => v !== null)) return `<div class="empty" style="padding:22px">${esc(opts.empty)}</div>`;
-  const bw = (W - P.l - P.r) / rows.length, Y = v => P.t + (H - P.t - P.b) * (1 - v / 100);
-  let g = '';
-  for (const v of [0, 50, 100]) g += `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${P.l - 6}" y="${Y(v) + 4}" class="ax" text-anchor="end">${v}</text>`;
-  rows.forEach((r, i) => {
-    const v = r[key], x = P.l + i * bw + bw / 2, w = Math.min(24, bw - 6);
-    if (i % 2 === 0 || i === rows.length - 1) g += `<text x="${x}" y="${H - 6}" class="ax" text-anchor="middle">${fmtD(r.week)}</text>`;
-    if (v === null) return;
-    const y = Y(v), h = H - P.b - y, rr = Math.min(4, h);
-    g += `<g class="bar"><title>Semana del ${fmtD(r.week)}: ${v} puntos de media en ${r[opts.n]} ${opts.unit}</title>
-      <rect x="${x - bw / 2}" y="${P.t}" width="${bw}" height="${H - P.t - P.b}" class="hit"/>
-      <path d="M${x - w / 2},${H - P.b}V${y + rr}Q${x - w / 2},${y} ${x - w / 2 + rr},${y}H${x + w / 2 - rr}Q${x + w / 2},${y} ${x + w / 2},${y + rr}V${H - P.b}Z" class="cb"/></g>`;
-  });
-  const lastI = rows.map(r => r[key] !== null).lastIndexOf(true);
-  if (lastI >= 0) g += `<text x="${P.l + lastI * bw + bw / 2}" y="${Y(rows[lastI][key]) - 6}" class="lbl" text-anchor="middle">${rows[lastI][key]}</text>`;
-  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label)}">${g}</svg></div>`;
-}
 function drawProgress(P){
   const S = P.summary || {}, wk = P.weeks || [], cur = wk[wk.length - 1] || {};
   const sign = x => x > 0 ? `<em class="up">+${x}</em>` : x < 0 ? `<em class="down">${x}</em>` : '<span class="muted">=</span>';
-  const qLast = (P.quiz || []).filter(q => q.pct !== null).slice(-1)[0];
   let h = `<div class="tiles">
-    <div class="tile"><span>Rating táctico</span><b>${S.tactico ? S.tactico.r : 1500}</b><small>${sign(S.tactico ? S.tactico.week : 0)} esta semana · ${S.tactico ? S.tactico.n : 0} decisiones</small></div>
-    <div class="tile"><span>Rating de team preview</span><b>${S.preview ? S.preview.r : 1500}</b><small>${sign(S.preview ? S.preview.week : 0)} esta semana · ${S.preview ? S.preview.n : 0} selecciones</small></div>
-    <div class="tile"><span>Esta semana</span><b>${cur.n || 0}</b><small>ejercicios${cur.pts !== null && cur.pts !== undefined ? ` · ${cur.pts} puntos de media` : ''}</small></div>
-    <div class="tile"><span>Velocidades y daños</span><b>${qLast ? qLast.pct + ' %' : '–'}</b><small>${qLast ? `acierto la semana del ${fmtD(qLast.week)}` : 'sin respuestas aún'}</small></div></div>`;
+    <div class="tile"><span>Rating táctico</span><b>${S.tactico ? S.tactico.r : 1500}</b><small>${sign(S.tactico ? S.tactico.week : 0)} esta semana</small></div>
+    <div class="tile"><span>Rating de team preview</span><b>${S.preview ? S.preview.r : 1500}</b><small>${sign(S.preview ? S.preview.week : 0)} esta semana</small></div>
+    <div class="tile"><span>Esta semana</span><b>${cur.n || 0}</b><small>ejercicios${cur.pts !== null && cur.pts !== undefined ? ` · ${cur.pts} puntos de media` : ''}</small></div></div>`;
   const rp = (P.ratings || {});
   const mk = list => list.map((x, i) => ({y: x.r, xl: fmtD(x.t), tip: `<b>${Math.round(x.r)}</b> · ${esc(x.t)}<br>dificultad ${x.d} · ${x.p} puntos`}));
   h += `<div class="pgrid"><div class="pchart"><h4>Rating táctico</h4>${lineChart(mk(rp.tactico || []), {label: 'Rating táctico por decisión', empty: 'Haz algunas decisiones (críticas o cualquier ejercicio) y verás tu curva.'})}</div>
     <div class="pchart"><h4>Rating de team preview</h4>${lineChart(mk(rp.preview || []), {label: 'Rating de team preview por selección', empty: 'Haz algunos team preview completos y verás tu curva.'})}</div></div>`;
-  h += `<div class="pgrid"><div class="pchart"><h4>Puntos medios por semana · posiciones</h4>${colChart(wk, 'pts', {n: 'npos', unit: 'ejercicios', label: 'Puntos medios por semana en posiciones', empty: 'Sin ejercicios en las últimas 12 semanas.'})}</div>
-    <div class="pchart"><h4>Puntos medios por semana · team preview</h4>${colChart(wk, 'preview', {n: 'npv', unit: 'team previews', label: 'Puntos medios por semana en team preview', empty: 'Sin team previews en las últimas 12 semanas.'})}</div></div>`;
-  const cats = (P.cats || []).slice().sort((a, b) => (a.now ?? 101) - (b.now ?? 101));
-  h += `<div class="pchart"><h4>Por tipo de decisión · últimas 4 semanas frente a las 4 anteriores</h4><table class="ptab"><tr><th>Decisión</th><th>Ahora</th><th>Antes</th><th>Cambio</th></tr>` +
-    cats.map(c => `<tr><td>${esc(c.label)}</td><td>${c.now !== null ? `<b>${c.now} %</b> <small class="muted">(${c.nNow})</small>` : '<span class="muted">–</span>'}</td>
-      <td>${c.before !== null ? `${c.before} % <small class="muted">(${c.nBefore})</small>` : '<span class="muted">–</span>'}</td>
-      <td>${c.now !== null && c.before !== null ? sign(c.now - c.before) : '<span class="muted">–</span>'}</td></tr>`).join('') + '</table></div>';
   const userPart = h; h = '';          // a partir de aquí, el estado técnico de la app (plegado al final)
   const J = P.juez, JN = {vivos: 'Pokémon vivos', ps: 'vida restante', estados: 'estados alterados', 'ataque+': 'subidas de ataque', 'velocidad+': 'subidas de velocidad',
     'defensa+': 'subidas de defensa', viento_afin: 'Viento Afín', espacio_raro: 'Espacio Raro a favor', pantallas: 'pantallas', mega_por_usar: 'Mega por usar',
@@ -1481,11 +1440,11 @@ function drawProgress(P){
   }
   const tech = h; h = userPart;
   if ((P.sesiones || []).length) h += `<div class="pchart"><h4>Sesiones de entrenamiento</h4><table class="ptab"><tr><th>Fecha</th><th>Min.</th><th>Bloques</th><th>Fallos</th><th>Rating táctico</th></tr>` +
-    P.sesiones.slice().reverse().map(r => `<tr><td>${esc(r.fecha)}${r.incompleta === '1' ? ' <small class="muted">(incompleta)</small>' : ''}</td><td>${esc(r.minutos)}</td><td><small>${esc(r.bloques)}</small></td><td>${esc(r.fallos)}</td><td>${sign(Math.round(+r.dTactico || 0))}</td></tr>`).join('') + '</table></div>';
+    P.sesiones.slice().reverse().slice(0, 5).map(r => `<tr><td>${esc(r.fecha)}${r.incompleta === '1' ? ' <small class="muted">(incompleta)</small>' : ''}</td><td>${esc(r.minutos)}</td><td><small>${esc(r.bloques)}</small></td><td>${esc(r.fallos)}</td><td>${sign(Math.round(+r.dTactico || 0))}</td></tr>`).join('') + '</table></div>';
   if ((P.partidas || []).length) h += `<div class="pchart"><h4>Partidas analizadas</h4><table class="ptab"><tr><th>Fecha</th><th>Rival</th><th>Resultado</th><th>Precisión</th></tr>` +
-    P.partidas.slice().reverse().slice(0, 10).map(r => `<tr><td>${esc(r.fecha)}</td><td>${esc(r.rival)}</td><td>${esc(r.resultado || '–')}</td><td><b>${esc(r.precision)}</b></td></tr>`).join('') + '</table></div>';
+    P.partidas.slice().reverse().slice(0, 5).map(r => `<tr><td>${esc(r.fecha)}</td><td>${esc(r.rival)}</td><td>${esc(r.resultado || '–')}</td><td><b>${esc(r.precision)}</b></td></tr>`).join('') + '</table></div>';
   const CBs = P.calibracion;
-  h += `<details class="sec appstate" style="margin-top:18px"><summary>Estado de la app<small>${CBs && CBs.acuerdo != null ? `acuerdo con 1500+: ${CBs.acuerdo} %` : 'calibración, juez y experimentos'}</small></summary><div class="body"><div class="row" style="margin:0 0 12px"><button class="btn" data-go="revision">⚖ Revisar desacuerdos de la app</button><span class="muted" style="font-size:12px">Jugadas de 1500+ que la app marca como error: tú decides quién tiene razón.</span></div>${tech}</div></details>`;
+  h += `<details class="sec appstate" style="margin-top:18px"><summary>Estado de la app<small>${CBs && CBs.acuerdo != null ? `acuerdo con 1500+: ${CBs.acuerdo} %` : 'calibración, juez y experimentos'}</small></summary><div class="body"><div class="row" style="margin:0 0 12px"><button class="btn" data-go="revision">⚖ Revisar desacuerdos de la app</button></div>${tech}</div></details>`;
   $('#prog').innerHTML = h;
 }
 
@@ -1565,18 +1524,19 @@ let FOCUS = null;
 try { FOCUS = localStorage.getItem('vgclab.focus') || null; } catch(e){}
 function weakHTML(w){
   let h = '';
-    if (w.peor) h += `<div class="wk-rec">🎯 Tu punto más débil ahora mismo: <b>${esc(w.peor.label)}</b> (aciertas el ${w.peor.pct} % de ${w.peor.n} situaciones). <button class="btn primary" data-cat="${w.peor.cat}" style="margin-left:8px;padding:5px 12px">Entrenarlo</button></div>`;
-    else h += '<div class="wk-rec">Aún hay pocos datos: haz ejercicios o analiza partidas y aquí verás en qué fallas más.</div>';
+    if (w.peor) h += `<div class="wk-rec">🎯 Donde más fallas: <b>${esc(w.peor.label)}</b> (aciertas el ${w.peor.pct} %). <button class="btn primary" data-cat="${w.peor.cat}" style="margin-left:8px;padding:5px 12px">Entrenarlo</button></div>`;
+    else h += '<div class="wk-rec">Aún hay pocos datos: entrena un poco y aquí verás en qué fallas más.</div>';
     const cats = w.categorias.slice().sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101));
-    for (const c of cats) {
+    cats.forEach((c, i) => {
+      if (i === 5) h += `<details class="wk-more"><summary>Ver las ${cats.length}</summary>`;
       const col = c.pct === null ? 'var(--dim)' : c.pct >= 80 ? 'var(--good)' : c.pct >= 60 ? 'var(--ok)' : 'var(--bad)';
       const trend = c.reciente !== null && c.pct !== null && c.n >= 15 ? (c.reciente > c.pct + 4 ? ' ↗' : c.reciente < c.pct - 4 ? ' ↘' : '') : '';
-      h += `<div class="wk-row"><div><b>${esc(c.label)}</b><div class="n">${c.n} situaciones · ${c.errores} fallos</div></div>
+      h += `<div class="wk-row"><div><b>${esc(c.label)}</b></div>
         <div class="bar2"><i style="width:${c.pct ?? 0}%;background:${col}"></i></div>
-        <div style="font-weight:700;color:${col}">${c.pct === null ? '–' : c.pct + ' %'}${trend}</div>
+        <div style="font-weight:700;color:${col}" title="${c.n} situaciones · ${c.errores} fallos">${c.pct === null ? '–' : c.pct + ' %'}${trend}</div>
         <div><button class="btn" data-cat="${c.cat}">Entrenar</button></div></div>`;
-    }
-    h += '<p class="note">Cada decisión se clasifica según lo que interviene (proteger, Fake Out, foco, Mega…). Cuenta como acierto si tu jugada era buena o coincidía con la mejor en esa parte. Incluye ejercicios, repasos y partidas analizadas (últimas 400 anotaciones). ↗ ↘: tendencia de las 15 más recientes.</p>';
+    });
+    if (cats.length > 5) h += '</details>';
   return h;
 }
 function wireWeak(box){ for (const b of box.querySelectorAll('[data-cat]')) b.onclick = () => trainFocus(b.dataset.cat); }
@@ -1585,12 +1545,8 @@ function trainFocus(cat){
   $('#kind').value = 'focus';
   newExercise();
 }
-function catsHTML(cats){
-  if (!cats || !cats.length) return '';
-  return '<div class="cats">' + cats.map(c => `<span class="${c.ok ? 'y' : 'n'}" title="Categoría de la decisión">${c.ok ? '✓' : '✗'} ${esc(c.label)}</span>`).join('') + '</div>';
-}
 
-/* ---------------- fichas de plan por cruce ---------------- */
+/* ---------------- ficha del equipo (general) y hoja para el torneo ---------------- */
 let PLAN = null, PLANPOLL = null, NOTESAVE = null;
 function showPlanMode(on){
   $('#planCard').style.display = on ? 'block' : 'none';
@@ -1598,91 +1554,121 @@ function showPlanMode(on){
 }
 async function enterPlan(){
   clearTimeout(RPPOLL);  showPlanMode(true);
-  setStatus('Elige un rival concreto arriba y pulsa «Abrir / generar ficha».');
-  loadPlanList();
-  if (PLAN) drawPlan(PLAN);
+  setStatus('');
+  drawPlayerForm();
+  if (PLAN && PLAN.team === $('#team').value) drawPlan(PLAN);
+  else startPlan(false, true);
 }
-async function loadPlanList(){
-  try {
-    const l = await api('/api/plan/list');
-    $('#planSaved').innerHTML = l.fichas.length ? '<span class="muted" style="font-size:12px;align-self:center">Fichas guardadas:</span>' +
-      l.fichas.map(f => `<span class="chip" data-key="${esc(f.key)}" title="${esc(f.teamName)} · ${esc(f.fecha)}">${f.notas ? '📝 ' : ''}${esc(f.rivalName)}</span>`).join('') : '';
-    for (const c of document.querySelectorAll('#planSaved [data-key]')) c.onclick = async () => {
-      try { const r = await api('/api/plan/get', {key: c.dataset.key}); PLAN = r.ficha; drawPlan(PLAN); } catch(e){ setStatus('⚠ ' + esc(e.message)); }
-    };
-  } catch(e){}
-}
-async function startPlan(refresh){
+async function startPlan(refresh, onlyCached){
   clearTimeout(PLANPOLL);
+  const team = $('#team').value;
   $('#planBody').innerHTML = '<div class="empty"><span class="spin" style="display:inline-block"></span> Preparando la ficha…</div>';
   try {
-    const r = await api('/api/plan/start', {team: $('#team').value, rival: $('#rival').value, refresh: !!refresh});
+    const r = await api('/api/ficha/start', {team, refresh: !!refresh});
     if (r.ready) { PLAN = r.ficha; drawPlan(PLAN); return; }
     const poll = async () => {
       try {
-        const p = await api('/api/plan/progress?id=' + r.id);
-        if (p.ready) { PLAN = p.ficha; drawPlan(PLAN); loadPlanList(); setStatus('Ficha lista y guardada.'); return; }
-        $('#planBody').innerHTML = `<div class="empty">Simulando cada lead tuyo contra sus leads probables… ${p.done}/${p.total}<div class="prog"><i style="width:${p.total ? 100 * p.done / p.total : 0}%"></i></div></div>`;
+        const p = await api('/api/ficha/progress?id=' + r.id);
+        if (p.ready) { PLAN = p.ficha; drawPlan(PLAN); setStatus('Ficha lista.'); return; }
+        $('#planBody').innerHTML = `<div class="empty">Midiendo tu equipo contra ${PLAN_N} equipos del metajuego… ${Math.round(100 * p.done / (p.total || 1))} %<div class="prog"><i style="width:${p.total ? 100 * p.done / p.total : 0}%"></i></div></div>`;
         PLANPOLL = setTimeout(poll, 1200);
       } catch(e){ $('#planBody').innerHTML = `<div class="rv bad">⚠ ${esc(e.message)}</div>`; }
     };
     poll();
   } catch(e){ $('#planBody').innerHTML = `<div class="rv bad">⚠ ${esc(e.message)}</div>`; }
 }
-function teamIcons(cards, idx){
-  const d = document.createElement('div'); d.className = 'pl-team';
-  (idx ? idx.map(i => cards[i]) : cards).forEach(c => { if (!c) return; const im = iconImg(c); im.title = c.name; d.appendChild(im); });
-  return d;
-}
+const PLAN_N = 12;
+const dmgTxt = p => p >= 100 ? 'KO' : `${p} %`;
+const NAT_ES = {atk: 'Atq', def: 'Def', spa: 'AtE', spd: 'DfE', spe: 'Vel'};
 function drawPlan(f){
   const b = $('#planBody'); b.innerHTML = '';
-  const fmt2 = v => (v >= 0 ? '+' : '') + v.toFixed(2);
-  const head = document.createElement('div'); head.className = 'pl-head';
-  head.appendChild(teamIcons(f.ours)); head.insertAdjacentHTML('beforeend', '<span class="vs">VS</span>'); head.appendChild(teamIcons(f.theirs));
-  head.insertAdjacentHTML('beforeend', `<div style="margin-left:auto;text-align:right"><b>${esc(f.teamName)}</b> vs <b>${esc(f.rivalName)}</b><br><small class="muted">${esc(f.fecha)} · modo realista</small></div>`);
-  b.appendChild(head);
-  // lead recomendado
-  const best = document.createElement('div'); best.className = 'pl-sec';
-  best.innerHTML = '<h4>Lead recomendado</h4>';
-  const row = document.createElement('div'); row.className = 'pl-best';
-  row.appendChild(teamIcons(f.ours, f.best.pair));
-  row.insertAdjacentHTML('beforeend', `<div class="big">${esc(f.best.label)}<small>Atrás: ${esc(f.best.back)} · valor medio ${fmt2(f.best.q)}</small></div>`);
-  best.appendChild(row);
-  best.insertAdjacentHTML('beforeend', `<ul class="pl-list" style="margin-top:8px">${f.plan.slice(1).map(l => `<li>${md(l)}</li>`).join('')}</ul>`);
-  b.appendChild(best);
-  // la mejor selección de 4 (lead + atrás), con sus debilidades
-  if (f.selection) {
-    const S = f.selection, sel = document.createElement('div'); sel.className = 'pl-sec';
-    sel.innerHTML = `<h4>Selección de 4 recomendada</h4><div class="pl-best"><div class="big">${esc(S.lead)} · atrás ${esc(S.back)}<small>gana el ${Math.round(S.win * 100)} % de las partidas simuladas · turno 1 ${fmt2(S.leadValue)}</small></div></div>` +
-      (S.weak.length ? `<ul class="pl-list" style="margin-top:8px">${S.weak.map(w => `<li>Sin respuesta 1 contra 1: <b>${esc(w.foe)}</b> (lo trae el ${Math.round(w.p * 100)} %)${w.beats.length ? `, gana a ${esc(w.beats.join(', '))}` : ''}: júgalo en pareja.</li>`).join('')}</ul>`
-                     : '<p class="muted" style="margin:8px 0 0;font-size:12.5px">Todo lo que suele traer tiene respuesta 1 contra 1 en estos 4.</p>') +
-      `<table style="margin-top:8px"><tr><th>Otras buenas</th><th>Victorias</th></tr>${S.top.slice(1).map(o => `<tr><td>${esc(o.lead)} · atrás ${esc(o.back)}</td><td>${Math.round(o.win * 100)} %</td></tr>`).join('')}</table>`;
-    b.appendChild(sel);
-  }
-  // contra cada lead suyo
-  let h = '<div class="pl-sec"><h4>Contra sus leads probables</h4><table><tr><th>Su lead</th><th>Prob.</th><th>Tu mejor lead ahí</th><th>Valor</th><th title="Con el lead recomendado">Con el recomendado</th></tr>';
-  for (const x of f.vsLeads) h += `<tr><td>${esc(x.label)}<div class="tags2">${x.tags.slice(0,2).map(t=>`<span>${esc(t)}</span>`).join('')}</div></td><td>${Math.round(x.p*100)} %</td>
-    <td><b>${esc(x.best)}</b><br><small class="muted">atrás: ${esc(x.bestBack)}</small></td><td>${fmt2(x.bestValue)}</td><td>${fmt2(x.generalValue)}</td></tr>`;
-  h += '</table></div>';
-  // amenazas y respuestas
-  h += '<div class="pl-grid"><div class="pl-sec"><h4>Sus amenazas</h4><ul class="pl-list">' + f.threats.map(t =>
-    `<li><b>${esc(t.foe)}</b>${t.move ? ` (${esc(t.move)})` : ''}: ~${Math.min(t.pct, 100)} % a tu ${esc(t.target)}${t.hits ? ` · golpe grave a ${t.hits} de los tuyos` : ''}</li>`).join('') + '</ul></div>';
-  h += '<div class="pl-sec"><h4>Tus respuestas</h4><ul class="pl-list">' + f.answers.map(a =>
-    `<li><b>${esc(a.foe)}</b>: tu ${esc(a.mon)}${a.move ? ` con ${esc(a.move)}` : ''} ~${Math.min(a.pct, 100)} %${a.pct < 40 ? ' <span style="color:var(--bad)">· difícil de dañar</span>' : ''}</li>`).join('') + '</ul></div></div>';
+  let h = `<div class="pl-head"><h3>${esc(f.teamName)}</h3><span class="muted">medida contra ${f.rivales} equipos del metajuego · ${esc(f.fecha)}</span></div>`;
+  // el equipo
+  h += '<div class="pl-sec"><h4>Tu equipo</h4><div class="pl-cards">' + f.cards.map((c, i) => `<div class="pl-card"><div class="pl-ch" data-i="${i}"></div>
+    <div class="pl-cl"><b>${esc(c.name)}</b><small>${esc(c.item || 'sin objeto')} · ${esc(c.ability)}</small>
+    <small>${esc(c.nature || '')}${c.natureUp ? ` (+${NAT_ES[c.natureUp]} −${NAT_ES[c.natureDown]})` : ''}</small></div>
+    <div class="pl-mv">${c.moves.map(m => `<span style="--tc:${TYPE_COLORS[m.type] || '#999'}">${esc(m.name)}</span>`).join('')}</div></div>`).join('') + '</div></div>';
+  // leads
+  h += '<div class="pl-grid"><div class="pl-sec"><h4>Leads recomendados</h4>' + (f.leads.length ? '<ol class="pl-leads">' + f.leads.map((l, i) =>
+    `<li><b>${esc(l.label)}</b><small>atrás: ${esc(l.back)}</small><em>${i === 0 ? '★ ' : ''}buen turno 1 contra ${l.buenos} de ${l.total} equipos</em></li>`).join('') + '</ol>' : '<p class="muted">Sin datos.</p>') + '</div>';
+  // amenazas
+  h += '<div class="pl-sec"><h4>Cuidado con</h4>' + (f.amenazas.length ? '<ul class="pl-thr">' + f.amenazas.map(a =>
+    `<li><b>${esc(a.foe)}</b>${a.meta ? ` <small class="muted">en el ${a.meta} % de los equipos</small>` : ''}
+      <div>Pega fuerte a <b>${a.hits} de tus 6</b>${a.move ? ` (${esc(a.move)} a ${esc(a.target)}: ${dmgTxt(a.dmg)})` : ''}.</div>
+      <div class="ans">Respuesta: <b>${esc(a.answer.mon)}</b>${a.answer.move ? ` con ${esc(a.answer.move)}` : ''} (${dmgTxt(a.answer.pct)})</div></li>`).join('') + '</ul>'
+    : '<p class="muted">Ningún Pokémon frecuente amenaza a varios de los tuyos a la vez.</p>') + '</div></div>';
   // velocidades
-  h += '<div class="pl-sec"><h4>Velocidades</h4><table class="pl-spd"><tr><th>Pokémon</th><th>Velocidad</th><th></th></tr>' + f.speeds.map(r =>
-    `<tr class="${r.side === 'ours' ? 'o' : 't'}"><td>${r.side === 'ours' ? 'Tu ' : 'Su '}${esc(r.name)}</td><td>${r.exact !== null ? r.exact : `${r.min}–${r.max}`}</td><td class="muted">${esc(r.nature || '')}${r.scarf ? ' · Choice Scarf' : ''}${r.side !== 'ours' ? ' · 0–32 SP' : ''}</td></tr>`).join('') +
-    '</table><p class="note">Ordenadas de más rápida a más lenta. Lo tuyo es exacto; lo suyo, el rango según su naturaleza (su hoja) y de 0 a 32 SP. Con Viento Afín se dobla; con Espacio Raro, el orden se invierte.</p></div>';
-  // notas
-  h += `<div class="pl-sec"><h4>Mis notas</h4><textarea id="planNotes" placeholder="Tu plan con tus palabras: qué vigilar, qué hacer el turno 1, cómo cerrar la partida…">${esc(f.notes || '')}</textarea><div class="muted noprint" id="notesState" style="font-size:11.5px;margin-top:4px">Se guardan solas.</div></div>`;
-  b.insertAdjacentHTML('beforeend', h);
+  const sp = (f.speeds || []).slice(0, 16);
+  h += '<div class="pl-sec"><h4>Velocidades <small class="muted">(las tuyas, exactas; las del rival, de mínimo a máximo)</small></h4><table class="pl-spd">' + sp.map(r =>
+    `<tr class="${r.side === 'ours' ? 'o' : 't'}"><td>${esc(r.name)}${r.scarf ? ' <small>(Scarf)</small>' : ''}</td><td>${r.side === 'ours' ? `<b>${r.exact}</b>` : `${r.min}–${r.max}`}</td></tr>`).join('') + '</table></div>';
+  h += `<div class="pl-sec"><h4>Mis notas</h4><textarea id="planNotes" placeholder="Tu plan con tus palabras: qué vigilar, qué hacer el turno 1, cómo cerrar…">${esc(f.notes || '')}</textarea><div class="muted noprint" id="notesState" style="font-size:11.5px;margin-top:4px"></div></div>`;
+  b.innerHTML = h;
+  b.querySelectorAll('.pl-ch').forEach(el => el.appendChild(iconImg(f.cards[+el.dataset.i])));
   $('#planNotes').oninput = () => {
     clearTimeout(NOTESAVE); $('#notesState').textContent = 'Guardando…';
     NOTESAVE = setTimeout(async () => {
-      try { await api('/api/plan/notes', {key: f.key, notes: $('#planNotes').value}); f.notes = $('#planNotes').value; $('#notesState').textContent = 'Guardado ✓'; }
+      try { await api('/api/ficha/notes', {key: f.key, notes: $('#planNotes').value}); f.notes = $('#planNotes').value; $('#notesState').textContent = 'Guardado ✓'; }
       catch(e){ $('#notesState').textContent = '⚠ ' + e.message; }
     }, 700);
   };
+}
+/* datos del jugador para la hoja del torneo (se guardan en este navegador) */
+const PLAYER_FIELDS = [['name', 'Nombre y apellidos'], ['trainer', 'Nombre en el juego'], ['teamname', 'Nº / nombre del equipo en el juego'],
+  ['switch', 'Nombre del perfil de Switch'], ['pid', 'Player ID'], ['dob', 'Fecha de nacimiento (dd/mm/aaaa)'], ['support', 'Support ID']];
+function playerData(){ try { return JSON.parse(localStorage.getItem('vgclab.jugador') || '{}'); } catch(e){ return {}; } }
+function drawPlayerForm(){
+  const d = playerData();
+  $('#planPlayer').innerHTML = `<summary>Datos para la hoja del torneo</summary><div class="pl-form">` +
+    PLAYER_FIELDS.map(([k, l]) => `<label>${l}<input data-k="${k}" value="${esc(d[k] || '')}"></label>`).join('') +
+    `<label>División<select data-k="div">${['Masters', 'Seniors', 'Juniors'].map(x => `<option${(d.div || 'Masters') === x ? ' selected' : ''}>${x}</option>`).join('')}</select></label></div>`;
+  for (const el of $('#planPlayer').querySelectorAll('[data-k]')) el.oninput = el.onchange = () => {
+    const o = playerData(); o[el.dataset.k] = el.value; try { localStorage.setItem('vgclab.jugador', JSON.stringify(o)); } catch(e){}
+  };
+}
+function loadScript(src){ return new Promise((ok, ko) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); }); }
+/* rellena la plantilla oficial (Play! Pokémon) con el equipo: página 1 para el staff (con stats), página 2 para los rivales */
+async function teamListPDF(){
+  setStatus('Preparando la hoja del equipo…', true);
+  try {
+    await loadScript('/vendor/pdf-lib.min.js');
+    const {PDFDocument, StandardFonts, rgb} = window.PDFLib;
+    const [tpl, sheet] = await Promise.all([fetch('/plantillas/team-list.pdf').then(r => r.arrayBuffer()), api('/api/teamsheet?path=' + encodeURIComponent($('#team').value))]);
+    const doc = await PDFDocument.load(tpl), font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const P = playerData(), ink = rgb(0.05, 0.12, 0.45);
+    const fit = (t, size, max, f) => { t = String(t || ''); while (t && f.widthOfTextAtSize(t, size) > max) { if (size > 7) size -= 0.5; else t = t.slice(0, -1); } return [t, size]; };
+    const put = (pg, t, x, top, max = 150, size = 11, f = font) => { const [tt, sz] = fit(t, size, max, f); if (tt) pg.drawText(tt, {x, y: 792 - top, size: sz, font: f, color: ink}); };
+    const [dd, mm, yy] = (P.dob || '').split(/[\/\-.]/);
+    const pages = doc.getPages();
+    pages.forEach((pg, k) => {
+      const dy = k === 0 ? 0 : -1.8;              // la página 2 está ~2 pt más arriba
+      put(pg, P.name, 145, 87 + dy, 220); put(pg, P.trainer, 145, 109 + dy, 220); put(pg, P.teamname || sheet.name, 145, 129 + dy, 220); put(pg, P.switch, 145, 153 + dy, 220);
+      const div = {Juniors: 478.5, Seniors: 532.5, Masters: 582}[P.div || 'Masters'];
+      pg.drawText('X', {x: div - 5, y: 792 - (87 + dy), size: 12, font: bold, color: ink});
+      if (k === 0) {
+        put(pg, P.pid, 437, 109, 140); put(pg, P.support, 437, 154, 140);
+        // fecha de nacimiento en el formato de la plantilla (MM / DD / AAAA)
+        put(pg, mm, 450, 129, 30); put(pg, dd, 505, 129, 25); put(pg, yy, 546, 129, 34);
+      }
+      const ROW0 = k === 0 ? [183.5, 208.5, 234.5, 257.5, 280.5, 303.5, 327, 350] : [181.3, 206.3, 232.3, 255.3, 278.5, 301.6, 324.8, 348];
+      const BLOCK = k === 0 ? 201.4 : 201.4;
+      sheet.cards.slice(0, 6).forEach((c, i) => {
+        const col = i % 2, row = Math.floor(i / 2), x = col ? 382 : 90, off = row * BLOCK, w = k === 0 ? 150 : 195;
+        const L = ROW0.map(t => t + off);
+        put(pg, c.name, x, L[0], k === 0 ? 150 : 195, 12, bold);
+        put(pg, c.nature, x, L[1], w, 10); put(pg, c.ability, x, L[2], w); put(pg, c.item, x, L[3], w);
+        c.moves.slice(0, 4).forEach((m, j) => put(pg, m.name, x, L[4 + j], w));
+        if (k === 0 && c.stats) ['hp', 'atk', 'def', 'spa', 'spd', 'spe'].forEach((st, j) => {
+          const t = String(c.stats[st]), sz = 11, tw = font.widthOfTextAtSize(t, sz);
+          pg.drawText(t, {x: (col ? 582 : 290) - tw, y: 792 - (232 + off + j * 23.1), size: sz, font, color: ink});
+        });
+      });
+    });
+    const bytes = await doc.save();
+    const url = URL.createObjectURL(new Blob([bytes], {type: 'application/pdf'}));
+    const a = document.createElement('a'); a.href = url; a.download = `Hoja de equipo - ${(sheet.name || 'equipo').replace(/[^\w +.-]/g, '')}.pdf`; a.click();
+    window.open(url, '_blank');
+    setStatus('Hoja de equipo lista: revísala antes de imprimir.');
+  } catch(e){ setStatus('⚠ No pude preparar la hoja: ' + esc(e.message || e)); }
 }
 
 async function loadHistory(){
@@ -1693,12 +1679,8 @@ async function loadHistory(){
     const rt = h.rating || {};
     if (rt.tactico) {
       const wk = x => x ? ` <em class="${x > 0 ? 'up' : 'down'}">${x > 0 ? '+' : ''}${x} esta semana</em>` : '';
-      html += `<div class="chip rt"><div class="big"><b>${rt.tactico.r}</b><span>rating táctico</span></div>${rt.tactico.n} decisiones${wk(rt.tactico.week)}<br>Team preview <b class="sm">${rt.preview.r}</b> · ${rt.preview.n}${wk(rt.preview.week)}</div>`;
+      html += `<div class="chip rt"><div class="big"><b>${rt.tactico.r}</b><span>rating</span></div>${wk(rt.tactico.week).trim()}</div>`;
     }
-    if (h.n) {
-      const tipos = Object.entries(h.porTipo || {}).filter(([k, v]) => v !== null).map(([k, v]) => `${k}: ${v}`).join(' · ');
-      html += `<div class="chip" title="Media por tipo: ${esc(tipos)}"><div class="big"><b>${h.ultimos20}</b><span>puntos de media</span></div>en tus últimos 20 ejercicios · ${h.n} en total (media ${h.media})</div>`;
-    } else html += '<div class="chip">Aún no has hecho ejercicios: tu media aparecerá aquí.</div>';
     $('#hist').innerHTML = html;
     $('#repasoCnt').textContent = rp.pendientes ? rp.pendientes : '';
     $('#repasoCnt').title = rp.total ? `${rp.pendientes} pendientes de ${rp.total} guardados` : '';
@@ -1715,7 +1697,9 @@ function fillTeams(teams){
     for (const t of teams) {
       const g = t.grupo || 'otros';
       if (!gs[g]) { gs[g] = document.createElement('optgroup'); gs[g].label = GRUPOS[g] || g; sel.appendChild(gs[g]); }
-      gs[g].appendChild(new Option((g === 'mios' && sel.id === 'team' ? '★ ' : '') + t.name, t.path));
+      const op = new Option((g === 'mios' && sel.id === 'team' ? '★ ' : '') + t.name, t.path);
+      if (t.info) op.title = t.info;
+      gs[g].appendChild(op);
     }
     if (keep && teams.some(t => t.path === keep)) sel.value = keep;
   }
@@ -1754,9 +1738,9 @@ async function init(){
     newExercise();
   };
   $('#rpGo').onclick = startReplay;
-  $('#planGo').onclick = () => startPlan(false);
   $('#planRefresh').onclick = () => startPlan(true);
   $('#planPrint').onclick = () => window.print();
+  $('#planSheet').onclick = teamListPDF;
   const readFile = f => { const fr = new FileReader(); fr.onload = () => { $('#rpSrc').value = fr.result; setStatus(`Archivo cargado: ${esc(f.name)}. Pulsa «Analizar partida».`); }; fr.readAsText(f); };
   $('#rpFile').onchange = e => { if (e.target.files[0]) readFile(e.target.files[0]); };
   const rin = document.querySelector('.rp-in');

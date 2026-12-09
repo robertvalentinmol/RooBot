@@ -89,7 +89,7 @@ La regulación activa (formato de Showdown, carpeta de equipos rivales y versió
 engine/     Node: Showdown, cálculo de daño, búsqueda, team preview, lector de repeticiones, modelo de comportamiento
 vgclab/     Python: servidor de la app, calibración y aprendizaje, experimentos, importador, veredicto
 web/        Interfaz (index.html) y logo
-teams/      Tus equipos y los equipos de torneo importados de cada regulación (teams/mc, teams/md)
+teams/      Tus equipos y los equipos importados de la regulación activa (teams/md)
 docs/       Manual completo, versión en inglés y capturas
 ```
 

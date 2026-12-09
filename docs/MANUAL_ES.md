@@ -2,7 +2,7 @@
 
 > Resumen del proyecto: [README](../README.md) · English: [README_EN](README_EN.md).
 
-Laboratorio para entrenar **Pokémon VGC en Pokémon Champions** (la regulación activa está en `regulacion.json`; ahora, **Reg M-D**) en tu propio PC. Todo está en **la app** (`app.bat`): posiciones, decisiones críticas, team preview, análisis de tus repeticiones, velocidades y daños, fichas de plan y tu progreso. Se abre en el navegador, sólo en tu PC. El mantenimiento está en `mantenimiento.bat`.
+Laboratorio para entrenar **Pokémon VGC en Pokémon Champions** (la regulación activa está en `regulacion.json`; ahora, **Reg M-D**) en tu propio PC. Todo está en **la app** (`app.bat`): posiciones, decisiones críticas, team preview, análisis de tus repeticiones, velocidades y daños, la ficha de tu equipo (con la hoja para el torneo) y tu progreso. Se abre en el navegador, sólo en tu PC. El mantenimiento está en `mantenimiento.bat`.
 
 Todo usa el **simulador real de Showdown** (mod `champions`): daño, Stat Points, Megas (incluidas las Mega Z), cambios de movimientos y habilidades de Champions son exactos. Las 16 tiradas de daño se han contrastado con `@smogon/calc`.
 
@@ -64,13 +64,13 @@ app.bat
 
 Se abre en tu navegador (http://127.0.0.1:8765, sólo accesible desde tu PC). Arriba eliges tu equipo, el rival (o aleatorio) y el tipo de ejercicio. Ves el combate con los sprites de Showdown y eliges la jugada como en Showdown: movimiento, objetivo, Mega o cambio para cada Pokémon. Al confirmar te da el veredicto, el valor de cada opción, lo que esperaba el rival y reproduce el turno en el registro con las barras de PS. Pasa el ratón por un Pokémon para ver su hoja. Mientras piensas tu jugada, la app ya va simulando la posición (y, en un final, las mejores jugadas hasta el final), así que al confirmar el veredicto sale casi al momento. Usa tantos procesos del motor como núcleos tenga tu PC menos uno (hasta 6). Opciones: `app.bat --workers 3` (fijar cuántos), `--puerto 8800`, `--rivales teams\md`. Los sprites se guardan en tu PC (`web\sprites`): la app los busca ahí y, si falta alguno y hay internet, lo baja de play.pokemonshowdown.com y lo guarda, así que la carpeta se llena sola. **Para usarla sin internet** (p. ej. en un torneo), ejecuta antes una vez `mantenimiento.bat` (opción 2) con conexión: descarga los de todos tus equipos (estáticos, animados y de espaldas), los tipos y las categorías (unos 20-40 MB). Vuelve a ejecutarlo cuando importes equipos nuevos: sólo baja lo que falta. Si alguno no existe (Megas nuevas de Champions) se usa el de la forma base.
 
-**Los equipos** (v37) salen por secciones en «Mi equipo» y «Rival»: **Tus equipos** (los de `teams\`, con ★), **torneos y ladder** y **más equipos** de la regulación activa. Los de otras regulaciones (p. ej. `teams\mc`) no aparecen. Cada equipo se ve con un nombre limpio: sus dos Pokémon clave, el autor y, si lo hay, el torneo y el puesto («Garchomp-Z + Heatran · WolfeyGlick · Kickoff Cup, subcampeón»). Los archivos no cambian de nombre (los registros los usan): los datos salen de `_equipos.json`, que se crea al importar de la hoja. Pulsar el logo de arriba a la izquierda te lleva a la portada.
+**Los equipos** salen por secciones en «Mi equipo» y «Rival»: **Tus equipos** (sólo los que añades tú, con ★), **torneos y ladder** y **más equipos** de la regulación activa. Cada equipo se llama por sus dos Pokémon principales, las Megas («Charizard-Y + Regidrago»); si hay varios iguales se numeran («Froslass + Regieleki (3)»). Al pasar el ratón por un equipo ves su autor y, si lo hay, el torneo y el puesto. Los archivos no cambian de nombre (los registros los usan): los datos salen de `_equipos.json`, que se crea al importar de la hoja. Pulsar el logo de arriba a la izquierda te lleva a la portada.
 
-**Añadir un equipo tuyo**: en la portada, en la tarjeta de tu equipo, pulsa **＋ Añadir equipo** y pega el enlace de pokepast.es (o el equipo en texto de Showdown). Opcionalmente ponle un nombre; si no, se usa el título del paste o sus Pokémon (Megas primero). La app lo adapta a Champions, lo valida para la regulación activa (si al paste le faltan los SP, los estima), lo guarda en `teams\` y lo deja elegido. Si no es válido te dice por qué. Hace falta internet para descargar el paste.
+**Añadir un equipo tuyo**: en la portada, en la tarjeta de tu equipo, pulsa **＋ Añadir equipo** y pega el enlace de pokepast.es (o el equipo en texto de Showdown). Si no le pones nombre, se llama por sus Pokémon principales. La app lo adapta a Champions, lo valida para la regulación activa (si al paste le faltan los SP, los estima), lo guarda en `teams\` y lo deja elegido. Si no es válido te dice por qué. Hace falta internet para descargar el paste.
 
-**Pantallas grandes** (1920×1080 o más): en la portada, la racha y tu equipo van en una columna a la derecha; en las posiciones, el banquillo (tu equipo y la hoja del rival) pasa a la columna derecha y el campo se ajusta para que los movimientos y «Confirmar» quepan sin bajar. En Velocidades y daños, Fichas de plan, Mi progreso y Analizar partida (antes de abrir un turno) el contenido ocupa todo el ancho.
+**Pantallas anchas** (1400 px o más, p. ej. 1920×1080): en las posiciones, el repaso y el team preview, el campo va a la izquierda y los movimientos (y luego el veredicto) a la derecha, para elegir sin desplazarte; el registro del turno queda debajo del campo. En la portada, la racha y tu equipo van a la derecha. En Velocidades y daños, Ficha del equipo, Mi progreso y Analizar partida el contenido ocupa todo el ancho.
 
-**El menú** (v36) tiene seis entradas: **Entrenar** (la portada), **Posiciones**, **Team preview** y **Analizar partida** (en «Practicar»), y **Repasar errores** y **Mi progreso** (en «Mejorar»). En «Más», plegado: Velocidades y daños, Fichas de plan y Doble pantalla.
+**El menú**: **Entrenar** (la portada), **Posiciones**, **Team preview**, **Repasar errores**, **Analizar partida**, **Mi progreso** y **Ficha del equipo**. En «Más», plegado: Velocidades y daños y Doble pantalla. Abajo, tu rating y cómo ha cambiado esta semana.
 
 **Entrenar** (la portada): la sesión de hoy, de unos 15 minutos y sin elegir nada: tus errores pendientes (hasta 4), 6 posiciones críticas, un team preview completo y 5 preguntas de velocidades y daños. Pulsa «Empezar» y los bloques van seguidos; una barra muestra el avance y al final tienes el informe (puntos por bloque, cambio de rating, fallos guardados), que queda en la portada y en «Mi progreso» (`logs\sesiones.csv`). Debajo ves tu rating (con su evolución en las últimas 20 decisiones), tus errores por repasar y tu punto débil (pulsa para entrenarlo); tu **racha** (días seguidos entrenando, tu mejor racha, sesiones del mes y un calendario de 4 semanas: naranja = entrenaste, dorado = hoy), tu equipo con sus 6 Pokémon («Cambiar» abre el selector) y un acceso para analizar tu última partida. La racha cuenta cualquier día con ejercicios, preguntas o sesiones guardadas en `logs`.
 
@@ -86,7 +86,9 @@ Tras cada decisión, el apartado **¿Por qué?** explica la jugada: cuál era la
 
 **Siempre como en un torneo**: del rival sólo conoces su hoja abierta (con su naturaleza, que en Champions sale como «Stat Alignment»): sus SP se estiman (con varias variantes) y los Pokémon que aún no ha sacado no se sabe si los trajo (se prueban distintas posibilidades). La reproducción del turno y el «¿Por qué?» usan su equipo real. (El interruptor «Realista» se quitó en la v36: siempre está activado.)
 
-**📋 Fichas de plan** (en «Más»): elige tu equipo y un rival concreto arriba y pulsa «Abrir / generar ficha» (tarda lo mismo que un team preview). La ficha recoge: lead recomendado con su back y su plan del turno 1 (y cómo suele acabar), tu mejor lead contra cada lead probable suyo, sus amenazas (quién te hace más daño y a cuántos de los tuyos), tus respuestas a cada uno de los suyos, la tabla de velocidades como en un torneo (lo tuyo exacto; lo suyo, el rango según su naturaleza) y tus notas, que se guardan solas. Las fichas quedan guardadas en `logs\fichas` (se abren al instante desde «Fichas guardadas»), «↻ Recalcular» las rehace conservando tus notas y «🖨 Imprimir» saca una versión en blanco para papel o PDF.
+**📋 Ficha del equipo**: la ficha general del equipo que tengas elegido arriba (no contra un rival concreto). La primera vez se calcula midiendo tu equipo contra 12 equipos recientes del metajuego (medio minuto o un minuto); después se abre al momento (`logs\fichas`) y «↻ Recalcular» la rehace conservando tus notas. Trae: tu equipo (objeto, habilidad, naturaleza y movimientos), los **3 leads recomendados** (con quién va atrás y contra cuántos de esos equipos juegan bien el turno 1), **cuidado con**: los Pokémon frecuentes que pegan fuerte a varios de los tuyos, con tu mejor respuesta a cada uno; las **velocidades** (las tuyas exactas y las de los Pokémon más usados, de mínimo a máximo) y **tus notas**, que se guardan solas. «🖨 Imprimir la ficha» la saca en blanco para papel.
+
+**📄 Hoja de equipo para el torneo**: rellena la plantilla oficial de Play! Pokémon (*Pokémon Video Game Team List*, `web\plantillas\team-list.pdf`) con tu equipo y la descarga en PDF. La página 1 (para el staff) lleva también las stats de cada Pokémon a nivel 50; la página 2 (para los rivales), sin stats. Tus datos (nombre, nombre en el juego, Player ID, fecha de nacimiento, división…) se rellenan en «Datos para la hoja del torneo» y se quedan guardados en el navegador. La fecha de nacimiento va en el formato de la plantilla (mes / día / año). Revísala antes de imprimir: los nombres deben coincidir con los de tu Battle Team.
 
 **Tu punto débil** (arriba en «Mi progreso» y en la portada): cada decisión que evalúa la app (ejercicios, repasos y turnos de tus partidas analizadas) se clasifica por lo que interviene: cuándo proteger, Fake Out, elegir objetivo (foco), momento de la Mega, cambiar o quedarse, control de velocidad, movimientos de apoyo, velocidad y prioridad, y elegir ataque. Cuenta como acierto si tu jugada era buena o coincidía con la mejor en esa parte. Ahí ves tu porcentaje por categoría (de peor a mejor, con tendencia); pulsa «Entrenar» en cualquiera y la app genera posiciones en las que esa categoría importa. Se guarda en `logs\categorias.csv`.
 
@@ -112,7 +114,7 @@ Tras cada decisión, el apartado **¿Por qué?** explica la jugada: cuál era la
 
 **Tras cada decisión**: arriba, el veredicto, la mejor jugada y las 3 razones principales («Ver las N razones» para el resto). Debajo, plegados, «Tus opciones» (el valor de cada jugada), la matriz si la decisión es un 50/50, lo que suelen jugar los fuertes y lo que esperaba el rival.
 
-**Team preview completo**: eliges tus **4** en orden (los 2 primeros de lead), como en un torneo. Mientras piensas, la app simula el turno 1 de cada lead y **partidas enteras** con cada una de tus 15 selecciones contra lo que suele traer el rival. Al confirmar: el ranking de las 90 opciones (4 de 6 × lead) con turno 1, % de victorias y cobertura; la **matriz «quién gana a quién»** (golpes para el KO de cada lado y velocidad, tus 6 contra sus 6) y las **amenazas que tu selección deja sin respuesta**. Las fichas de plan incluyen ahora la selección de 4 recomendada.
+**Team preview completo**: eliges tus **4** en orden (los 2 primeros de lead), como en un torneo. Mientras piensas, la app simula el turno 1 de cada lead y **partidas enteras** con cada una de tus 15 selecciones contra lo que suele traer el rival. Al confirmar: el ranking de las 90 opciones (4 de 6 × lead) con turno 1, % de victorias y cobertura; la **matriz «quién gana a quién»** (golpes para el KO de cada lado y velocidad, tus 6 contra sus 6) y las **amenazas que tu selección deja sin respuesta**.
 
 **Orden de acción** (en «Velocidades y daños»): 4 Pokémon en el campo con su movimiento, a veces con Espacio Raro, Viento Afín, Campo de Hierba o parálisis: ¿quién actúa primero? Se resuelve con el simulador (prioridad, habilidades como Prankster, velocidad), con el rango de SP del rival.
 
@@ -178,16 +180,19 @@ engine/            Motor Node sobre el simulador de Showdown
   search.js        prior heurístico, top-K, simulación de celdas, juez, regret matching
   teampreview.js   4 de 6 + leads
   encode.js        acciones legales por ranura (máscaras)
-  coach.js quiz.js replay.js positions.js policy.js   fichas, quiz, repeticiones, posiciones, experiencia
+  coach.js quiz.js replay.js positions.js policy.js   team preview y fichas, quiz, repeticiones, posiciones, experiencia
   engine.js        protocolo JSON por líneas con Python
 vgclab/            Python
   app.py           la app de entrenamiento (servidor web local)
   veredicto.py     la regla del veredicto (buena / aceptable / error / discutible), en un solo sitio
   explicar.py      el «¿Por qué?» de cada decisión
   calibrar.py experimentos.py experiencia.py revision.py   calibración y mejora del criterio
-  regulacion.py importar.py sprites.py rutas.py   regulación activa, importar equipos, sprites, rutas
-web/               index.html (estructura), app.js (lógica), app.css (estilo), pantallas.* (doble pantalla)
-teams/             tus equipos (en la raíz) y los rivales de cada regulación (teams/mc, teams/md…)
+  regulacion.py importar.py nombres.py sprites.py rutas.py   regulación, importar equipos, nombres legibles, sprites, rutas
+web/               index.html (estructura), app.js (lógica), app.css (estilo), pantallas.* (doble pantalla),
+                   plantillas/team-list.pdf (hoja de equipo oficial), vendor/pdf-lib.min.js (para rellenarla; licencia MIT)
+teams/             tus equipos (en la raíz) y los rivales de cada regulación (teams/md…); _equipos.json: sus nombres legibles
+thor/              scripts para la AYN Thor (Termux)
+tests/             pruebas (python -m pytest; node --test tests/js)
 ```
 
 ---
@@ -210,7 +215,7 @@ Qué pasa con cada cosa:
 | | |
 |---|---|
 | Pokémon, movimientos, objetos y Megas nuevos | Salen de Showdown: con actualizarlo basta. |
-| Equipos rivales | Cada regulación tiene su carpeta (`teams\mc`, `teams\md`…). La app sólo enseña los de la activa, más los tuyos de `teams\`. Se importan de la hoja de VGCPastes. En M-C, sólo los que tienen resultados en torneos (pestaña «Featured Teams»); en M-D, de momento todos (pestaña «Champions M-D»), porque al empezar la regulación aún no hay pestaña de resultados. |
+| Equipos rivales | Cada regulación tiene su carpeta (`teams\md`…). La app sólo enseña los de la activa, más los tuyos de `teams\`. Se importan de la hoja de VGCPastes; en M-D, de momento todos (pestaña «Champions M-D»), porque al empezar la regulación aún no hay pestaña de resultados. Los de M-C se quitaron al pasar a M-D (siguen en el historial de git). |
 | Repeticiones | Se guardan todas juntas, pero cada regulación sólo usa las de sus formatos (el formato va en el nombre). |
 | Bancos de prueba y última calibración | Uno por regulación (`banco_hoja_md.json`…). M-C conserva los nombres de siempre. |
 | Juez y experiencia | Usan rasgos generales, no especies, así que sirven de una regulación a otra. Al cambiar se guarda una copia en `logs\regulaciones\<id>`; reentrénalos con la rutina mensual cuando haya repeticiones nuevas. |
@@ -220,7 +225,7 @@ Al principio de una regulación casi no hay repeticiones de 1500+: espera 2-3 se
 
 **Volver a una regulación anterior:** `python -m vgclab.regulacion --usar mc`. Funciona mientras el Showdown instalado siga conociendo ese formato; Showdown retira los formatos antiguos con el tiempo.
 
-**De dónde salen los equipos:** cada regulación guarda en `regulacion.json` una hoja pública de Google y el nombre de su pestaña (por defecto el [VGCPastes Repository](https://docs.google.com/spreadsheets/d/1axlwmzPA49rYkqXh7zHvAtSP-TKbM0ijGYBPRflLSWw/edit), pestaña «Champions M-C Featured Teams»: sólo equipos con resultados en torneos, oficiales u online). La opción 2 descarga el libro, busca la pestaña por su nombre (no hace falta el gid) e importa los equipos nuevos. Para usar todos los equipos de la regulación, con resultados o sin ellos: `python -m vgclab.regulacion --pestana "Champions M-C"`. Los equipos sin resultados que había antes están apartados en `teams_apartados\mc_sin_resultados` (la app no los usa). Para otra hoja: `--hoja "<enlace>"`.
+**De dónde salen los equipos:** cada regulación guarda en `regulacion.json` una hoja pública de Google y el nombre de su pestaña (por defecto el [VGCPastes Repository](https://docs.google.com/spreadsheets/d/1axlwmzPA49rYkqXh7zHvAtSP-TKbM0ijGYBPRflLSWw/edit); en M-D, la pestaña «Champions M-D»; cuando exista, la de «Featured Teams» trae sólo equipos con resultados en torneos). La opción 2 descarga el libro, busca la pestaña por su nombre (no hace falta el gid) e importa los equipos nuevos. Para usar todos los equipos de la regulación, con resultados o sin ellos: `python -m vgclab.regulacion --pestana "Champions M-D"`. Para otra hoja: `--hoja "<enlace>"`.
 
 **De dónde salen las repeticiones:** del buscador de repeticiones públicas de Pokémon Showdown, filtrando por los formatos de la regulación activa. Al cambiar de regulación no hay que tocar nada: las opciones 1 y 3 ya buscan las del formato nuevo.
 

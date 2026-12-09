@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 META = "_equipos.json"
 
@@ -29,7 +29,7 @@ def mega_limpia(especie: str) -> str:
     e = especie.strip()
     m = re.match(r"^(.*?)-Mega(?:-([XYZ]))?$", e)
     if m:
-        base = m.group(1).replace("-Eternal", "")
+        base = re.sub(r"-(Eternal|Curly|Stretchy|Droopy)", "", m.group(1))
         return base + (f"-{m.group(2)}" if m.group(2) else "")
     return e
 
@@ -70,36 +70,38 @@ def especies_del_texto(text: str) -> List[str]:
     return out
 
 
-def _nucleo(desc: str, pokemon: List[str]) -> Optional[str]:
-    """«Fairteew's Charizard-Y Regidrago Team» → «Charizard-Y + Regidrago» (los dos Pokémon que eligió el autor)."""
-    m = re.match(r"^(.*?)'s? (.+?) Team$", desc.strip())
-    if not m:
-        return None
-    toks = m.group(2).split()
-    if len(toks) != 2 or any(re.search(r"\d|#", t) for t in toks):
-        return None
-    bases = {re.split(r"-", mega_limpia(p))[0].lower() for p in pokemon}
-    if all(t.split("-")[0].lower() in bases or t.lower() in PALABRAS for t in toks):
-        return " + ".join(PALABRAS.get(t.lower(), t) for t in toks)
-    if toks[0].lower() == "full":                          # «Full Regis»
-        return " ".join(toks)
-    return None
+def principales(meta: Dict[str, Any]) -> List[str]:
+    """Los dos Pokémon que definen el equipo: sus Megas y, si sólo hay una, el compañero que destacó el autor."""
+    pokemon = [p for p in meta.get("pokemon", []) if p]
+    out: List[str] = [mega_limpia(p) for p in pokemon if "-Mega" in p]
+    base = lambda x: x.split("-")[0].lower()
+    m = re.match(r"^(.*?)'s? (.+?) Team$", meta.get("name", "").strip())
+    extra = m.group(2).split() if m else []
+    bases = {base(p): mega_limpia(p) for p in pokemon}
+    for t in extra + [mega_limpia(p) for p in pokemon]:
+        if len(out) >= 2:
+            break
+        nombre = bases.get(base(t)) if base(t) in bases else None
+        if nombre and base(nombre) not in {base(x) for x in out}:
+            out.append(nombre)
+    return out[:2]
 
 
 def nombre_de_hoja(meta: Dict[str, Any]) -> Tuple[str, str]:
-    """(nombre, grupo) de un equipo de la hoja. grupo: «torneo» o «otros»."""
-    pokemon = [p for p in meta.get("pokemon", []) if p]
-    desc = meta.get("name", "")
-    nucleo = _nucleo(desc, pokemon) if not evento_es(meta.get("evento", "")) else None
-    if not nucleo:
-        nucleo = " + ".join(mega_limpia(p) for p in pokemon[:2]) or re.sub(r"'s? .*$", "", desc)
+    """(nombre, grupo) de un equipo de la hoja: sus dos Pokémon principales («Charizard-Y + Regidrago»).
+    grupo: «torneo» (tiene torneo o ladder) u «otros»."""
+    nombre = " + ".join(principales(meta)) or re.sub(r"'s? .*$", "", meta.get("name", "")) or "Equipo"
+    return nombre, ("torneo" if evento_es(meta.get("evento", "")) else "otros")
+
+
+def detalle_de_hoja(meta: Dict[str, Any]) -> str:
+    """Autor y, si lo hay, torneo y puesto (para el título al pasar el ratón)."""
     quien = (meta.get("usuario") or "").strip()
     if quien in ("", "-"):
-        m = re.match(r"^(.*?)'s? ", desc)
+        m = re.match(r"^(.*?)'s? ", meta.get("name", ""))
         quien = m.group(1) if m else (meta.get("autor") or "").strip()
     ev, pu = evento_es(meta.get("evento", "")), puesto_es(meta.get("puesto", ""))
-    partes = [nucleo] + ([quien] if quien else []) + ([ev + (f", {pu}" if pu else "")] if ev else [])
-    return " · ".join(partes), ("torneo" if ev else "otros")
+    return " · ".join([x for x in (quien, ev + (f", {pu}" if pu and ev else "")) if x])
 
 
 def nombre_de_archivo(f: Path) -> str:
@@ -151,6 +153,11 @@ class Nombres:
         if meta:
             return nombre_de_hoja(meta)
         return nombre_de_archivo(f), "otros"
+
+    def detalle(self, f: Path) -> str:
+        m = re.match(r"^([A-Z]{1,3}\d{1,5})_", f.name)
+        meta = self.meta_de(f.parent).get(m.group(1)) if m else None
+        return detalle_de_hoja(meta) if meta else ""
 
 
 def guardar_meta(carpeta: Path, nuevos: Dict[str, Dict[str, Any]]) -> None:
