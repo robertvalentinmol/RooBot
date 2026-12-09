@@ -8,6 +8,7 @@ function sparkline(vals){
   return `<svg class="spark" viewBox="0 0 300 40" preserveAspectRatio="none" role="img" aria-label="Evolución del rating"><polyline points="${pts}"/></svg>`;
 }
 async function showHome(){
+  relojStop();
   clearTimeout(POLL); clearTimeout(RPPOLL);  showQuizMode(false); showPlanMode(false); showReplayMode(false); showProgress(false);
   showSessionCard(false);
   for (const id of ['#fieldCard', '#controlsCard', '#resultCard', '#progCard']) $(id).style.display = 'none';
@@ -17,7 +18,7 @@ async function showHome(){
   setStatus('');
   let h = {}, w = {};
   try { [h, w] = await Promise.all([api('/api/history'), api('/api/weak').catch(() => ({}))]); } catch(e){}
-  const rt = (h.rating || {}).tactico, pend = (h.repaso || {}).pendientes || 0, worst = w.peor, ra = h.racha || {};
+  const rt = (h.rating || {}).general, pend = (h.repaso || {}).pendientes || 0, worst = w.peor, ra = h.racha || {};
   const plan = SESS_PLAN.map(([k, n]) => k === 'repaso' ? [k, Math.min(n, pend)] : [k, n]).filter(([, n]) => n > 0);
   const hr = new Date().getHours(), saludo = hr < 6 ? 'Buenas noches' : hr < 14 ? 'Buenos días' : hr < 21 ? 'Buenas tardes' : 'Buenas noches';
   const fecha = new Date().toLocaleDateString('es-ES', {weekday: 'long', day: 'numeric', month: 'long'});
@@ -28,14 +29,16 @@ async function showHome(){
   box.innerHTML = `
     ${SESSION && !SESSION.active && SESSION.report ? `<div class="hlast">${SESSION.report}</div>` : ''}
     <div class="hhead"><div><small>${esc(fecha)}</small><h3>${saludo}</h3></div>${rooHTML(tip, worst || pend ? 'tip' : 'good', 64)}</div>
-    <div class="hero">
-      <div class="hero-l"><span class="kicker">Sesión de hoy · unos 15 min</span><h3>${pend ? `Empieza por tus ${Math.min(pend, 4)} errores pendientes` : 'Entrena lo que más cuenta'}</h3>
-        <ol class="hplan">${plan.map(([k, n]) => `<li><b>${n}</b><span>${esc(STR[k] || SESS_NAMES[k])}</span></li>`).join('')}</ol></div>
-      <button class="btn primary hgo" data-go="sesion">Empezar <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    <div class="hero ciclo">
+      <span class="kicker">Tu entrenamiento · juega, analiza, repasa</span>
+      <div class="cic">
+        <button class="cic-p" id="cicPartidas" data-go="replay"><i>1</i><span>Tus partidas</span><b id="cicPartB">…</b><small id="cicPartS">Buscando en Showdown</small></button>
+        <button class="cic-p ${pend ? '' : 'ok'}" data-go="repaso"><i>2</i><span>Repasar errores</span><b>${pend ? `${pend} pendientes` : '✓ Al día'}</b><small>${pend ? 'Repasar ahora ▸' : 'Sin errores por repasar'}</small></button>
+        <button class="cic-p ses" data-go="sesion"><i>3</i><span>Sesión de hoy · 15 min</span><b>${plan.reduce((a, [, n]) => a + n, 0)} ejercicios</b><small>Empezar ▸</small></button>
+      </div>
     </div>
-    <div class="htiles">
-      <div class="htile"><span>Rating táctico</span><div><b class="cnt" data-to="${rt ? rt.r : ''}">${rt ? rt.r : '–'}</b>${rt && rt.week ? `<em class="${rt.week > 0 ? 'up' : 'down'}">${rt.week > 0 ? '+' : ''}${rt.week} esta semana</em>` : ''}</div>${sparkline(h.ratingHist)}</div>
-      <button class="htile act" data-go="repaso"><span>Errores por repasar</span><div><b>${pend}</b></div><small>${pend ? 'Repasar ahora ▸' : 'Al día'}</small></button>
+    <div class="htiles dos">
+      <div class="htile"><span>Rating</span><div><b class="cnt" data-to="${rt ? rt.r : ''}">${rt ? rt.r : '–'}</b>${rt && rt.week ? `<em class="${rt.week > 0 ? 'up' : 'down'}">${rt.week > 0 ? '+' : ''}${rt.week} esta semana</em>` : ''}</div>${sparkline(h.ratingHist)}</div>
       <button class="htile act" ${worst ? `data-cat="${worst.cat}"` : 'data-go="progreso"'}><span>Tu punto débil</span><div><b class="sm">${worst ? esc(worst.label) : 'Pocos datos todavía'}</b></div>
         ${worst ? `<div class="hbar"><i style="width:${worst.pct}%"></i></div><small><span class="muted">aciertas el ${worst.pct} %</span> Entrenarlo ▸</small>` : '<small>Mi progreso ▸</small>'}</button>
     </div>
@@ -46,18 +49,40 @@ async function showHome(){
       <section class="hcard2 equipo"><div class="eq-h"><b>${esc(($('#team').selectedOptions[0] || {}).textContent || '')}</b><span><button class="lnk" id="eqNew">＋ Añadir equipo</button><button class="lnk" id="eqChange">Cambiar ▸</button></span></div>
         <div id="eqAdd" class="eqadd" hidden></div>
         <div class="eq-mons" id="eqMons"></div><small class="muted">Válido en ${esc((document.querySelector('.brand small') || {}).textContent || '').replace(/^.*·\s*/, '')}</small></section>
-    </div>
-    <button class="hreplay" data-go="replay">${homeIcon('replay')}<span><b>¿Has jugado hoy? Analiza tu última partida</b><small>Pega la repetición: tus errores reales van a «Repasar errores» y a tu punto débil.</small></span><em>Pegar ▸</em></button>`;
+    </div>`;
   for (const b of box.querySelectorAll('[data-go]')) b.onclick = () => goNav(b.dataset.go);
   wireWeak(box);
   countUp(box.querySelector('.cnt'), +(rt && rt.r));
   $('#eqNew').onclick = () => addTeamForm(box);
+  cicloPartidas(pend);
   $('#eqChange').onclick = () => { $('#team').focus(); $('#team').showPicker && $('#team').showPicker(); };
   try {
     const t = await api('/api/team?path=' + encodeURIComponent($('#team').value));
     $('#eqMons').innerHTML = '';
     for (const n of t.pokemon || []) { const d = document.createElement('div'); d.className = 'eqm'; d.appendChild(iconImg(monFromName(n))); d.insertAdjacentHTML('beforeend', `<span>${esc(n)}</span>`); $('#eqMons').appendChild(d); }
   } catch(e){}
+}
+/* paso 1 del ciclo: tus partidas nuevas de Showdown (se buscan aparte para no frenar la portada) */
+async function cicloPartidas(pend){
+  const b = $('#cicPartB'), s = $('#cicPartS'), btn = $('#cicPartidas');
+  if (!b) return;
+  const marcar = ahora => { btn.classList.toggle('now', ahora); };
+  try {
+    const aj = await api('/api/ajustes');
+    if (!aj.showdown.length) { b.textContent = 'Conecta Showdown'; s.textContent = 'Tu usuario, una vez ▸'; marcar(true); return; }
+    const mp = await api('/api/mis_partidas');
+    if (!$('#cicPartB')) return;
+    if (LOTE) { b.textContent = 'Analizando…'; s.textContent = 'Puedes ir entrenando'; return; }
+    if (mp.nuevas) {
+      b.textContent = `${mp.nuevas} ${mp.nuevas === 1 ? 'nueva' : 'nuevas'}`; s.textContent = 'Analizarlas ▸'; marcar(true);
+      btn.onclick = () => { goNav('replay'); analizarNuevas(); };
+    } else { b.textContent = '✓ Al día'; s.textContent = mp.partidas.length ? 'Juega y súbelas' : 'Juega y sube tus partidas'; btn.classList.add('ok'); }
+  } catch(e){ b.textContent = 'Sin conexión'; s.textContent = 'Pega una repetición ▸'; }
+  // el paso que toca: el primero sin hacer
+  if (!document.querySelector('.cic-p.now')) {
+    const p = [...document.querySelectorAll('.cic-p')].find(x => !x.classList.contains('ok'));
+    if (p) p.classList.add('now');
+  }
 }
 /* ---------------- puntos débiles y ejercicios dirigidos ---------------- */
 let FOCUS = null;

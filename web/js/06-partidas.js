@@ -10,15 +10,77 @@ function showReplayMode(on){
   } else { $('#controlsCard').style.display = ''; $('#fieldCard').style.display = ''; }
 }
 function enterReplay(){
-  clearTimeout(RPPOLL);  $('.rp-in').style.display = ''; $('#rpTitle').textContent = 'Analizar una partida tuya';
+  clearTimeout(RPPOLL);  $('.rp-in').style.display = ''; $('#rpTitle').textContent = 'Tus partidas';
   showQuizMode(false); showReplayMode(true);
   if (!RP) $('#resultCard').style.display = 'none';
-  setStatus('Pega una repetición y pulsa «Analizar partida».');
+  $('#misPartidas').style.display = '';
+  setStatus('');
+  drawMisPartidas(false);
+}
+/* tus partidas subidas a Showdown: se buscan solas por tu usuario y se analizan de golpe */
+let MP = null, LOTE = null, LOTEPOLL = null;
+async function drawMisPartidas(refrescar){
+  const box = $('#misPartidas');
+  let aj = {showdown: []};
+  try { aj = await api('/api/ajustes'); } catch(e){}
+  if (!aj.showdown.length) {
+    box.innerHTML = `<div class="mp-user"><b>Tu usuario de Showdown</b><span class="muted">para traer tus partidas solas</span>
+      <div class="row"><input id="mpUser" placeholder="p. ej. xroob (varios, separados por comas)"><button class="btn primary" id="mpSave">Guardar</button></div></div>`;
+    $('#mpSave').onclick = async () => { await api('/api/ajustes', {showdown: $('#mpUser').value}); drawMisPartidas(true); };
+    return;
+  }
+  if (!LOTE) box.innerHTML = '<div class="empty"><span class="spin" style="display:inline-block"></span> Buscando tus partidas en Showdown…</div>';
+  try { MP = await api('/api/mis_partidas' + (refrescar ? '?refrescar=1' : '')); }
+  catch(e){ box.innerHTML = `<div class="rv bad">⚠ ${esc(e.message)} <button class="btn sm" id="mpRetry">Reintentar</button></div>`; $('#mpRetry').onclick = () => drawMisPartidas(true); return; }
+  const fila = p => {
+    const r = p.resumen;
+    const estado = r ? `<b>${r.precision ?? '–'}</b> de precisión · ${r.errores ? `<span class="bad">${r.errores} ${r.errores === 1 ? 'error' : 'errores'}</span>` : 'sin errores'}`
+      : (p.analizada ? 'analizada' : '<span class="nueva">nueva</span>');
+    const res = r && r.resultado ? `<span class="${r.resultado === 'victoria' ? 'good' : 'bad'}">${r.resultado === 'victoria' ? 'G' : 'P'}</span>` : '';
+    return `<tr><td class="muted">${esc(p.fecha.slice(5))}</td><td>vs <b>${esc(p.rival)}</b>${p.bo3 ? ' <small class="muted">Bo3</small>' : ''}</td><td class="muted">${p.rating || ''}</td><td>${res}</td><td>${estado}</td>
+      <td><a href="https://replay.pokemonshowdown.com/${esc(p.id)}" target="_blank" rel="noopener" class="muted">ver</a></td></tr>`;
+  };
+  box.innerHTML = `<div class="mp-head"><div><b>Tus partidas de Showdown</b> <span class="muted">(${esc(MP.users.join(', '))} · <a href="#" id="mpChange">cambiar</a>)</span></div>
+      <div class="row">${MP.nuevas ? `<button class="btn primary" id="mpGo">Analizar ${MP.nuevas === 1 ? 'la nueva' : `las ${Math.min(MP.nuevas, 10)} nuevas`}</button>` : '<span class="good">✓ Al día</span>'}
+      <button class="btn" id="mpRefresh">↻ Buscar</button></div></div>
+    <div id="mpLote"></div>` +
+    (MP.partidas.length ? `<table class="mp-list">${MP.partidas.slice(0, 12).map(fila).join('')}</table>`
+      : `<p class="muted">No encuentro partidas tuyas de ${esc(REG_NOMBRE())} subidas a Showdown. Al acabar cada partida pulsa «Upload and share», o usa una extensión del navegador que las suba sola (p. ej. Replaydex).</p>`) +
+    '<h4 class="mp-or">O analiza una repetición concreta</h4>';
+  $('#mpChange').onclick = e => { e.preventDefault(); api('/api/ajustes', {showdown: []}).then(() => drawMisPartidas(true)); };
+  $('#mpRefresh').onclick = () => drawMisPartidas(true);
+  if ($('#mpGo')) $('#mpGo').onclick = analizarNuevas;
+  if (LOTE) pollLote();
+}
+const REG_NOMBRE = () => ((document.querySelector('.brand small') || {}).textContent || '').replace(/^.*·\s*/, '');
+async function analizarNuevas(){
+  try {
+    const r = await api('/api/mis_partidas/analizar', {team: $('#team').value});
+    if (!r.total) { setStatus('No hay partidas nuevas.'); return; }
+    LOTE = r.id; if ($('#mpGo')) $('#mpGo').disabled = true; pollLote();
+  } catch(e){ setStatus('⚠ ' + esc(e.message)); }
+}
+function pollLote(){
+  clearTimeout(LOTEPOLL);
+  if (!LOTE) return;
+  api('/api/mis_partidas/progress?id=' + LOTE).then(p => {
+    const box = $('#mpLote');
+    if (p.error && !p.total) { LOTE = null; if (box) box.innerHTML = `<div class="rv bad">⚠ ${esc(p.error)}</div>`; return; }
+    if (box) box.innerHTML = p.ready ? '' : `<div class="mp-prog">Analizando ${p.done + 1} de ${p.total}${p.actual ? ` (vs ${esc(p.actual.rival)})` : ''}… puedes seguir entrenando mientras.
+      <div class="prog"><i style="width:${100 * p.done / (p.total || 1)}%"></i></div></div>`;
+    if (!p.ready) { LOTEPOLL = setTimeout(pollLote, 2500); return; }
+    LOTE = null;
+    const errores = p.hechas.reduce((a, h) => a + ((h.resumen || {}).errores || 0), 0);
+    setStatus(`Analizadas ${p.hechas.length} ${p.hechas.length === 1 ? 'partida' : 'partidas'}: ${errores ? `${errores} ${errores === 1 ? 'error nuevo' : 'errores nuevos'} para repasar` : 'sin errores nuevos'}.`);
+    loadHistory();
+    if ($('#replayCard').style.display === 'block') drawMisPartidas(false);
+    else if (document.body.classList.contains('home')) showHome();
+  }).catch(() => { LOTEPOLL = setTimeout(pollLote, 4000); });
 }
 async function startReplay(){
   const src = $('#rpSrc').value.trim();
   if (!src) { setStatus('⚠ Pega primero el enlace o el log de la repetición.'); return; }
-  $('#rpGo').disabled = true; $('#resultCard').style.display = 'none'; $('#fieldCard').style.display = 'none';
+  $('#rpGo').disabled = true; $('#resultCard').style.display = 'none'; $('#fieldCard').style.display = 'none'; $('#misPartidas').style.display = 'none';
   $('#rpReport').innerHTML = '<div class="empty"><span class="spin" style="display:inline-block"></span> Leyendo la repetición…</div>';
   try {
     RP = await api('/api/replay/start', {source: src, team: $('#team').value, side: $('#rpSide').value});

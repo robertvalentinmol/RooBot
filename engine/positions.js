@@ -145,6 +145,12 @@ function describe(req) {
 			// acaba de entrar y aún no ha actuado: Fake Out / First Impression funcionan
 			firstTurn: !!(p.isActive && !p.fainted && p.activeMoveActions === 0),
 		};
+		// se protegió el turno anterior: si repite Protect (o Detect, Wide Guard…), sólo sale 1 de cada 3, 9…
+		const stall = p.isActive && !p.fainted && p.volatiles['stall'];
+		if (stall) {
+			out.stall = Math.max(1, Math.round(Math.log(stall.counter || 3) / Math.log(3)));
+			out.stallPct = Math.round(100 / Math.pow(3, out.stall));
+		}
 		for (const k in p.boosts) if (p.boosts[k]) out.boosts[k] = p.boosts[k];
 		const foes = b.sides[1 - p.side.n].active;
 		out.moves = p.moveSlots.map(ms => {
@@ -152,6 +158,7 @@ function describe(req) {
 			const mvo = { id: m.id, name: m.name, type: m.type, category: m.category, basePower: m.basePower,
 				accuracy: m.accuracy === true ? '—' : m.accuracy, pp: ms.pp, maxpp: ms.maxpp, target: m.target,
 				priority: m.priority, desc: m.shortDesc || m.desc || '' };
+			if (m.stallingMove) mvo.stalling = true;
 			// contra qué rival en campo falla (prioridad bloqueada) o no hace retroceder (Fake Out)
 			if (p.isActive && !p.fainted) {
 				const blocked = {}, weak = {};

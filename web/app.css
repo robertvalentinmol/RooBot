@@ -952,3 +952,48 @@ body:not(.home) main:has(>section>#fieldCard[style*="none"])>aside{display:none}
 .pl-thr .btn.sm{margin-top:6px;padding:5px 12px;font-size:12.5px}
 #log .threat{color:var(--gold)}
 #log .threat a{color:var(--muted)}
+.tag.prot{background:#8a5a12}
+
+/* v41: tus partidas de Showdown */
+#misPartidas{margin-bottom:14px}
+.mp-user{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:#0f1828}
+.mp-user .row{margin:4px 0 0}
+.mp-user input{flex:1 1 260px;padding:9px 12px;border-radius:10px;border:1px solid var(--line2);background:#0e1626;color:var(--ink);font:inherit}
+.mp-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-bottom:8px}
+.mp-head .row{margin:0}
+.mp-head a{color:var(--muted)}
+.mp-list{width:100%;border-collapse:collapse;font-size:13.5px}
+.mp-list td{padding:7px 8px;border-bottom:1px solid var(--line)}
+.mp-list .good{color:var(--good);font-weight:700}.mp-list .bad{color:var(--bad);font-weight:700}
+.mp-list .nueva{color:var(--gold);font-weight:700}
+.mp-prog{font-size:13px;color:var(--muted);margin:6px 0 10px}
+.mp-or{margin:18px 0 8px;font:600 14px/1.2 var(--display);color:var(--muted)}
+
+/* v41: la portada como ciclo */
+.hero.ciclo{display:block;padding:24px 26px}
+.cic{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+@media (max-width:900px){.cic{grid-template-columns:1fr}}
+.cic-p{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:16px 18px 16px 58px;border-radius:16px;
+  background:#ffffff08;border:1px solid var(--line);color:var(--ink);cursor:pointer;font:inherit;transition:border-color .15s,background .15s}
+.cic-p:hover{border-color:#ffcb3d88;background:#ffffff0d}
+.cic-p i{position:absolute;left:16px;top:16px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:700 14px/1 var(--display);font-style:normal;background:#22324d;color:var(--muted)}
+.cic-p span{font-size:13px;color:var(--muted)}
+.cic-p b{font:600 20px/1.2 var(--display)}
+.cic-p small{font-size:13px;font-weight:700;color:var(--gold)}
+.cic-p.ok i{background:#3ccf6a33;color:var(--good)}
+.cic-p.ok small{color:var(--muted);font-weight:500}
+.cic-p.now{border-color:var(--gold);background:linear-gradient(135deg,#ffcb3d1c,#ffcb3d08);box-shadow:0 8px 26px -12px #ffcb3d88}
+.cic-p.now i{background:var(--gold);color:#1a1300}
+.htiles.dos{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:900px){.htiles.dos{grid-template-columns:1fr}}
+/* v41: reloj de torneo */
+.reloj{display:flex;align-items:center;gap:8px;flex:0 0 150px;cursor:pointer}
+.reloj b{font:700 15px/1 var(--display);min-width:38px;text-align:right;color:var(--ink)}
+.reloj span{flex:1;height:8px;border-radius:99px;background:#22324d;overflow:hidden}
+.reloj i{display:block;height:100%;width:100%;background:var(--good);transition:width .2s linear}
+.reloj.poco b{color:var(--bad)}.reloj.poco i{background:var(--bad)}
+.reloj.parado{opacity:.45}
+.reloj-off{font-size:12.5px;color:var(--muted)}
+.row.bo3{margin:2px 0 14px}
+#log .bo3h{color:var(--gold)}
+#controls .bo3h{margin:4px 0 0;color:var(--gold);font-size:13.5px}

@@ -70,7 +70,7 @@ async function sessionEnd(early){
   const sign = x => x > 0 ? `<em class="up">+${x}</em>` : x < 0 ? `<em class="down">${x}</em>` : '=';
   const html = `<div class="pchart"><h4>${early ? 'Sesión terminada antes de tiempo' : '¡Sesión completada!'} · ${mins} min</h4>
     <table class="ptab"><tr><th>Bloque</th><th>Hechos</th><th>Resultado</th></tr>${rows.map(r => `<tr><td>${esc(SESS_NAMES[r.kind])}</td><td>${r.n}</td><td><b>${esc(r.score)}</b></td></tr>`).join('')}</table>
-    <p style="margin:10px 0 0">Rating táctico ${r1.tactico ? r1.tactico.r : '–'} (${sign(dr('tactico'))}) · Team preview ${r1.preview ? r1.preview.r : '–'} (${sign(dr('preview'))}) · ${SESSION.errors} fallo${SESSION.errors === 1 ? '' : 's'}${SESSION.errors ? ', guardados para repasar' : ''}.</p></div>`;
+    <p style="margin:10px 0 0">Rating ${r1.general ? r1.general.r : '–'} (${sign(dr('general'))}) · ${SESSION.errors} fallo${SESSION.errors === 1 ? '' : 's'}${SESSION.errors ? ', guardados para repasar' : ''}.</p></div>`;
   SESSION.report = rows.length ? html : '';
   if (rows.length && !early && !SESSION.errors) confetti();
   try { await api('/api/session/save', {minutes: mins, len: SESSION.len, early, blocks: rows, errors: SESSION.errors, dTactico: dr('tactico'), dPreview: dr('preview')}); } catch(e){}
@@ -138,13 +138,11 @@ function drawProgress(P){
   const AD = P.alDia || {};
   let h = (AD.regulacion && (!AD.juez || !AD.calibrada)) ? `<div class="rv saved">⚠ El juez aún no está ${AD.juez ? 'medido' : 'aprendido'} con partidas de ${esc(AD.regulacion)}: ejecuta <b>mantenimiento.bat → 1</b> con internet (1–1,5 h).</div>` : '';
   h += `<div class="tiles">
-    <div class="tile"><span>Rating táctico</span><b>${S.tactico ? S.tactico.r : 1500}</b><small>${sign(S.tactico ? S.tactico.week : 0)} esta semana</small></div>
-    <div class="tile"><span>Rating de team preview</span><b>${S.preview ? S.preview.r : 1500}</b><small>${sign(S.preview ? S.preview.week : 0)} esta semana</small></div>
+    <div class="tile"><span>Rating</span><b>${S.general ? S.general.r : 1500}</b><small>${sign(S.general ? S.general.week : 0)} esta semana · posiciones y team preview</small></div>
     <div class="tile"><span>Esta semana</span><b>${cur.n || 0}</b><small>ejercicios${cur.pts !== null && cur.pts !== undefined ? ` · ${cur.pts} puntos de media` : ''}</small></div></div>`;
   const rp = (P.ratings || {});
-  const mk = list => list.map((x, i) => ({y: x.r, xl: fmtD(x.t), tip: `<b>${Math.round(x.r)}</b> · ${esc(x.t)}<br>dificultad ${x.d} · ${x.p} puntos`}));
-  h += `<div class="pgrid"><div class="pchart"><h4>Rating táctico</h4>${lineChart(mk(rp.tactico || []), {label: 'Rating táctico por decisión', empty: 'Haz algunas decisiones (críticas o cualquier ejercicio) y verás tu curva.'})}</div>
-    <div class="pchart"><h4>Rating de team preview</h4>${lineChart(mk(rp.preview || []), {label: 'Rating de team preview por selección', empty: 'Haz algunos team preview completos y verás tu curva.'})}</div></div>`;
+  const mk = list => list.map(x => ({y: x.r, xl: fmtD(x.t), tip: `<b>${Math.round(x.r)}</b> · ${esc(x.t)}`}));
+  h += `<div class="pchart"><h4>Tu rating</h4>${lineChart(mk(rp.general || []), {label: 'Rating por decisión', empty: 'Haz algunas posiciones o team previews y verás tu curva.'})}</div>`;
   const userPart = h; h = '';          // a partir de aquí, el estado técnico de la app (plegado al final)
   const J = P.juez, JN = {vivos: 'Pokémon vivos', ps: 'vida restante', estados: 'estados alterados', 'ataque+': 'subidas de ataque', 'velocidad+': 'subidas de velocidad',
     'defensa+': 'subidas de defensa', viento_afin: 'Viento Afín', espacio_raro: 'Espacio Raro a favor', pantallas: 'pantallas', mega_por_usar: 'Mega por usar',

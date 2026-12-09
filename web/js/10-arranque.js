@@ -5,9 +5,9 @@ async function loadHistory(){
     const rp = h.repaso || {};
     let html = '';
     const rt = h.rating || {};
-    if (rt.tactico) {
+    if (rt.general) {
       const wk = x => x ? ` <em class="${x > 0 ? 'up' : 'down'}">${x > 0 ? '+' : ''}${x} esta semana</em>` : '';
-      html += `<div class="chip rt"><div class="big"><b>${rt.tactico.r}</b><span>rating</span></div>${wk(rt.tactico.week).trim()}</div>`;
+      html += `<div class="chip rt"><div class="big"><b>${rt.general.r}</b><span>rating</span></div>${wk(rt.general.week).trim()}</div>`;
     }
     $('#hist').innerHTML = html;
     $('#repasoCnt').textContent = rp.pendientes ? rp.pendientes : '';
@@ -54,6 +54,7 @@ function addTeamForm(box){
 }
 
 async function init(){
+  try { AJ = Object.assign(AJ, await api('/api/ajustes')); } catch(e){}
   const {teams} = await api('/api/teams');
   const mine = $('#team'), riv = $('#rival');
   const saved = (()=>{ try { return localStorage.getItem('vgclab.team'); } catch(e){ return null; } })();
@@ -81,11 +82,7 @@ async function init(){
   rin.addEventListener('dragover', e => { e.preventDefault(); rin.classList.add('drag'); });
   rin.addEventListener('dragleave', () => rin.classList.remove('drag'));
   rin.addEventListener('drop', e => { e.preventDefault(); rin.classList.remove('drag'); if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
-  for (const b of document.querySelectorAll('#phaseSeg .tgl')) b.onclick = () => {
-    b.blur(); PHASE = b.dataset.ph; try { localStorage.setItem('vgclab.fase', PHASE); } catch(e){}
-    if (SESSION && SESSION.active) SESSION.awaiting = false;
-    $('#kind').value = PHASE; newExercise();
-  };
+
   $('#tabMine').onclick = () => { SHEET_TAB = 0; try { localStorage.setItem('vgclab.sheetTab', 0); } catch(e){} showPane('sheet'); };
   $('#tabFoe').onclick = () => { SHEET_TAB = 1; try { localStorage.setItem('vgclab.sheetTab', 1); } catch(e){} showPane('sheet'); };
   $('#tabLog').onclick = () => showPane('log');

@@ -25,7 +25,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from .engine_client import EnginePool
 from .explicar import explain_endgame, duel_matrix, explain_selection, selection_weaknesses, explain_position, explain_preview, explain_best, classify, CATEGORIAS, _k
@@ -39,7 +39,14 @@ from .veredicto import LOSS_ERROR
 from . import sprites
 
 WEB = ROOT / "web"
-APP_VERSION = "39"
+APP_VERSION = "41"
+
+
+def toid(s: str) -> str:
+    """Como el toID de Showdown: minúsculas y sólo letras y números."""
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
 # análisis a 2 turnos: respuestas por bando en el turno siguiente, semillas y mezcla con la valoración de 1 turno
 # umbrales de pérdida (escala −1…+1) para llamar «error» a una jugada: validados viendo si la posición empeora después
 # Veredicto prudente (v33): jugadas «de plan» (proteger, cambiar, estado, control de velocidad) frente a atacar.
@@ -250,7 +257,30 @@ class Rating:
             week = [x for x in h if x[0] >= time.strftime("%Y-%m-%d", time.localtime(time.time() - 7 * 86400))]
             start = (week[0][4] if len(week[0]) > 4 else week[0][1]) if week else d["r"]
             out[a] = {"r": round(d["r"]), "n": d["n"], "week": round(d["r"] - start)}
+        out["general"] = self.general()
         return out
+
+    def _serie_general(self) -> List[tuple]:
+        """Rating único: la media de los de posiciones y team preview, pesada por cuántas decisiones lleva cada uno."""
+        ev = sorted((x[0], a, x[1]) for a in self.AREAS for x in self.data[a]["hist"])
+        r = {a: 1500.0 for a in self.AREAS}
+        n = {a: 0 for a in self.AREAS}
+        serie = []
+        for t, a, val in ev:
+            r[a], n[a] = val, n[a] + 1
+            tot = sum(n.values())
+            serie.append((t, sum(r[k] * n[k] for k in self.AREAS) / tot))
+        return serie
+
+    def general(self) -> Dict[str, Any]:
+        serie = self._serie_general()
+        if not serie:
+            return {"r": 1500, "n": 0, "week": 0, "hist": []}
+        hace7 = time.strftime("%Y-%m-%d", time.localtime(time.time() - 7 * 86400))
+        antes = [v for t, v in serie if t < hace7]
+        inicio = antes[-1] if antes else 1500.0
+        return {"r": round(serie[-1][1]), "n": len(serie), "week": round(serie[-1][1] - inicio),
+                "hist": [round(v) for _, v in serie[-20:]]}
 
 
 def difficulty_from(q: List[float], prior: List[float], valid: List[int]) -> float:
@@ -1281,6 +1311,147 @@ class App:
             summ["guardados"] = summ["errores"]
         return summ
 
+    # ------------------------------------------------------------------ tus partidas de Showdown, solas
+    def ajustes(self) -> Dict[str, Any]:
+        try:
+            a = json.loads((self.logs / "ajustes.json").read_text(encoding="utf-8"))
+        except Exception:
+            a = {}
+        a.setdefault("showdown", [])
+        a.setdefault("reloj", True)
+        return a
+
+    def set_ajustes(self, cambios: Dict[str, Any]) -> Dict[str, Any]:
+        a = self.ajustes()
+        if "showdown" in cambios:
+            nombres = cambios["showdown"]
+            if isinstance(nombres, str):
+                nombres = re.split(r"[,;]+", nombres)            # los nombres de Showdown pueden llevar espacios
+            a["showdown"] = [n.strip()[:20] for n in nombres if n and n.strip()][:5]
+        if "reloj" in cambios:
+            a["reloj"] = bool(cambios["reloj"])
+        (self.logs / "ajustes.json").write_text(json.dumps(a, ensure_ascii=False, indent=1), encoding="utf-8")
+        return a
+
+    def _analizadas(self) -> List[str]:
+        try:
+            return json.loads((self.logs / "partidas_analizadas.json").read_text(encoding="utf-8"))
+        except Exception:
+            return []
+
+    def _marcar_analizada(self, rid: str, resumen: Dict[str, Any]) -> None:
+        with self.lock:
+            ids = self._analizadas()
+            if rid not in ids:
+                ids.append(rid)
+                (self.logs / "partidas_analizadas.json").write_text(json.dumps(ids), encoding="utf-8")
+            try:
+                res = json.loads((self.logs / "partidas_resumen.json").read_text(encoding="utf-8"))
+            except Exception:
+                res = {}
+            res[rid] = resumen
+            (self.logs / "partidas_resumen.json").write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
+
+    def mis_partidas(self, refrescar: bool = False) -> Dict[str, Any]:
+        """Tus repeticiones subidas a Showdown de la regulación activa (las de tus usuarios de ajustes).
+        Lo que devuelve Showdown se guarda 5 minutos para no preguntarle en cada visita a la portada."""
+        users = self.ajustes()["showdown"]
+        cache = getattr(self, "_mp_cache", None)
+        if cache and not refrescar and cache[0] == tuple(users) and time.time() - cache[1] < 300:
+            vistas = set(self._analizadas())
+            for p in cache[2]["partidas"]:
+                p["analizada"] = p["id"] in vistas
+            cache[2]["nuevas"] = sum(1 for p in cache[2]["partidas"] if not p["analizada"])
+            return cache[2]
+        if not users:
+            return {"users": [], "partidas": [], "nuevas": 0}
+        vistas, out, fallos = set(self._analizadas()), {}, []
+        try:
+            resumen = json.loads((self.logs / "partidas_resumen.json").read_text(encoding="utf-8"))
+        except Exception:
+            resumen = {}
+        for u in users:
+            for fmt in REG.formatos:
+                url = f"https://replay.pokemonshowdown.com/search.json?user={quote(toid(u))}&format={quote(fmt)}"
+                try:
+                    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (RooBot)"})
+                    with urllib.request.urlopen(req, timeout=20) as r:
+                        lista = json.loads(r.read().decode("utf-8"))
+                except Exception as e:
+                    fallos.append(str(e)[:120])
+                    continue
+                for x in lista if isinstance(lista, list) else []:
+                    if x.get("private") or not x.get("id"):
+                        continue
+                    jug = x.get("players") or ["", ""]
+                    yo = 0 if toid(jug[0]) in {toid(v) for v in users} else 1
+                    out[x["id"]] = {"id": x["id"], "fecha": time.strftime("%Y-%m-%d %H:%M", time.localtime(x.get("uploadtime", 0))),
+                                    "t": x.get("uploadtime", 0), "yo": jug[yo], "rival": jug[1 - yo] if len(jug) > 1 else "",
+                                    "lado": f"p{yo + 1}", "rating": x.get("rating") or None, "bo3": "bo3" in x.get("format", ""),
+                                    "analizada": x["id"] in vistas, "resumen": resumen.get(x["id"])}
+        if fallos and not out:
+            raise ValueError("No he podido hablar con Showdown. ¿Tienes internet?")
+        partidas = sorted(out.values(), key=lambda p: -p["t"])[:40]
+        res = {"users": users, "partidas": partidas, "nuevas": sum(1 for p in partidas if not p["analizada"])}
+        self._mp_cache = (tuple(users), time.time(), res)
+        return res
+
+    def analizar_mis_partidas(self, my_team: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Analiza en segundo plano tus partidas nuevas, una tras otra; sus errores pasan a «Repasar errores»."""
+        for pid, e in self.positions.items():
+            if e.get("kind") == "lote" and not e["event"].is_set():
+                return {"id": pid, "total": e["total"]}
+        info = self.mis_partidas()
+        pendientes = [p for p in info["partidas"] if not p["analizada"] and (not ids or p["id"] in ids)][:10]
+        entry = {"kind": "lote", "total": len(pendientes), "done": 0, "actual": None, "hechas": [], "error": None,
+                 "event": threading.Event(), "t0": time.time()}
+        pid = self._register(entry)
+        threading.Thread(target=self._lote, args=(entry, pendientes, my_team), daemon=True).start()
+        return {"id": pid, "total": entry["total"]}
+
+    def _lote(self, entry, pendientes, my_team: str) -> None:
+        try:
+            ours = self._read_team(my_team) if my_team else []
+            for p in reversed(pendientes):                 # de la más antigua a la más reciente
+                entry["actual"] = p
+                try:
+                    log = self._replay_text("https://replay.pokemonshowdown.com/" + p["id"])
+                    with self.lock:
+                        parsed = self.pool.main.call("replay_parse", log=log, ourTeam=ours, side=p["lado"])
+                    sub = {"kind": "replay", "parsed": parsed, "turns": [None] * len(parsed["decisions"]), "done": 0,
+                           "total": len(parsed["decisions"]), "cancel": False, "error": None, "my_team": my_team,
+                           "event": threading.Event(), "t0": time.time()}
+                    for i, d in enumerate(parsed["decisions"]):
+                        self._ceder()
+                        try:
+                            sub["turns"][i] = self._analyze_turn(parsed, d)
+                        except Exception as ex:
+                            sub["turns"][i] = {"turn": d["turn"], "skipped": True, "reason": str(ex)[:200]}
+                        sub["done"] += 1
+                    resumen = self._replay_summary(sub, save=True)
+                    won = parsed.get("winner")
+                    resumen["resultado"] = "" if not won else ("victoria" if won == parsed["ourName"] else "derrota")
+                    self._marcar_analizada(p["id"], resumen)
+                    for x in (getattr(self, "_mp_cache", None) or (0, 0, {"partidas": []}))[2]["partidas"]:
+                        if x["id"] == p["id"]:
+                            x["resumen"] = resumen
+                    entry["hechas"].append({**p, "resumen": resumen})
+                except Exception as ex:
+                    entry["hechas"].append({**p, "error": str(ex).splitlines()[0][:200]})
+                entry["done"] += 1
+        except Exception as ex:
+            entry["error"] = str(ex).splitlines()[0][:300]
+        finally:
+            entry["actual"] = None
+            entry["event"].set()
+
+    def lote_progress(self, pid: str) -> Dict[str, Any]:
+        e = self.positions.get(pid)
+        if not e or e.get("kind") != "lote":
+            return {"error": "Análisis caducado"}
+        return {"done": e["done"], "total": e["total"], "ready": e["event"].is_set(), "error": e["error"],
+                "actual": e["actual"], "hechas": e["hechas"]}
+
     def replay_progress(self, rid: str) -> Dict[str, Any]:
         e = self.positions.get(rid)
         if not e or e.get("kind") != "replay":
@@ -1549,13 +1720,28 @@ class App:
             pool = pool[:120]
         return random.choice(pool)["path"]
 
+    def _rival_meta(self, my_team: str) -> str:
+        """Rival con los Pokémon que más vas a ver: cuanto más usados sus Pokémon en la regulación, más sale."""
+        freq = self._frecuencias_meta()
+        pool, pesos = [], []
+        for t in self.team_files():
+            if t["path"] == my_team or t["grupo"] == "mios":
+                continue
+            f = ROOT / t["path"]
+            m = re.match(r"^([A-Z]{1,3}\d{1,5})_", f.name)
+            meta = self.nombres.meta_de(f.parent).get(m.group(1)) if m else None
+            pk = {re.sub(r"-Mega(-[XYZ])?$", "", x) for x in (meta or {}).get("pokemon") or []}
+            pool.append(t["path"])
+            pesos.append(sum(freq.get(x, 0) for x in pk) ** 2 + 0.01)
+        return random.choices(pool, weights=pesos)[0] if pool else self._recent_rival(my_team)
+
     def quiz_next(self, my_team: str, rival: str, kind: str) -> Dict[str, Any]:
         item = self.quiz.due() if random.random() < 0.4 else None
         if item and (kind in ("", "mix") or item["q"]["type"] == kind):
             q, rv, rival_name = item["q"], True, item["q"].get("rival", "")
         else:
             ours = self._read_team(my_team)
-            rival_file = rival or self._recent_rival(my_team)
+            rival_file = rival or self._rival_meta(my_team)
             theirs = self._read_team(rival_file)
             q = None
             for _ in range(4):
@@ -1564,7 +1750,8 @@ class App:
                 if q:
                     break
                 if not rival:
-                    theirs = self._read_team(self._recent_rival(my_team))
+                    rival_file = self._rival_meta(my_team)
+                    theirs = self._read_team(rival_file)
             if not q:
                 raise ValueError("No he encontrado una pregunta interesante con estos equipos; prueba otra vez")
             rv, rival_name = False, self.nombre_equipo(rival_file)
@@ -1601,6 +1788,39 @@ class App:
         if len(ours) < 4 or len(theirs) < 4:
             raise ValueError("Hacen falta equipos de al menos 4 Pokémon")
         return self._start_preview(ours, theirs, my_team, rival_file, realistic)
+
+    def preview_bo3(self, pid: str) -> Dict[str, Any]:
+        """Partida 2 (o 3) del Bo3 contra el mismo rival: te dice qué trajo y con qué lead abrió en la anterior.
+        Lo que trajo sale de su modelo (lo más probable, con algo de azar). En la siguiente lo más probable es que
+        repita: su lead anterior pesa el doble y los mismos 4, la mitad más. Es una estimación, no lo que haría
+        un rival concreto."""
+        e = self.positions.get(pid)
+        if not e or e.get("kind") != "preview":
+            raise ValueError("Ejercicio caducado; pide un team preview nuevo")
+        juego = e.get("bo3_game", 1) + 1
+        if juego > 3:
+            raise ValueError("El Bo3 ya ha terminado: pide un team preview nuevo")
+        e["event"].wait(900)
+        if e["error"]:
+            raise ValueError(e["error"])
+        R = e["setup"]["rivalLeads"]
+        rev = random.choices(R, weights=[r["p"] for r in R])[0]
+        Th = e["setup"]["theirs"]
+        nuevo = [dict(r, p=r["p"] * (2.0 if r["pair"] == rev["pair"] else 1.0) * (1.5 if sorted(r["order"]) == sorted(rev["order"]) else 1.0))
+                 for r in R]
+        tot = sum(r["p"] for r in nuevo) or 1.0
+        for r in nuevo:
+            r["p"] = r["p"] / tot
+        nuevo.sort(key=lambda r: -r["p"])
+        setup = dict(e["setup"], rivalLeads=nuevo)
+        out = self._start_preview(e["orig_ours"], e["orig_theirs"], e["my_team"], e["rival_file"], e.get("realistic", False),
+                                  setup=setup, vals=e["vals"], rolls=e["rolls"])
+        visto = {"juego": juego - 1, "lead": [Th[i]["name"] for i in rev["order"][:2]], "atras": [Th[i]["name"] for i in rev["order"][2:4]]}
+        historial = e.get("bo3_hist", []) + [visto]
+        nuevo_e = self.positions[out["id"]]
+        nuevo_e["bo3_game"], nuevo_e["bo3_hist"] = juego, historial
+        out["bo3"] = {"juego": juego, "historial": historial}
+        return out
 
     ROLL_WEIGHT = 4      # una tarea de partidas enteras pesa como 4 de turno 1 en la barra de progreso
 
@@ -1910,6 +2130,7 @@ class App:
             avg = lambda xs: round(sum(float(r["puntos"]) for r in xs) / len(xs), 1) if xs else None
             per_week.append({"week": w, "n": len(rs), "pts": avg(pos), "npos": len(pos), "preview": avg(pv), "npv": len(pv)})
         ratings = {a: [{"t": h[0], "r": h[1], "d": h[2], "p": h[3]} for h in self.rating.data[a]["hist"][-400:]] for a in Rating.AREAS}
+        ratings["general"] = [{"t": t, "r": round(r, 1)} for t, r in self.rating._serie_general()[-400:]]
         cats = rows("categorias.csv")
         cut_new = (today - dt.timedelta(days=28)).isoformat()
         cut_old = (today - dt.timedelta(days=56)).isoformat()
@@ -2003,7 +2224,7 @@ class App:
         return {"pokemon": [x.get("species") or x.get("name") for x in sets]}
 
     def history(self) -> Dict[str, Any]:
-        extra = {"racha": self.racha(), "ratingHist": [round(x[1]) for x in self.rating.data["tactico"]["hist"][-20:]]}
+        extra = {"racha": self.racha(), "ratingHist": self.rating.general()["hist"]}
         f = self.logs / "ejercicios.csv"
         if not f.exists():
             return {"n": 0, "repaso": self.repaso.stats(), "rating": self.rating.summary(), **extra}
@@ -2118,6 +2339,15 @@ def make_handler(app: App):
                     self._json(app.team_sheet(parse_qs(u.query).get("path", [""])[0]))
                 except ValueError as e:
                     self._json({"error": str(e)}, 400)
+            elif u.path == "/api/ajustes":
+                self._json(app.ajustes())
+            elif u.path == "/api/mis_partidas":
+                try:
+                    self._json(app.mis_partidas(parse_qs(u.query).get("refrescar", [""])[0] == "1"))
+                except ValueError as e:
+                    self._json({"error": str(e)}, 400)
+            elif u.path == "/api/mis_partidas/progress":
+                self._json(app.lote_progress(parse_qs(u.query).get("id", [""])[0]))
             elif u.path == "/api/rivales_con":
                 self._json(app.rivales_con(parse_qs(u.query).get("especie", [""])[0]))
             elif u.path == "/api/ficha/progress":
@@ -2159,6 +2389,10 @@ def make_handler(app: App):
                 if u.path == "/api/new":
                     self._json(app.new_position(body["team"], body.get("rival") or "", body.get("kind", "mixto"),
                                                 bool(body.get("realistic"))))
+                elif u.path == "/api/ajustes":
+                    self._json(app.set_ajustes(body))
+                elif u.path == "/api/mis_partidas/analizar":
+                    self._json(app.analizar_mis_partidas(body.get("team", ""), body.get("ids")))
                 elif u.path == "/api/ficha/start":
                     self._json(app.ficha_start(body.get("team", ""), bool(body.get("refresh"))))
                 elif u.path == "/api/ficha/notes":
@@ -2183,6 +2417,8 @@ def make_handler(app: App):
                     self._json(app.review_next())
                 elif u.path == "/api/preview_new":
                     self._json(app.preview_new(body["team"], body.get("rival") or "", bool(body.get("realistic"))))
+                elif u.path == "/api/preview_bo3":
+                    self._json(app.preview_bo3(body.get("id", "")))
                 elif u.path == "/api/preview_eval":
                     self._json(app.preview_eval(body["id"], [int(x) for x in body["pair"]]))
                 elif u.path == "/api/evaluate":

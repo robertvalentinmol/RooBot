@@ -13,13 +13,12 @@ const MODES = {
   repaso:  {t: 'Repasar errores', d: 'Las posiciones que fallaste.', b: 'Siguiente error'},
   focus:   {t: 'Mi punto débil', d: 'Posiciones de lo que estás entrenando.', b: 'Nueva posición'},
   quiz:    {t: 'Velocidades y daños', d: '¿Quién se mueve antes? ¿Te deja KO?', b: 'Nueva pregunta'},
-  replay:  {t: 'Analizar partida', d: 'Pega una repetición tuya.', b: 'Abrir el analizador'},
+  replay:  {t: 'Tus partidas', d: 'Se buscan solas en Showdown; también puedes pegar una.', b: 'Actualizar'},
   revision: {t: 'Revisar la app', d: 'Tú decides quién tiene razón.', b: 'Siguiente desacuerdo'},
   plan:    {t: 'Ficha del equipo', d: 'Cómo juega tu equipo y su hoja para el torneo.', b: 'Crear ficha'},
 };
 const PHASES = ['mixto', 'lead', 'medio', 'final'];
-let PHASE = 'mixto';
-try { const p = localStorage.getItem('vgclab.fase'); if (PHASES.includes(p)) PHASE = p; } catch(e){}
+const PHASE = 'mixto';     // la app elige la fase: busca las posiciones donde más cuesta equivocarse
 const NAV_OF = {mixto: 'posiciones', lead: 'posiciones', medio: 'posiciones', final: 'posiciones', focus: 'progreso',
   sesion: 'inicio', critica: 'posiciones', weak: 'progreso', revision: 'progreso'};
 /* entrenar contra una amenaza de la ficha: posiciones contra equipos que la llevan */
@@ -41,6 +40,7 @@ function threatNote(){
   return THREAT ? `<p class="threat">🎯 Contra equipos con <b>${esc(THREAT.especie)}</b> (${THREAT.equipos.length}) · <a href="#" data-unthreat>quitar</a></p>` : '';
 }
 function goNav(k, phase, keepThreat){
+  relojStop();
   if (!keepThreat) THREAT = null;
   if (SESSION && SESSION.active && k !== 'sesion') SESSION.awaiting = false;   // fuera de la sesión: no cuenta
   if (k === 'inicio') return showHome();
@@ -48,7 +48,6 @@ function goNav(k, phase, keepThreat){
   if (k === 'sesion' && SESSION && SESSION.active) { sessionNext(); return; }
   if (k === 'weak') k = 'progreso';          // «Mi punto débil» está ahora dentro de «Mi progreso»
   if (k === 'critica') k = 'posiciones';     // todas las posiciones son ya decisiones críticas
-  if (phase) { PHASE = phase; try { localStorage.setItem('vgclab.fase', PHASE); } catch(e){} }
   $('#kind').value = k === 'posiciones' ? PHASE : k; newExercise();
 }
 function leaveHome(){
@@ -60,9 +59,6 @@ function markNav(kind){
   const nav = NAV_OF[kind] || kind;
   for (const b of document.querySelectorAll('#rail .nav')) b.classList.toggle('on', b.dataset.kind === nav);
   if (document.querySelector('#navMore .nav.on')) $('#navMore').open = true;
-  const isPos = PHASES.includes(kind);
-  $('#phaseCtrl').hidden = !isPos;
-  if (isPos) for (const b of document.querySelectorAll('#phaseSeg .tgl')) b.classList.toggle('on', b.dataset.ph === kind);
   $('#modeTitle').textContent = m.t; $('#modeDesc').textContent = m.d;
   if (m.b) $('#newBtn').textContent = m.b;
 }
@@ -77,6 +73,7 @@ function showPane(p){
 }
 let NAV_WAIT = null;
 async function newExercise(){
+  relojStop();
   if (BUSY) {
     // aún está calculando lo anterior: en vez de ignorar el clic, se hace en cuanto acabe
     clearTimeout(NAV_WAIT);
@@ -138,6 +135,16 @@ function startPosition(r){
     `<p class="dim">Pasa el ratón por un Pokémon para ver su hoja.</p>`;
   SHEETS = POS.sheets || null; drawSheet();
   setStatus('¿Qué harán tus Pokémon?');
+  relojStart('pos', posTimeout);
+}
+/* se acabó el tiempo: como en el juego, quien no ha elegido usa su primer movimiento */
+function posTimeout(){
+  if (!POS || BUSY || $('#resultCard').style.display === 'block') return;
+  for (const s of [0, 1]) if (!PICK[s]) { const o = POS.view.options[s]; PICK[s] = o.find(x => x.kind === 'move') || o[0]; }
+  drawControls();
+  setStatus('⏱ Se acabó el tiempo: como en el juego, se usa el primer movimiento de quien no había elegido.');
+  $('#log').insertAdjacentHTML('beforeend', '<p class="bo3h">⏱ Se acabó el tiempo: se usó el primer movimiento de quien no había elegido.</p>');
+  evaluate();
 }
 function reviewHTML(rv){
   if (!rv) return '';
@@ -150,7 +157,7 @@ function reviewHTML(rv){
   return `<div class="rv bad">✗ <b>Repaso fallado.</b>${antes} Vuelve mañana.</div>`;
 }
 async function evaluate(){
-  if (BUSY) return; BUSY = true; drawControls();
+  if (BUSY) return; relojStop(); BUSY = true; drawControls();
   setStatus('Analizando la posición con el simulador (unos segundos)' +
             (POS.kind === 'final' ? ', y después el final hasta el último turno…' : '…'), true);
   const choice = PICK[0].choice + ', ' + PICK[1].choice;
@@ -212,11 +219,6 @@ const LEGEND_POS = `<details class="legend" data-key="legendPos" data-def="0"><s
 <li><b>Lo que esperaba el rival</b>: con qué frecuencia jugaría cada respuesta su estrategia óptima.</li>
 <li>Diferencias de 0,03–0,05 son ruido de la simulación: fíjate en las razones del «¿Por qué?».</li></ul></details>`;
 
-function rtDelta(rt){
-  if (!rt) return '';
-  const up = rt.delta >= 0;
-  return ` · rating <b>${rt.rating}</b> <em class="${up ? 'up' : 'down'}">${up ? '+' : ''}${rt.delta.toFixed(0)}</em>`;
-}
 function ratingHTML(rt){
   if (!rt) return '';
   const up = rt.delta >= 0;
@@ -237,7 +239,7 @@ function showResult(r){
   const play = lbl => esc(lbl || '').split(' | ').map(x => `<div>${x.replace(/^([^:]+):/, '<b>$1:</b>')}</div>`).join('');
   let h = rooHTML(said, mood, 60) +
     `<div class="vrow"><span class="vbadge ${r.tone}">${esc(r.tone === 'bad' ? r.verdict : r.verdict.split(':')[0])}</span>
-      <span class="muted"><b>${r.points}</b> puntos${rtDelta(r.rating)}${flagsHTML({endgame:r.endgame})}</span></div>`;
+      <span class="muted"><b>${r.points}</b> puntos${flagsHTML({endgame:r.endgame})}</span></div>`;
   if (best && !best.mine) h += `<div class="vplays"><div class="vp best"><span>Mejor jugada</span>${play(best.label)}</div><div class="vp"><span>Tu jugada</span>${play(mineO && mineO.label)}</div></div>`;
   const why = (r.why || []).filter(l => !/^La mejor jugada era/.test(l));
   h += `<h4 class="whyhead">Por qué</h4><div class="sumwhy">${whyShort(why, 2)}</div>${reviewHTML(r.review)}

@@ -21,9 +21,13 @@ function startPreview(r){
   $('#teambar').className=''; $('#kindbadge').textContent='';
   $('#resultCard').style.display='none';
   drawTP(); overlay(null); BUSY = false; drawTPControls();
-  $('#log').innerHTML = `<p class="turn">Team preview · vs ${esc(TP.rival)}</p>${flagsHTML(TP)}` + reviewIntro(TP.review) +
+  const b3 = TP.bo3;
+  $('#log').innerHTML = `<p class="turn">Team preview${b3 ? ` · partida ${b3.juego} del Bo3` : ''} · vs ${esc(TP.rival)}</p>${flagsHTML(TP)}` + reviewIntro(TP.review) +
+    (b3 ? b3.historial.map(x => `<p class="bo3h">Partida ${x.juego}: abrió con <b>${esc(x.lead.join(' + '))}</b>, atrás ${esc(x.atras.join(' y '))}.</p>`).join('') +
+      '<p class="dim">Es lo más probable que repita, pero puede cambiar.</p>' : '') +
     `<p class="dim">Pasa el ratón por un Pokémon para ver su hoja.</p>`;
-  setStatus('Elige tus 4: los 2 primeros salen de lead.');
+  setStatus(b3 ? `Partida ${b3.juego}: elige tus 4 sabiendo lo que trajo.` : 'Elige tus 4: los 2 primeros salen de lead.');
+  relojStart('tp', tpTimeout);
   pollTP();
 }
 function pollTP(){
@@ -71,7 +75,8 @@ function toggleTP(i){
 function drawTPControls(){
   const c = $('#controls'); c.innerHTML = '';
   const box = document.createElement('div'); box.className = 'slot';
-  box.innerHTML = `<div class="slot-h"><h3>Elige tus <em>4</em>: los 2 primeros salen de lead</h3></div>`;
+  box.innerHTML = `<div class="slot-h"><h3>Elige tus <em>4</em>: los 2 primeros salen de lead</h3></div>` +
+    (TP.bo3 ? TP.bo3.historial.map(x => `<p class="bo3h">Partida ${x.juego}: abrió con <b>${esc(x.lead.join(' + '))}</b>, atrás ${esc(x.atras.join(' y '))}.</p>`).join('') : '');
   const chips = document.createElement('div'); chips.className = 'pickchips';
   for (let k = 0; k < 4; k++) {
     const i = TP.sel[k];
@@ -89,7 +94,7 @@ function drawTPControls(){
   const bar = document.createElement('div'); bar.className = 'row';
   const go = document.createElement('button'); go.className = 'btn primary'; go.textContent = 'Confirmar selección'; go.disabled = !ready || BUSY || !!TP.result; go.onclick = evaluateTP;
   const undo = document.createElement('button'); undo.className = 'btn'; undo.textContent = 'Deshacer'; undo.disabled = BUSY || !!TP.result; undo.onclick = () => { TP.sel = []; drawTP(); drawTPControls(); };
-  bar.append(go, undo); sum.appendChild(bar); c.appendChild(sum);
+  bar.append(go, undo); sum.appendChild(bar); sum.insertAdjacentHTML('beforeend', TP.result ? '' : relojHTML()); c.appendChild(sum);
   updateProg();
 }
 function updateProg(){
@@ -98,8 +103,17 @@ function updateProg(){
   i.style.width = (TP.ready ? 100 : f * 100) + '%';
   i.parentElement.title = TP.ready ? 'Listo: al confirmar, el resultado sale al momento' : `Simulando mientras eliges… ${Math.round(100 * f)} %`;
 }
+/* se acabó el tiempo del team preview: se completan tus 4 en el orden del equipo */
+function tpTimeout(){
+  if (!TP || TP.result || BUSY) return;
+  for (let i = 0; i < TP.ours.length && TP.sel.length < 4; i++) if (!TP.sel.includes(i)) TP.sel.push(i);
+  drawTP(); drawTPControls();
+  setStatus('⏱ Se acabó el tiempo: se completan tus 4 con los primeros de tu equipo.');
+  evaluateTP();
+}
 async function evaluateTP(){
   if (BUSY || !TP || TP.sel.length < 4) return;
+  relojStop();
   BUSY = true; drawTPControls();
   setStatus(TP.ready ? 'Analizando tu selección…' : 'Terminando las simulaciones (unos segundos)…', true);
   try {
@@ -148,8 +162,10 @@ function showTPResultFull(r){
   $('#resultCard').style.display = 'block';
   const box = $('#result'); box.style.display = 'block';
   const qs = r.ranking.map(o => o.q), lo = Math.min(...qs, -0.1), hi = Math.max(...qs, 0.1);
-  let h = verdictHTML(r, `Ganas el ${Math.round(r.mine.win * 100)} % de las partidas simuladas${rtDelta(r.rating)}`);
+  let h = verdictHTML(r, `Ganas el ${Math.round(r.mine.win * 100)} % de las partidas simuladas`);
   h += reviewHTML(r.review);
+  const juego = (TP.bo3 || {}).juego || 1;
+  if (juego < 3 && !(SESSION && SESSION.active)) h += `<div class="row bo3"><button class="btn primary" data-bo3>Partida ${juego + 1} del Bo3 ▸</button><span class="muted">mismo rival: te digo qué trajo y eliges otra vez</span></div>`;
   h += sec('whySel', '¿Por qué?', `<div class="tabs2"><button class="on">Tu selección</button><button>El lead</button></div>` +
     `<div class="tabp">${whyBody(r.why)}</div><div class="tabp" hidden>${whyBody(r.whyLead)}</div>`, true);
   h += sec('mx', 'Quién gana a quién (1 contra 1)', matrixHTML(r), false,
@@ -167,6 +183,15 @@ function showTPResultFull(r){
   h += LEGEND_SEL;
   box.innerHTML = h;
   wireResult(box);
+  const b3 = box.querySelector('[data-bo3]');
+  if (b3) b3.onclick = siguientePartidaBo3;
+}
+/* Bo3: la siguiente partida contra el mismo rival, sabiendo qué trajo en la anterior */
+async function siguientePartidaBo3(){
+  if (!TP || BUSY) return;
+  BUSY = true; setStatus('Preparando la siguiente partida del Bo3…', true);
+  try { startPreview(await api('/api/preview_bo3', {id: TP.id})); }
+  catch(e){ setStatus('⚠ ' + esc(e.message)); BUSY = false; }
 }
 function showTPResult(r){
   if (r.full) return showTPResultFull(r);

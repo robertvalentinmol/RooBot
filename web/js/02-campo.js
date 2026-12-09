@@ -7,6 +7,7 @@ function statHTML(m, mine){
   for (const [k,v] of Object.entries(m.boosts||{})) tags.push(`<span class="tag ${v>0?'up':'down'}">${v>0?'+':''}${v} ${ES.boost[k]||k}</span>`);
   if (m.isMega) tags.push('<span class="tag mega">MEGA</span>');
   if (m.firstTurn) tags.push('<span class="tag new" title="Acaba de entrar: Fake Out funciona este turno">⚡ Recién salido</span>');
+  if (m.stall) tags.push(`<span class="tag prot" title="Se protegió el turno anterior: si vuelve a usar Protect (o Detect, Wide Guard…) sólo sale el ${m.stallPct} % de las veces">🛡 Protegió · ${m.stallPct} %</span>`);
   if (m.psyProtected) tags.push('<span class="tag psy" title="En el suelo con Campo Psíquico: inmune a Fake Out y a los movimientos con prioridad">🛡 Prioridad</span>');
   else if (m.prioShield) tags.push(`<span class="tag psy" title="${esc(m.prioShield)} en su bando: inmune a Fake Out y a la prioridad">🛡 ${esc(m.prioShield)}</span>`);
   const hpTxt = mine && m.maxhp ? `${m.hp}/${m.maxhp}` : `${m.hpPct}%`;
@@ -196,7 +197,9 @@ function drawControls(){
   const bar=document.createElement('div'); bar.className='row';
   const go=document.createElement('button'); go.className='btn primary'; go.textContent='Confirmar · Intro'; go.disabled=!ready||BUSY; go.onclick=evaluate;
   const undo=document.createElement('button'); undo.className='btn'; undo.textContent='Deshacer'; undo.disabled=BUSY; undo.onclick=()=>{PICK=[null,null];PEND=[null,null];drawControls();};
-  bar.append(go, undo); sum.appendChild(bar); c.appendChild(sum);
+  bar.append(go, undo); sum.appendChild(bar);
+  sum.insertAdjacentHTML('beforeend', relojHTML());
+  c.appendChild(sum);
 }
 /* aviso en el botón: Fake Out fuera del primer turno, Campo Psíquico, Armor Tail... */
 function liveFoes(){ return POS.view.sides[1].pokemon.filter(m => m.active && m.slot !== null); }
@@ -204,6 +207,8 @@ function moveBadge(me, mv){
   const foes = liveFoes().length || 1;
   const blocked = mv.blocked || {}, weak = mv.weak || {};
   const nb = Object.keys(blocked).length, why = Object.values(blocked)[0];
+  if (mv.stalling && me.stall)
+    return `<span class="fo warn" title="Se protegió el turno anterior: repetir sólo sale el ${me.stallPct} % de las veces">⚠ sale el ${me.stallPct} %</span>`;
   if (FIRST_TURN_MOVES.includes(mv.id) && !me.firstTurn)
     return '<span class="fo no" title="Sólo funciona el primer turno tras entrar">✗ fallará</span>';
   if (nb && nb >= foes) return `<span class="fo no" title="${esc(why)}: bloquea los movimientos con prioridad">✗ ${esc(why)}</span>`;

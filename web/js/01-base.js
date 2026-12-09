@@ -19,9 +19,44 @@ function spriteIdFromName(name){ const i=name.indexOf('-'); if(i<0) return toID(
 const monFromName = name => ({name, spriteid:spriteIdFromName(name), baseSpriteid:toID(name.split('-')[0])});
 
 let POS = null, PICK = [null, null], PEND = [null, null], BUSY = false;
-const APP_VERSION = '39';
+const APP_VERSION = '41';
 const OPT = {realistic: true};   // siempre como en torneo: del rival, sólo su hoja abierta
 const FIRST_TURN_MOVES = ['fakeout', 'firstimpression', 'matblock'];
+
+/* ajustes guardados en logs/ajustes.json (usuario de Showdown, reloj) */
+let AJ = {reloj: true, showdown: []};
+/* reloj de torneo: como en el juego, 45 s por turno y 90 s el team preview */
+const RELOJ_S = {pos: 45, tp: 90};
+let RELOJ = null;
+function relojStart(tipo, alAcabar){
+  relojStop();
+  if (!AJ.reloj) return;
+  const lim = RELOJ_S[tipo], t0 = performance.now(), id = {};
+  RELOJ = {id, tipo, alAcabar};
+  const tick = () => {
+    if (!RELOJ || RELOJ.id !== id) return;
+    const rest = Math.max(0, lim - (performance.now() - t0) / 1000);
+    const el = document.querySelector('#reloj');
+    if (el) { el.querySelector('i').style.width = (100 * rest / lim) + '%'; el.querySelector('b').textContent = Math.ceil(rest) + ' s'; el.classList.toggle('poco', rest <= 10); }
+    if (rest <= 0) { RELOJ = null; alAcabar(); return; }
+    RELOJ.h = setTimeout(tick, 200);
+  };
+  tick();
+}
+function relojStop(){ if (RELOJ) clearTimeout(RELOJ.h); RELOJ = null; const el = document.querySelector('#reloj'); if (el) el.classList.add('parado'); }
+function relojHTML(){
+  return AJ.reloj ? '<div id="reloj" class="reloj" title="Reloj de torneo (pulsa para apagarlo)"><b></b><span><i></i></span></div>'
+                  : '<button class="lnk reloj-off" id="relojOn" title="Reloj de torneo: 45 s por turno, 90 s el team preview">⏱ Reloj apagado</button>';
+}
+document.addEventListener('click', e => {
+  const off = e.target.closest('#reloj'), on = e.target.closest('#relojOn');
+  if (!off && !on) return;
+  AJ.reloj = !!on;
+  api('/api/ajustes', {reloj: AJ.reloj}).catch(() => {});
+  if (off) { relojStop(); }
+  if (TP && !TP.result) { drawTPControls(); if (on) relojStart('tp', tpTimeout); }
+  else if (POS && !BUSY && $('#resultCard').style.display !== 'block') { drawControls(); if (on) relojStart('pos', posTimeout); }
+});
 
 async function api(path, body){
   const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
