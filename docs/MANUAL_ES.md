@@ -285,9 +285,13 @@ vgclab/            Python
   veredicto.py     la regla del veredicto (buena / aceptable / error / discutible), en un solo sitio
   explicar.py      el «¿Por qué?» de cada decisión
   calibrar.py experimentos.py experiencia.py revision.py   calibración y mejora del criterio
+  solver.py        resolución de la matriz de cada turno (juego simultáneo)
+  engine_client.py procesos del motor Node y reparto del trabajo entre ellos
+  consejos.py logros.py   consejos por tipo de decisión (y consejo del día), medallas y resumen de la semana
+  sincronizar.py   sincronizar el progreso PC ↔ Thor por la wifi de casa
   regulacion.py importar.py nombres.py sprites.py rutas.py   regulación, importar equipos, nombres legibles, sprites, rutas
-web/               index.html (estructura), js/01-base.js … 10-arranque.js (la lógica, por partes y en orden), app.css (estilo),
-                   pantallas.* (doble pantalla),
+web/               index.html (estructura), js/01-base.js … 12-consulta.js (la lógica, por partes y en orden), app.css (estilo),
+                   fonts/ (letras incluidas, para funcionar sin internet), especies.json e iconos.json (datos de la interfaz),
                    plantillas/team-list.pdf (hoja de equipo oficial), vendor/pdf-lib.min.js (para rellenarla; licencia MIT)
 teams/             tus equipos (en la raíz) y los rivales de cada regulación (teams/md…); _equipos.json: sus nombres legibles
 thor/              scripts para la AYN Thor (Termux)
