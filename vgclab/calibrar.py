@@ -41,6 +41,7 @@ import json
 import os
 import random
 import re
+import sys
 import time
 import zlib
 import urllib.request
@@ -582,6 +583,31 @@ def make_limpio(n: int = 100, min_rating: int = 1500, seed: int = 20261116) -> D
     return {"ids": ids, "examen": examen}
 
 
+LIMPIO_UMBRALES = (1500, 1400, 1300)   # v64: de más a menos exigente
+RATING_DADO = False
+
+
+def candidatas_limpio(min_rating: int) -> List[str]:
+    """Partidas guardadas que podrían entrar en el banco limpio con ese rating mínimo."""
+    idx = _index()
+    fuera = set(all_bank_ids())
+    return [i for i in guardadas() if (idx.get(i) or 0) >= min_rating and i not in fuera and has_sheets(i)]
+
+
+def umbral_limpio(n: int = 100) -> int:
+    """v64: el rating mínimo del banco limpio, si no lo eliges tú: el más alto de LIMPIO_UMBRALES con n partidas
+    disponibles (hojas abiertas en ladder hay pocas). Si ninguno llega a n, el que tenga más (si llega al mínimo)."""
+    cuentas = []
+    for r in LIMPIO_UMBRALES:
+        c = len(candidatas_limpio(r))
+        cuentas.append((r, c))
+        print(f"  partidas libres con hojas abiertas de {r}+: {c}")
+        if c >= n:
+            return r
+    r, c = max(cuentas, key=lambda x: (x[1], x[0]))
+    return r
+
+
 PRUEBA_REVISION = ROOT / "logs" / "calibracion" / "prueba_revision.json"
 
 
@@ -694,6 +720,8 @@ def main() -> None:
     ap.add_argument("--prueba-revision", action="store_true",
                     help="sólo la prueba con tu revisión de la app: errores falsos y aciertos con el criterio actual")
     a = ap.parse_args()
+    global RATING_DADO
+    RATING_DADO = any(x == "--rating" or x.startswith("--rating=") for x in sys.argv[1:])
     if a.banco_limpio:
         otra = next((o for o, v in (("--aprender", a.aprender), ("--nuevas", a.nuevas), ("--carpeta", a.carpeta),
                                     ("--banco-ladder", a.banco_ladder), ("--experimento", a.experimento)) if v), None)
@@ -734,7 +762,14 @@ def main() -> None:
         items = search_replays(a.replays, a.rating, a.paginas)
         print(f"{len(items)} encontradas con rating ≥ {a.rating}")
     elif a.banco_limpio:
-        bank = make_limpio(a.banco or 100, a.rating)["ids"]
+        ya = rev.load_limpio()
+        rmin = a.rating
+        if not ya["ids"] and not RATING_DADO:
+            # la primera vez y sin --rating: el listón más alto con partidas suficientes (1500+, 1400+ o 1300+)
+            rmin = umbral_limpio(a.banco or 100)
+            print(f"Banco limpio con jugadores de {rmin}+" + ("" if rmin == LIMPIO_UMBRALES[0] else
+                  f" (de {LIMPIO_UMBRALES[0]}+ con hojas abiertas no hay bastantes partidas guardadas)"))
+        bank = make_limpio(a.banco or 100, rmin)["ids"]
         idx = _index()
         items = [{"id": i, "rating": idx.get(i)} for i in bank]
         use_bank = "limpio"

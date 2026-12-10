@@ -19,44 +19,64 @@ function spriteIdFromName(name){ const i=name.indexOf('-'); if(i<0) return toID(
 const monFromName = name => ({name, spriteid:spriteIdFromName(name), baseSpriteid:toID(name.split('-')[0])});
 
 let POS = null, PICK = [null, null], PEND = [null, null], BUSY = false;
-const APP_VERSION = '54';
+const APP_VERSION = '64';
 const OPT = {realistic: true};   // siempre como en torneo: del rival, sólo su hoja abierta
 const FIRST_TURN_MOVES = ['fakeout', 'firstimpression', 'matblock'];
 
 /* ajustes guardados en logs/ajustes.json (usuario de Showdown, reloj) */
-let AJ = {reloj: true, showdown: [], sprites: 'animados', animaciones: true, fondo: 'bg-elite4drake.jpg'};
-/* reloj de torneo: como en el juego, 45 s por turno y 90 s el team preview */
-const RELOJ_S = {pos: 45, tp: 90};
+let AJ = {showdown: [], sprites: 'animados', animaciones: true, fondo: 'bg-elite4drake.jpg'};
+/* v55: iconos. ic(): trazos propios (sin emojis); it(): los iconos oficiales de objetos de Showdown, para darle tono Pokémon */
+const IC = {
+  diana: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".6"/>',
+  descarga: '<path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 19h14"/>',
+  sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  ojo: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  letra: '<path d="M4 20 10 4h1l6 16M6.5 14h8"/><path d="M17 20h4"/>',
+  foco: '<rect x="4" y="4" width="16" height="16" rx="3"/><rect x="8" y="8" width="8" height="8" rx="1.5"/>',
+  enlace: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  anima: '<path d="M5 18c3-1 4-5 7-5s4 4 7 3"/><circle cx="7" cy="8" r="2"/><circle cx="17" cy="7" r="1.5"/>',
+  calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h3.5"/>',
+  lupa: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  cambiar: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
+  escudo: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/>',
+  repetir: '<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4"/>',
+  rayo: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>',
+  alerta: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  reloj: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
+  chincheta: '<path d="M9 3h6l-1 6 3 3H7l3-3z"/><path d="M12 12v9"/>',
+  trofeo: '<path d="M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 13v4M8 21h8M9 17h6"/>',
+  ajustes: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+  doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  imprimir: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
+  carpeta: '<path d="M3 6h6l2 2h10v11H3z"/>',
+  persona: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+  robot: '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13v1M15 13v1M9 17h6"/>',
+  dos: '<path d="M8 12l3 3 5-6"/><circle cx="12" cy="12" r="9"/>',
+  duda: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17v.5"/>',
+  meta: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>',
+  sube: '<path d="M6 15l6-6 6 6"/>', baja: '<path d="M6 9l6 6 6-6"/>',
+  video: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/>',
+  balanza: '<path d="M12 4v16M5 20h14M6 7h12M6 7l-3 6h6zM18 7l-3 6h6z"/>',
+  sync: '<path d="M4 10a8 8 0 0 1 14-4l2 2M20 14a8 8 0 0 1-14 4l-2-2"/><path d="M20 4v4h-4M4 20v-4h4"/>',
+  mando: '<rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 10v4M5 12h4M15.5 11v.5M17.5 13v.5"/>',
+};
+const ic = (k, cls) => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${IC[k] || ''}</svg>`;
+// spritenum de la hoja de iconos de objetos de Showdown
+const ITN = {pokeball: 345, superball: 174, ultraball: 521, masterball: 276, sol: 193, lluvia: 88, arena: 453, nieve: 221,
+  grassy: 667, electric: 664, psychic: 665, misty: 666, room: 717, pantallas: 252, quickclaw: 373, scarf: 69, kingsrock: 236,
+  scope: 429, eject: 118, muscle: 297, vientoafin: 149, mega: 618, banda: 151, sitrus: 448, poderherb: 358, gafas: 539};
+const it = (k, cls) => { const n = ITN[k]; return n == null ? '' : `<i class="iti${cls ? ' ' + cls : ''}" style="background-position:-${(n % 16) * 24}px -${Math.floor(n / 16) * 24}px"></i>`; };
+/* v56: icono de objeto a cualquier tamaño, escalando la hoja (sin transform: queda centrado y nítido) */
+function itemIcoPx(num, px){
+  if (num == null) return '';
+  const k = px / 24;
+  return `<i class="itm px" style="width:${px}px;height:${px}px;background-size:${384 * k}px ${1152 * k}px;background-position:-${(num % 16) * 24 * k}px -${Math.floor(num / 16) * 24 * k}px"></i>`;
+}
+/* v55: sin reloj de torneo (se quitó de toda la app). Se dejan las funciones vacías para no tocar a quien las llama. */
 let RELOJ = null;
-function relojStart(tipo, alAcabar){
-  relojStop();
-  if (!AJ.reloj) return;
-  const lim = RELOJ_S[tipo], t0 = performance.now(), id = {};
-  RELOJ = {id, tipo, alAcabar};
-  const tick = () => {
-    if (!RELOJ || RELOJ.id !== id) return;
-    const rest = Math.max(0, lim - (performance.now() - t0) / 1000);
-    const el = document.querySelector('#reloj');
-    if (el) { el.querySelector('i').style.width = (100 * rest / lim) + '%'; el.querySelector('b').textContent = Math.ceil(rest) + ' s'; el.classList.toggle('poco', rest <= 10); }
-    if (rest <= 0) { RELOJ = null; alAcabar(); return; }
-    RELOJ.h = setTimeout(tick, 200);
-  };
-  tick();
-}
-function relojStop(){ if (RELOJ) clearTimeout(RELOJ.h); RELOJ = null; const el = document.querySelector('#reloj'); if (el) el.classList.add('parado'); }
-function relojHTML(){
-  return AJ.reloj ? '<div id="reloj" class="reloj" title="Reloj de torneo (pulsa para apagarlo)"><b></b><span><i></i></span></div>'
-                  : '<button class="lnk reloj-off" id="relojOn" title="Reloj de torneo: 45 s por turno, 90 s el team preview">⏱ Reloj apagado</button>';
-}
-document.addEventListener('click', e => {
-  const off = e.target.closest('#reloj'), on = e.target.closest('#relojOn');
-  if (!off && !on) return;
-  AJ.reloj = !!on;
-  api('/api/ajustes', {reloj: AJ.reloj}).catch(() => {});
-  if (off) { relojStop(); }
-  if (TP && !TP.result) { drawTPControls(); if (on) relojStart('tp', tpTimeout); }
-  else if (POS && !BUSY && $('#resultCard').style.display !== 'block') { drawControls(); if (on) relojStart('pos', posTimeout); }
-});
+function relojStart(){}
+function relojStop(){}
+function relojHTML(){ return ''; }
 
 async function api(path, body){
   const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
@@ -75,6 +95,25 @@ new ResizeObserver(fitStage).observe($('#field'));
 // en pantallas bajas (la Thor) se limita para que todo siga cabiendo: hacen falta al menos 440 px de alto útiles
 const ZOOM = () => Math.max(1, Math.min(+AJ.letra || 1, Math.floor(innerHeight / 440 * 100) / 100));
 let CSS_ORIG = null;
+/* v57: tamaño de los Pokémon en el campo. Los rivales crecen del todo; los tuyos (ya grandes y de espaldas) la mitad,
+   y sus placas suben un poco para no taparles la cabeza */
+function aplicarTamPk(){
+  const k = +AJ.tamPk || 1, r = document.documentElement.style;
+  r.setProperty('--spr', k); r.setProperty('--sprm', 1 + (k - 1) / 2);
+}
+/* v60: accesibilidad. Cada opción es una clase en <html>; la letra legible (Atkinson Hyperlegible) se baja la primera vez */
+const ACCES = [
+  ['contraste', 'Más contraste', 'Textos y bordes más claros', 'sol'],
+  ['daltonico', 'Colores para daltónicos', 'Azul y naranja en vez de verde y rojo', 'ojo'],
+  ['legible', 'Letra más legible', 'Atkinson Hyperlegible, con más espacio entre letras', 'letra'],
+  ['foco', 'Foco muy visible', 'Borde dorado grueso al elegir con teclado o mando', 'foco'],
+  ['subrayar', 'Enlaces subrayados', 'Para distinguirlos sin depender del color', 'enlace'],
+];
+function aplicarAcces(){
+  const h = document.documentElement;
+  for (const [k] of ACCES) h.classList.toggle('ac-' + k, !!AJ[k]);
+  // (la letra legible va con la app, en /fonts: no hace falta internet)
+}
 function aplicarLetra(){
   const z = ZOOM();
   if (!CSS_ORIG) {
@@ -221,3 +260,72 @@ function iconAnimado(m){
   img.onerror=()=>{k++; if(k<ids.length) img.src=SD+ids[k]; else img.style.visibility='hidden';};
   img.src=SD+ids[0]; img.alt=m.name; img.draggable=false; return img;
 }
+
+/* v55: el icono de cada Pokémon junto a su nombre en los textos (errores, ficha, partidas…). Los nombres salen de
+   /especies.json; se buscan como palabras enteras (también «Froslass-Mega»). */
+let ESPECIES_RE = null;
+const especiesListas = fetch('/especies.json').then(r => r.json()).then(L => {
+  const nombres = L.filter(n => n.length >= 3).sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  ESPECIES_RE = new RegExp(`(^|[^\\w-])((?:${nombres.join('|')})(?:-Mega(?:-[XYZ])?)?)(?![\\w-])`, 'g');
+}).catch(() => {});
+/* en un HTML ya escapado, pone delante de cada nombre un hueco <span class="pki" data-mon="…"> que luego rellena pintarIconos() */
+function conIconos(html, solo){
+  if (!ESPECIES_RE || !html) return html;
+  const out = String(html).replace(/(<[^>]*>)|([^<]+)/g, (m, tag, txt) => tag ? tag :
+    txt.replace(ESPECIES_RE, (x, pre, n) => solo ? `${pre}<span class="pki solo" data-mon="${n}" title="${n}"></span>`
+                                                 : `${pre}<span class="pkn"><span class="pki" data-mon="${n}"></span>${n}</span>`));
+  // sólo el icono: sobran los dos puntos de «Latios: Draco Meteor»
+  return solo ? out.replace(/(<span class="pki solo"[^>]*><\/span>):\s*/g, '$1 ') : out;
+}
+/* los iconos de menú oficiales (hoja de Showdown, 40×30): nítidos y bien encuadrados a tamaño pequeño */
+let ICONOS = {};
+const iconosListos = fetch('/iconos.json').then(r => r.json()).then(j => { ICONOS = j; }).catch(() => {});
+function picNum(name){
+  const id = toID(name);
+  return ICONOS[id] ?? ICONOS[toID(String(name).replace(/-(Mega|Gmax).*/i, ''))] ?? ICONOS[toID(String(name).split('-')[0])] ?? 0;
+}
+function pkIcon(name, cls){
+  const n = picNum(name);
+  return `<i class="pic${cls ? ' ' + cls : ''}" title="${esc(name)}" style="background-position:-${(n % 12) * 40}px -${Math.floor(n / 12) * 30}px"></i>`;
+}
+function pintarIconos(root){
+  for (const el of (root || document).querySelectorAll('.pki[data-mon]:not(.ok)')) {
+    el.classList.add('ok'); el.innerHTML = pkIcon(el.dataset.mon);
+  }
+}
+
+/* v55: que un bloque con mucho contenido ocupe sólo lo que quede de alto (desplazándose dentro), para que la página no baje */
+/* v60: cuánto se pasa la página de la pantalla, en px de la página. Con la letra grande (zoom en <html>), el navegador da
+   scrollHeight y clientHeight en px de pantalla: se comparan entre sí y se pasa a px de la página (antes se comparaba
+   scrollHeight con innerHeight / zoom y, con la letra grande, se recortaba de más) */
+function sobraPagina(){
+  const d = document.documentElement, z = typeof ZOOM === 'function' ? ZOOM() : 1;
+  return (d.scrollHeight - d.clientHeight) / z;
+}
+function encajar(el, min = 140){
+  if (!el || !el.isConnected) return;
+  el.style.maxHeight = 'none'; el.style.overflow = '';
+  const sobra = sobraPagina();
+  if (sobra > 1) { el.style.maxHeight = Math.max(min, el.offsetHeight - sobra - 4) + 'px'; el.style.overflow = 'auto'; }
+}
+
+/* los huecos de icono (.pki) se rellenan solos, se pinten donde se pinten */
+(function(){
+  let pend = false;
+  new MutationObserver(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; if (document.querySelector('.pki:not(.ok)')) pintarIconos(); }); })
+    .observe(document.documentElement, {childList: true, subtree: true});
+})();
+
+/* v56: una jugada («Froslass: Shadow Ball → Gholdengo (Mega) | Heatran: …») con sprites en vez de nombres.
+   El «(Mega)» es del que actúa (se megaevoluciona), así que la marca va junto a su sprite, no al final. */
+const MEGA_TAG = '<span class="mg-t" title="Se megaevoluciona">MEGA</span>';
+function jugadaHTML(label){
+  return String(label || '').split(/\s*\|\s*/).map(slot => {
+    let mega = false;
+    slot = slot.replace(/\s*\(Mega\)\s*$/, () => { mega = true; return ''; });
+    const m = /^([^:→⇄]+?):\s*(.*)$/.exec(slot);
+    if (!m) return conIconos(esc(slot), true) + (mega ? MEGA_TAG : '');
+    return `<span class="jg">${conIconos(esc(m[1]), true)}${mega ? MEGA_TAG : ''} ${conIconos(esc(m[2]), true)}</span>`;
+  }).join('<span class="jg-sep">·</span>');
+}
+function textoJugadas(t){ return conIconos(esc(t), true).replace(/\s*\(Mega\)/g, ' ' + MEGA_TAG); }

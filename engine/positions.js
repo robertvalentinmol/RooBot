@@ -145,7 +145,16 @@ function describe(req) {
 			isMega: !!sp.isMega, canMega: !!p.canMegaEvo, baseSpe: sp.baseStats.spe,
 			// acaba de entrar y aún no ha actuado: Fake Out / First Impression funcionan
 			firstTurn: !!(p.isActive && !p.fainted && p.activeMoveActions === 0),
+			// v63: sexo, sólo si lo dice el equipo o la especie lo tiene fijo (si no, Showdown lo pone al azar)
+			gender: ['M', 'F'].includes(p.set.gender) ? p.set.gender : (['M', 'F'].includes(sp.gender) ? sp.gender : ''),
 		};
+		// v57: si aún puede megaevolucionar, sus tipos y habilidad de Mega (para ver a qué será débil)
+		if (p.canMegaEvo) {
+			let n = dex.items.get(p.item).megaStone;
+			if (n && typeof n === 'object') n = n[sp.name] || n[sp.baseSpecies] || Object.values(n)[0];
+			const ms = n ? dex.species.get(n) : null;
+			if (ms && ms.exists) out.mega = { name: ms.name, types: ms.types, ability: Object.values(ms.abilities)[0], baseSpe: ms.baseStats.spe };
+		}
 		// se protegió el turno anterior: si repite Protect (o Detect, Wide Guard…), sólo sale 1 de cada 3, 9…
 		const stall = p.isActive && !p.fainted && p.volatiles['stall'];
 		if (stall) {
@@ -180,6 +189,24 @@ function describe(req) {
 							ko: hi >= f.hp ? (lo >= f.hp ? 'seguro' : 'posible') : '' };
 					});
 					if (Object.keys(dmg).length) mvo.dmg = dmg;
+					// v63: cuánto le entra a cada rival (×4, ×2, ×1, ×½, ×0), con el tipo que acaba teniendo el ataque
+					// (Liquid Voice, Pixilate…) y las inmunidades por habilidad (Levitate, Flash Fire…: no le hace daño)
+					const eff = {};
+					foes.forEach((f, i) => {
+						if (!f || f.fainted) return;
+						let x = 1;
+						try {
+							const am = dex.getActiveMove(m.id);
+							b.setActiveMove(am, p, f);
+							b.singleEvent('ModifyType', am, null, p, f, am, am);
+							const am2 = b.runEvent('ModifyType', p, f, am, am) || am;
+							x = !f.runImmunity(am2.type) ? 0 : Math.pow(2, f.runEffectiveness(am2));
+							if (am2.type !== m.type) mvo.realType = am2.type;
+						} catch (e) { x = 1; } finally { b.clearActiveMove(true); }   // (que no quede un ataque «activo» en el combate)
+						if (x && dmg[i + 1] && dmg[i + 1].hi === 0) x = 0;
+						eff[i + 1] = { name: f.species.name, x };
+					});
+					if (Object.keys(eff).length) mvo.eff = eff;
 				}
 				if (Object.keys(blocked).length) mvo.blocked = blocked;
 				if (Object.keys(weak).length) mvo.weak = weak;

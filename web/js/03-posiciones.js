@@ -7,7 +7,9 @@ const MODES = {
   ajustes: {t: 'Ajustes', d: ''},
   info:    {t: 'Información', d: ''},
   medallas: {t: 'Medallas', d: ''},
+  consulta: {t: 'Consulta', d: ''},
   fondos:  {t: 'Fondo del combate', d: ''},
+  sync:    {t: 'Sincronizar', d: ''},
   sesion:  {t: 'Sesión de hoy', d: '', b: 'Siguiente ▸'},
   progreso: {t: 'Mi progreso', d: '', b: 'Actualizar'},
   estado:  {t: 'Estado de la app', d: 'Ajustes y lo que mide la app de sí misma.', b: 'Actualizar'},
@@ -29,7 +31,7 @@ const PHASE = 'mixto';     // la app elige la fase: busca las posiciones donde m
 // qué botón del menú se marca en cada modo (en la sesión de hoy, siempre «Entrenar»)
 const NAV_OF = {mixto: 'libre', lead: 'libre', medio: 'libre', final: 'libre', critica: 'libre', posiciones: 'libre',
   preview: 'libre', repaso: 'libre', focus: 'libre', amenaza: 'libre', quiz: 'libre',
-  sesion: 'inicio', weak: 'progreso', revision: 'ajustes', estado: 'ajustes', fondos: 'ajustes'};
+  sesion: 'inicio', weak: 'progreso', revision: 'ajustes', estado: 'ajustes', fondos: 'ajustes', sync: 'ajustes'};
 /* entrenar contra una amenaza de la ficha: posiciones contra equipos que la llevan */
 let THREAT = null;
 function rivalFor(){
@@ -82,15 +84,16 @@ async function prepAmenaza(){
       const r = await api('/api/rivales_con?especie=' + encodeURIComponent(a.base || a.foe));
       if (r.equipos.length) { THREAT = r; return true; }
     }
-  } catch(e){ setStatus('⚠ ' + esc(e.message)); return false; }
+  } catch(e){ setStatus(ic('alerta') + ' ' + esc(e.message)); return false; }
   setStatus('No hay equipos del metajuego con tus amenazas: prueba con otro equipo.');
   return false;
 }
 function threatNote(){
-  return THREAT ? `<p class="threat">🎯 Contra equipos con <b>${esc(THREAT.especie)}</b>, una amenaza de tu equipo.</p>` : '';
+  return THREAT ? `<p class="threat">${ic('escudo')} Contra equipos con <b>${esc(THREAT.especie)}</b>, una amenaza de tu equipo.</p>` : '';
 }
 function goNav(k, phase, keepThreat){
   relojStop();
+  FOCO_FORZADO = null;            // «Practicar» del consejo del día: sólo hasta que cambias de sección
   if (!keepThreat && k !== 'amenaza') THREAT = null;
   if (SESSION && SESSION.active && k !== 'sesion') SESSION.awaiting = false;   // fuera de la sesión: no cuenta
   if (k === 'inicio') return showHome();
@@ -98,7 +101,9 @@ function goNav(k, phase, keepThreat){
   if (k === 'ajustes') return showAjustes();
   if (k === 'info') return showInfo();
   if (k === 'fondos') return showFondos();
+  if (k === 'sync') return showSync();
   if (k === 'medallas') return showMedallas();
+  if (k === 'consulta') return showConsulta();
   leaveHome();
   if (k === 'sesion' && SESSION && SESSION.active) { sessionNext(); return; }
   if (k === 'weak') k = 'progreso';          // «Mi punto débil» está ahora dentro de «Mi progreso»
@@ -116,6 +121,7 @@ function markNav(kind){
   const nav = SESSION && SESSION.active ? 'inicio' : NAV_OF[kind] || kind;
   for (const b of document.querySelectorAll('#rail .nav')) b.classList.toggle('on', b.dataset.kind === nav);
   $('#modeTitle').textContent = m.t; $('#modeDesc').textContent = m.d;
+  if (typeof topPk === 'function') topPk(kind);
   if (m.b) $('#newBtn').textContent = m.b;
 }
 /* panel derecho: registro y hojas de equipo en pestañas */
@@ -163,7 +169,7 @@ async function newExercise(){
   $('#resultCard').style.display='none';
   try {
     // punto débil: el de ahora (lo elige el servidor); «contra amenazas» son posiciones normales contra esos equipos
-    let k2 = kind === 'focus' ? (SESSION && SESSION.active && FOCUS ? 'focus:' + FOCUS : 'focus') : kind === 'amenaza' ? 'mixto' : kind;
+    let k2 = kind === 'focus' ? (FOCO_FORZADO ? 'focus:' + FOCO_FORZADO : SESSION && SESSION.active && FOCUS ? 'focus:' + FOCUS : 'focus') : kind === 'amenaza' ? 'mixto' : kind;
     let rival = rivalFor(), variante = null;
     if (!repaso && MEZCLA && kind === PHASE && !(SESSION && SESSION.active)) {
       variante = await elegirVariante();
@@ -178,7 +184,7 @@ async function newExercise(){
     startPosition(r);
   } catch(e){
     overlay(`<div class="ball"></div><b>${repaso ? 'Nada que repasar' : 'No se pudo generar'}</b><p>${esc(e.message)}</p>`);
-    setStatus('⚠ '+esc(e.message)); BUSY=false;
+    setStatus(ic('alerta') + ' '+esc(e.message)); BUSY=false;
   }
   $('#newBtn').disabled = false;
 }
@@ -189,7 +195,7 @@ function flagsHTML(o){
 }
 function reviewIntro(rv){
   if (!rv) return '';
-  return `<p>🔁 Repaso de un error del ${esc(rv.fecha)}.</p>`;
+  return `<p>${ic('repetir')} Repaso de un error del ${esc(rv.fecha)}.</p>`;
 }
 function startPosition(r){
   $('#replayCard').style.display = 'none'; $('#controlsCard').style.display = ''; $('#fieldCard').style.display = '';
@@ -198,7 +204,7 @@ function startPosition(r){
   drawField(); overlay(null); BUSY=false; drawControls();
   if (r.focus) { FOCUS = r.focus.cat; try { localStorage.setItem('vgclab.focus', FOCUS); } catch(e){} }
   $('#log').innerHTML = `<p class="turn">Turno ${POS.turn} · ${ES.kind[POS.kind]||POS.kind}</p>${flagsHTML(POS)}` + reviewIntro(POS.review) +
-    (r.focus ? `<p>🎯 Entrenando: <b>${esc(r.focus.label)}</b>.</p>` : '') + threatNote() +
+    (r.focus ? `<p>${ic('diana')} Entrenando: <b>${esc(r.focus.label)}</b>.</p>` : '') + threatNote() +
     `<p class="dim">Pasa el ratón por un Pokémon para ver su hoja.</p>`;
   SHEETS = POS.sheets || null; drawSheet();
   setStatus('¿Qué harán tus Pokémon?');
@@ -209,17 +215,17 @@ function posTimeout(){
   if (!POS || BUSY || $('#resultCard').style.display === 'block') return;
   for (const s of [0, 1]) if (!PICK[s]) { const o = POS.view.options[s]; PICK[s] = o.find(x => x.kind === 'move') || o[0]; }
   drawControls();
-  setStatus('⏱ Se acabó el tiempo: como en el juego, se usa el primer movimiento de quien no había elegido.');
-  $('#log').insertAdjacentHTML('beforeend', '<p class="bo3h">⏱ Se acabó el tiempo: se usó el primer movimiento de quien no había elegido.</p>');
+  setStatus('Se acabó el tiempo: se usa el primer movimiento de quien no había elegido.');
+  $('#log').insertAdjacentHTML('beforeend', '<p class="bo3h">Se acabó el tiempo: se usó el primer movimiento de quien no había elegido.</p>');
   evaluate();
 }
 function reviewHTML(rv){
   if (!rv) return '';
-  if (rv.guardado) return '<div class="rv saved">📌 Guardado para repasar mañana.</div>';
+  if (rv.guardado) return `<div class="rv saved">${ic('chincheta')} Guardado para repasar mañana.</div>`;
   if (!rv.repaso) return '';
   const a = rv.antes || {};
   const antes = a.eleccion ? ` La otra vez elegiste «${esc(a.eleccion)}».` : '';
-  if (rv.dominado) return `<div class="rv ok">🏆 <b>¡Dominado!</b> Ya no volverá a salir.</div>`;
+  if (rv.dominado) return `<div class="rv ok">${ic('trofeo')} <b>¡Dominado!</b> Ya no volverá a salir.</div>`;
   if (rv.ok) return `<div class="rv ok">✓ <b>Repaso superado.</b> Vuelve en ${rv.proximo} días.</div>`;
   return `<div class="rv bad">✗ <b>Repaso fallado.</b>${antes} Vuelve mañana.</div>`;
 }
@@ -234,7 +240,7 @@ async function evaluate(){
     await playTurn(r.events, r.reply, undefined, r.moveInfo);
     showResult(r);
     setStatus(`Pulsa <b>${esc($('#newBtn').textContent)}</b> para seguir.`); loadHistory();
-  } catch(e){ setStatus('⚠ '+esc(e.message)); BUSY=false; drawControls(); }
+  } catch(e){ setStatus(ic('alerta') + ' '+esc(e.message)); BUSY=false; drawControls(); }
 }
 /* secciones plegables que recuerdan si las dejaste abiertas */
 function sec(key, title, body, openDefault, note){
@@ -263,7 +269,7 @@ function wireResult(box){
 }
 function listBody(items){ return `<ul>${items.map(l=>`<li>${md(l)}</li>`).join('')}</ul>`; }
 function resumenHTML(lines, detalle){
-  return `<div class="resumen">${(lines || []).map(l => `<p>${md(l)}</p>`).join('')}</div>` +
+  return `<div class="resumen">${(lines || []).map(l => `<p>${conIconos(md(l))}</p>`).join('')}</div>` +
     (detalle && detalle.length ? `<details class="detalle"><summary>Ver detalle</summary>${whyBody(detalle)}</details>` : '');
 }
 function whyBody(lines){ return lines && lines.length ? `<div class="why">${listBody(lines)}</div>` : ''; }
@@ -298,12 +304,23 @@ function showResult(r){
   // el resumen (3 líneas como mucho); la mejor jugada ya está en su recuadro, así que no se repite
   const res = (r.resumen || why.slice(0, 2)).filter((l, i) => !(i === 0 && best && !best.mine && /^(Mejor|Algo mejor):/.test(l)));
   h += `<h4 class="whyhead">Por qué</h4>${resumenHTML(res, why)}${reviewHTML(r.review)}
-    <div class="row vnext"><button class="btn primary" data-next>${SESSION && SESSION.active ? 'Siguiente ▸' : 'Siguiente posición ▸'}</button>${r.tone !== 'good' || POS.otraVez ? '<button class="btn" data-otra title="La misma posición: vuelve a elegir (no cuenta para el rating)">↺ Otra vez</button>' : ''}<span class="muted">Intro = siguiente${r.tone !== 'good' || POS.otraVez ? ' · R = otra vez' : ''}</span></div>`;
+    <div class="row vnext"><button class="btn primary" data-next>${SESSION && SESSION.active ? 'Siguiente ▸' : 'Siguiente posición ▸'}</button>${r.tone !== 'good' || POS.otraVez ? '<button class="btn" data-otra title="La misma posición: vuelve a elegir (no cuenta para el rating)">↺ Otra vez</button>' : ''}<span class="muted">Intro = siguiente${r.tone !== 'good' || POS.otraVez ? ' · R = otra vez' : ''}</span>${puedeDudar(r) ? `<button class="btn ghost duda-b" data-duda title="Guárdala para revisarla más a fondo en «Revisar la app → Mis dudas»">${ic('duda')} No me convence</button>` : ''}</div>`;
   box.innerHTML = h;
+  const db = box.querySelector('[data-duda]');
+  if (db) db.onclick = async () => {
+    db.disabled = true;
+    try {
+      const a = await api('/api/duda', {id: POS.id});
+      db.outerHTML = `<span class="duda-ok">${ic('dos')} En «Mis dudas»${a.stats && a.stats.pendientes > 1 ? ` (${a.stats.pendientes})` : ''}</span>`;
+      setStatus('Guardada en «Mis dudas». La revisarás más a fondo desde el aviso de Entrenamiento libre (o en Revisar la app).');
+    } catch(e){ db.disabled = false; setStatus(ic('alerta') + ' ' + esc(e.message)); }
+  };
   wireResult(box);
   const nx = box.querySelector('[data-next]'); if (nx) nx.onclick = () => $('#newBtn').click();
   const ov = box.querySelector('[data-otra]'); if (ov) ov.onclick = otraVez;
 }
+/* v64: «No me convence» en los ejercicios de verdad (no en «otra vez», ni al revisar, ni en las propias dudas) */
+function puedeDudar(r){ return !!(POS && POS.id && !POS.otraVez && !POS.rev && !POS.duda && r.seconds !== undefined); }
 /* v54: repetir la misma posición (la de antes del turno), sin que cuente: ya has visto la solución */
 function otraVez(){
   if (!POS || !POS.view || BUSY) return;
@@ -448,7 +465,7 @@ async function jugarTurno(events, reply, header, info){
     else if (t==='-damage' || t==='-heal') {
       const p = pct(e[2]); const st = elFor(e[1],'stat'), mon = elFor(e[1],'mon');
       let prev = null;
-      if (st && p!==null) { const i=st.querySelector('.bar>i'); prev = parseFloat(i.style.width); i.style.width=p+'%'; i.style.backgroundColor=hpColor(p); st.querySelector('.hpt').textContent = p+'%'; }
+      if (st && p!==null) { const i=st.querySelector('.bar>i'); prev = parseFloat(i.style.width); i.style.width=p+'%'; i.style.backgroundColor=hpColor(p); { const t = st.querySelector('.pct') || st.querySelector('.hpt'); if (t) t.textContent = p+'%'; } }
       if (t==='-damage') {
         replay(mon, 'hit');
         if (!(e[3] || '').startsWith('[from]')) { fxImpacto(centroDe(mon), FX_COLOR, FUERTE); if (FUERTE) replay($('#stage'), 'tiembla'); }
@@ -480,7 +497,7 @@ async function jugarTurno(events, reply, header, info){
       const name = e[2].split(',')[0], p = pct(e[3]);
       const mon = elFor(e[1],'mon'), st = elFor(e[1],'stat');
       if (mon) { mon.classList.remove('fainted'); mon.innerHTML=''; mon.appendChild(spriteImg(monFromName(name), e[1].startsWith('p1'))); replay(mon,'enter'); }
-      if (st) { st.style.opacity=1; st.querySelector('.name').textContent=name; const i=st.querySelector('.bar>i'); i.style.width=(p??100)+'%'; i.style.backgroundColor=hpColor(p??100); st.querySelector('.hpt').textContent=(p??100)+'%'; }
+      if (st) { st.style.opacity=1; st.querySelector('.name').textContent=name; const i=st.querySelector('.bar>i'); i.style.width=(p??100)+'%'; i.style.backgroundColor=hpColor(p??100); { const t = st.querySelector('.pct') || st.querySelector('.hpt'); if (t) t.textContent=(p??100)+'%'; } }
       const txt = `${e[1].startsWith('p1')?'¡Adelante,':'El rival saca a'} <b>${esc(name)}</b>!`;
       add(txt); say(txt); await sleep(650);
     }

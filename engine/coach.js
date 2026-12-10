@@ -327,7 +327,12 @@ function card(set, dex, mine) {
 	c.nature = set.nature;
 	const nat = dex.natures.get(set.nature || 'Serious');
 	c.natureUp = nat.plus || null; c.natureDown = nat.minus || null;
-	if (mine) c.stats = calcStats(set, dex);
+	if (mine) { c.stats = calcStats(set, dex); c.sp = Object.assign({ hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }, set.evs || {}); }
+	else {
+		// v63: del rival no se ven los SP: sus estadísticas van de 0 a 32 SP en cada una (con su naturaleza, que sí se ve)
+		const con = v => calcStats(Object.assign({}, set, { evs: { hp: v, atk: v, def: v, spa: v, spd: v, spe: v } }), dex);
+		c.statsMin = con(0); c.statsMax = con(32);
+	}
 	return c;
 }
 

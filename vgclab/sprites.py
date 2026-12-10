@@ -74,7 +74,7 @@ def _split(sub: str) -> Optional[Tuple[str, str]]:
 
 def _fetch(folder: str, name: str, timeout: float = 6.0) -> Optional[bytes]:
     if folder == "misc":                               # la hoja de iconos de objetos de Showdown
-        if name != "itemicons-sheet.png":
+        if name not in ("itemicons-sheet.png", "pokemonicons-sheet.png"):
             raise urllib.error.HTTPError(name, 404, "no conocido", None, None)
         url = REMOTE + name
     elif folder == "fondos":

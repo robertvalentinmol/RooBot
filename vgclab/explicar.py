@@ -198,15 +198,15 @@ def explain_endgame(ours, q, la, mine: int, best1: int, best: int, lines_: Dict[
     out: List[str] = []
     vals = [win(i) for i in q2]
     if min(vals) >= 0.95:
-        out.append(f"🏁 **Final ganado**: calculado hasta el último turno, ganas con cualquiera de las jugadas razonables "
+        out.append(f"**Final ganado**: calculado hasta el último turno, ganas con cualquiera de las jugadas razonables "
                    f"(tu jugada gana el {pct(win(mine))}). Aquí lo importante es no regalar nada.")
     elif max(vals) <= 0.05:
-        out.append(f"🏁 **Final perdido** salvo error del rival: ninguna jugada razonable gana más del {pct(max(vals))}. "
+        out.append(f"**Final perdido** salvo error del rival: ninguna jugada razonable gana más del {pct(max(vals))}. "
                    "Busca la que le obligue a acertar más veces.")
     elif mine == best or win(best) - win(mine) < 0.04:
-        out.append(f"🏁 Final calculado hasta el último turno: tu jugada es de las que más gana (**{pct(win(mine))}** de las veces).")
+        out.append(f"Final calculado hasta el último turno: tu jugada es de las que más gana (**{pct(win(mine))}** de las veces).")
     else:
-        out.append(f"🏁 Final calculado hasta el último turno: con tu jugada ganas el **{pct(win(mine))}** de las veces; "
+        out.append(f"Final calculado hasta el último turno: con tu jugada ganas el **{pct(win(mine))}** de las veces; "
                    f"con «{lab(best)}», el **{pct(win(best))}**.")
     if best != best1 and win(best) - win(best1) >= 0.05:
         out.append(f"Mirando un solo turno parecía mejor «{lab(best1)}», pero jugando hasta el final gana más «{lab(best)}».")

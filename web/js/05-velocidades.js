@@ -8,9 +8,9 @@ function showQuizMode(on){
   if (on) { $('#resultCard').style.display = 'none'; $('#teambar').className = ''; }
 }
 function quizStatsHTML(st){
-  if (!st || !st.n) return st && st.pendientes ? `🔁 <b>${st.pendientes}</b> por repasar` : 'sin respuestas aún';
+  if (!st || !st.n) return st && st.pendientes ? `${ic('repetir')} <b>${st.pendientes}</b> por repasar` : 'sin respuestas aún';
   return `<b>${st.n}</b> respondidas · acierto <b>${st.acierto}%</b> (vel. ${st.velocidad ?? '–'}% · daño ${st.dano ?? '–'}% · orden ${st.orden ?? '–'}%) · racha <b>${st.racha}</b>` +
-    (st.pendientes ? ` · 🔁 <b>${st.pendientes}</b> por repasar` : '');
+    (st.pendientes ? ` · ${ic('repetir')} <b>${st.pendientes}</b> por repasar` : '');
 }
 function natHTML(c){
   const S = {atk:'Atq', def:'Def', spa:'AtE', spd:'DfE', spe:'Vel'};
@@ -35,46 +35,76 @@ async function newQuiz(){
     QZ.t0 = performance.now(); QZ.done = false;
     drawQuiz();
     setStatus('Responde con los botones o con las teclas 1, 2, 3.');
-  } catch(e){ box.innerHTML = `<div class="empty">⚠ ${esc(e.message)}</div>`; }
+  } catch(e){ box.innerHTML = `<div class="empty">${ic('alerta')} ${esc(e.message)}</div>`; }
+}
+/* v55: la pregunta como una escena de combate: los dos Pokémon en el campo (con el fondo elegido), lo que pasa en medio
+   (quién ataca a quién y con qué, o quién va antes) y, debajo, la pregunta con botones grandes. */
+function qCtxChips(ctx){
+  if (!ctx) return '';
+  const M = [[/espacio raro|trick room/i, 'room'], [/viento af[ií]n|tailwind/i, 'vientoafin'], [/scarf|pañuelo/i, 'scarf'], [/par[aá]li/i, 'quickclaw'],
+    [/sol\b|sun/i, 'sol'], [/lluvia|rain/i, 'lluvia'], [/arena|sand/i, 'arena'], [/nieve|snow/i, 'nieve']];
+  return ctx.split(/\s*[·,;]\s*|\.\s+/).filter(Boolean).map(t => { const m = M.find(([r]) => r.test(t)); return `<span class="qa-chip">${m ? it(m[1], 'p') : ''}${esc(t.replace(/\.$/, ''))}</span>`; }).join('');
+}
+function qPlaca(c, name, mine){
+  const S = {hp:'PS', atk:'Atq', def:'Def', spa:'AtE', spd:'DfE', spe:'Vel'};
+  const sps = mine && c.sp ? Object.entries(c.sp).filter(([k, v]) => v).map(([k, v]) => `${v} ${S[k]}`).join(' · ') : '';
+  return `<div class="qa-placa${mine ? ' mine' : ''}"><small>${mine ? 'Tu Pokémon' : 'Rival · hoja abierta'}</small><b>${esc(name)}</b>
+    <div class="qa-ty">${(c.types || []).map(tipoPill).join('')}</div>
+    <span class="qa-l">${itemIco(c.itemNum)}${esc(c.item || 'sin objeto')}</span><span class="qa-l">${esc(c.ability || '')}</span>
+    <span class="qa-l">${natHTML(c)}</span><span class="qa-l dim">${mine ? 'SP: ' + esc(sps || '—') : 'SP desconocidos'}</span></div>`;
+}
+function qMove(mv){
+  if (!mv) return '';
+  const col = TYPE_COLORS[mv.type] || '#999';
+  return `<span class="qa-mv" style="--tc:${col}"><i class="tyi">${typeIcon(mv.type)}${typeImg(mv.type)}</i><b>${esc(mv.name)}</b><small>${esc(TYPE_ES[mv.type] || mv.type)} · ${esc(ES.cat[mv.category] || mv.category)}</small></span>`;
 }
 function drawQuiz(){
   const q = QZ, box = $('#quiz');
   $('#quizStats').innerHTML = quizStatsHTML(q.stats);
   box.innerHTML = '';
   const kinds = document.createElement('div'); kinds.className = 'qkinds';
-  for (const [k, lab] of [['mix', 'Mixto'], ['speed', 'Velocidad'], ['damage', 'Daño'], ['orden', 'Orden de acción']]) {
-    const b = document.createElement('button'); b.textContent = lab; b.className = QKIND === k ? 'on' : '';
-    b.onclick = () => { QKIND = k; try { localStorage.setItem('vgclab.qkind', k); } catch(e){} newQuiz(); };
-    kinds.appendChild(b);
-  }
-  kinds.insertAdjacentHTML('beforeend', `<span class="muted" style="font-size:12px">vs ${esc(q.rival || '')}${q.review ? ' · 🔁 repaso' : ''}</span>`);
+  const QK = [['mix', 'Mixto', 'De todo un poco', 'sesion'], ['speed', 'Velocidad', '¿Quién va antes?', 'quickclaw'], ['damage', 'Daño', '¿Le deja KO?', 'muscle'], ['orden', 'Orden de acción', 'Los cuatro del turno', 'room']];
+  kinds.innerHTML = `<div class="qk-tabs">${QK.map(([k, lab, sub, ico]) => `<button data-k="${k}" class="${QKIND === k ? 'on' : ''}"><span class="qk-i">${k === 'mix' ? ic('repetir') : it(ico)}</span><span><b>${lab}</b><small>${sub}</small></span></button>`).join('')}</div>
+    <span class="qk-vs">vs <b>${esc(q.rival || '')}</b>${q.review ? ' · repaso' : ''}</span>`;
+  for (const b of kinds.querySelectorAll('[data-k]')) b.onclick = () => { QKIND = b.dataset.k; try { localStorage.setItem('vgclab.qkind', QKIND); } catch(e){} newQuiz(); };
   box.appendChild(kinds);
-  const vs = document.createElement('div'); vs.className = 'qvs';
-  if (q.type === 'orden' && q.pairs) {
-    const col = (list, mine) => { const d = document.createElement('div'); d.className = 'qpair';
-      d.insertAdjacentHTML('beforeend', `<div class="who">${mine ? 'Tus Pokémon en el campo' : 'Los suyos (hoja abierta, SP desconocidos)'}</div>`);
-      for (const c of list) { const r = document.createElement('div'); r.className = 'qrow' + (mine ? ' mine' : '');
-        r.appendChild(iconImg(c)); r.insertAdjacentHTML('beforeend', `<div><b>${esc(c.name)}</b><small>${natHTML(c)} · @ ${esc(c.item || 'sin objeto')} · ${esc(c.ability)}</small></div><span class="act">${esc(c.action)}</span>`);
-        r.onmousemove = e => showTip(e, c, mine); r.onmouseleave = hideTip; d.appendChild(r); }
-      return d; };
-    vs.appendChild(col(q.pairs.mine, true)); vs.insertAdjacentHTML('beforeend', '<div class="vs">VS</div>'); vs.appendChild(col(q.pairs.theirs, false));
+  const fondo = AJ.fondo && AJ.fondo !== 'vector' ? `url(${SD}fondos/${AJ.fondo})` : 'url(/img/fondo-campo.svg)';
+  const tipo = q.type === 'orden' && q.pairs ? 'orden' : q.type;
+  const ataca = /^atacas t/i.test(q.context || '');
+  const tit = tipo === 'speed' ? '¿Quién se mueve antes?' : tipo === 'damage' ? '¿Le deja KO?' : '¿Quién actúa primero?';
+  let escena;
+  if (tipo === 'orden') {
+    const fila = (L, mine) => L.map((c, i) => `<div class="qa-o${mine ? ' mine' : ''}"><span class="qa-sp" data-i="${i}" data-side="${mine ? 'm' : 't'}"></span>
+      <b>${esc(c.name)}</b>${qMove({name: c.action, type: c.actionType || (c.types || [])[0], category: c.actionCat || ''}).replace(/<small>[^<]*<\/small>/, '')}</div>`).join('');
+    escena = `<div class="qa-arena orden" style="--fondo:${fondo}"><div class="qa-lado mine">${fila(q.pairs.mine, true)}</div>
+      <div class="qa-centro"><span class="qa-tit">${tit}</span>${qCtxChips(q.context)}</div><div class="qa-lado">${fila(q.pairs.theirs, false)}</div></div>`;
   } else {
-    vs.appendChild(qMon(q.mine, q.mineName, true));
-    vs.insertAdjacentHTML('beforeend', '<div class="vs">VS</div>');
-    vs.appendChild(qMon(q.theirs, q.theirName, false));
+    const centro = tipo === 'damage'
+      ? `<span class="qa-tit">${tit}</span><div class="qa-flecha ${ataca ? 'der' : 'izq'}">${qMove(q.move)}<i></i></div><small class="qa-sub">${ataca ? 'Atacas tú' : 'Te ataca'} · de un golpe</small>`
+      : `<span class="qa-tit">${tit}</span><div class="qa-vel"><i class="l"></i><b>VEL</b><i class="r"></i></div>${qCtxChips(q.context)}`;
+    escena = `<div class="qa-arena" style="--fondo:${fondo}">
+      <div class="qa-pk mine"><span class="qa-sp" data-side="m"></span>${qPlaca(q.mine, q.mineName, true)}</div>
+      <div class="qa-centro">${centro}</div>
+      <div class="qa-pk"><span class="qa-sp" data-side="t"></span>${qPlaca(q.theirs, q.theirName, false)}</div></div>`;
   }
-  box.appendChild(vs);
-  if (q.context) box.insertAdjacentHTML('beforeend', `<span class="qctx">${esc(q.context)}${q.move ? ` · ${esc(q.move.name)} (${esc(q.move.type)}, ${esc(ES.cat[q.move.category] || q.move.category)})` : ''}</span>`);
+  box.insertAdjacentHTML('beforeend', escena);
+  // sprites grandes (HOME si se puede)
+  for (const el of box.querySelectorAll('.qa-sp')) {
+    const mine = el.dataset.side === 'm';
+    const nombre = tipo === 'orden' ? q.pairs[mine ? 'mine' : 'theirs'][+el.dataset.i].name : (mine ? q.mineName : q.theirName);
+    const m = monFromName(nombre); el.appendChild(homeImg(m, mine, () => spriteAnimado(m, false)));
+  }
   box.insertAdjacentHTML('beforeend', `<div class="qq">${esc(q.question)}</div>`);
-  const opts = document.createElement('div'); opts.className = 'qopts';
+  const opts = document.createElement('div'); opts.className = 'qopts n' + q.options.length;
   q.options.forEach((o, i) => {
     const b = document.createElement('button'); b.dataset.id = o.id;
-    b.innerHTML = esc(o.label);
+    b.innerHTML = `<kbd>${i + 1}</kbd><span>${esc(o.label)}</span>`;
     b.onclick = () => answerQuiz(o.id);
     opts.appendChild(b);
   });
   box.appendChild(opts);
   box.insertAdjacentHTML('beforeend', '<div class="qfb" id="qfb"></div>');
+  for (const el of box.querySelectorAll('.qa-placa')) el.onmouseenter = null;
 }
 async function answerQuiz(choice, timeout){
   if (!QZ || QZ.done) return;
@@ -87,8 +117,8 @@ async function answerQuiz(choice, timeout){
       else if (b.dataset.id === choice) b.classList.add('wrong');
     }
     const rv = r.review || {};
-    const extra = rv.dominada ? ' 🏆 Dominada: ya no volverá a salir.' : rv.guardada ? ' 📌 Guardada para repasarla mañana.' : rv.proximo ? ` Volverá en ${rv.proximo} día${rv.proximo > 1 ? 's' : ''}.` : '';
-    $('#qfb').innerHTML = `<div class="rv ${r.correct ? 'ok' : 'bad'}">${r.timeout ? '⏰ <b>Tiempo agotado.</b>' : r.correct ? '✓ <b>¡Correcto!</b>' : '✗ <b>No.</b>'} (${(ms / 1000).toFixed(1)} s)${extra}</div>` +
+    const extra = rv.dominada ? ` ${ic('trofeo')} Dominada: ya no volverá a salir.` : rv.guardada ? ` ${ic('chincheta')} Guardada para repasarla mañana.` : rv.proximo ? ` Volverá en ${rv.proximo} día${rv.proximo > 1 ? 's' : ''}.` : '';
+    $('#qfb').innerHTML = `<div class="rv ${r.correct ? 'ok' : 'bad'}">${r.timeout ? `${ic('reloj')} <b>Tiempo agotado.</b>` : r.correct ? '✓ <b>¡Correcto!</b>' : '✗ <b>No.</b>'} (${(ms / 1000).toFixed(1)} s)${extra}</div>` +
       whyHTML(r.explanation, 'Explicación') + '<div class="qnext"><button class="btn primary" id="qnextBtn">Siguiente (Enter)</button></div>';
     $('#qnextBtn').onclick = () => (SESSION && SESSION.active) ? sessionNext() : newQuiz();
     sessionRecord({correct: !!r.correct});
@@ -98,7 +128,7 @@ async function answerQuiz(choice, timeout){
     L.insertAdjacentHTML('beforeend', `<p>${r.correct ? '✓' : '✗'} <span class="dim">${QZ.type === 'speed' ? 'Vel.' : QZ.type === 'orden' ? 'Orden' : 'Daño'}:</span> ${QZ.type === 'orden' && QZ.pairs ? esc(QZ.pairs.mine.map(c => c.name).join(' + ')) + ' vs ' + esc(QZ.pairs.theirs.map(c => c.name).join(' + ')) : esc(QZ.mineName) + ' vs ' + esc(QZ.theirName)} <span class="dim">(${(ms/1000).toFixed(1)} s)</span></p>`);
     L.scrollTop = L.scrollHeight;
     loadHistory();
-  } catch(e){ $('#qfb').innerHTML = `<div class="rv bad">⚠ ${esc(e.message)}</div>`; }
+  } catch(e){ $('#qfb').innerHTML = `<div class="rv bad">${ic('alerta')} ${esc(e.message)}</div>`; }
 }
 document.addEventListener('keydown', e => {
   if (!QZ || $('#quizCard').style.display === 'none' || e.target.tagName === 'SELECT') return;

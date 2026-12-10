@@ -50,7 +50,7 @@ Todo el mantenimiento está en **`mantenimiento.bat`** (doble clic y eliges una 
 | 6 · Experimentos | Prueba ajustes del criterio (sección 5) | Cada 2-3 meses, de noche |
 | 7 · Experiencia | Vuelve a aprender «lo que suelen jugar los fuertes» (sección 6) | Cada 2-3 meses |
 | 8 · Acceso directo | Icono de RooBot en el escritorio | Una vez |
-| 9 · Banco limpio | La primera vez aparta 100 partidas con hojas abiertas de 1500+ que nunca se usan para aprender; después mide siempre esas mismas. De ahí salen los casos de «Revisar la app» (sección 4) | Una vez, y después de cada cambio del juez (~40 min) |
+| 9 · Banco limpio | La primera vez aparta 100 partidas con hojas abiertas de 1500+ (en ladder casi nadie las abre: si no hay bastantes, de 1400+ o de 1300+, y te dice cuál usó) que nunca se usan para aprender; después mide siempre esas mismas. De ahí salen los casos de «Revisar la app» (sección 4) | Una vez, y después de cada cambio del juez (~40 min) |
 
 Las opciones avanzadas siguen disponibles desde una consola: `python -m vgclab.calibrar --help` (y lo mismo con `importar`, `experimentos`, `experiencia` y `sprites`).
 
@@ -94,6 +94,18 @@ Se abre en tu navegador (http://127.0.0.1:8765, sólo accesible desde tu PC). Tu
 - **Tus partidas**: las 3 partidas de un Bo3 van en una fila con el marcador (2-1), los 6 del rival y un botón por partida (G/P, precisión y errores, y enlace a Showdown). Filtros: todas, victorias, derrotas o sin analizar, y buscar por Pokémon del rival. El equipo rival y quién ganó se sacan de cada repetición y se guardan en `logs\partidas_info.json` (se van rellenando solos). El cuadro para pegar enlaces se abre con «▸ O pega enlaces…».
 - **Pantalla completa**: botón abajo del menú (o F11).
 
+**v55** (lo que pediste el 10/12):
+- **Iconos**: fuera los emojis. Iconos de trazo propios y, para darle tono Pokémon, los **iconos oficiales de objetos** de Showdown (Roca Calor para el sol, Semilla Hierba para el Campo de Hierba, Servicio Suite para Espacio Raro, Roca del Rey para «Recién salido»…) y los **iconos de menú oficiales** de cada Pokémon (hoja de Showdown, se baja sola a `web\sprites\misc`).
+- **Icono junto a cada nombre de Pokémon** en tus errores, las explicaciones, el informe de partida y Mi equipo.
+- **Informe de cada partida** (Tus partidas → «Informe»): los errores clave (turno, qué jugaste, qué era mejor y por qué), cómo jugaste cada fase y **lo que más te costó** con un consejo. En los Bo3, de las tres partidas juntas. Las analizadas antes de la v55 se pueden volver a analizar sólo para sacar el informe (sin repetir sus errores en el repaso).
+- **Mi equipo** por pestañas (Equipo, Leads, Cuidado con, Velocidades, Mis notas), con sprites grandes; las velocidades, en una escala: tu marca dorada frente a la barra de mínimo a máximo de cada rival.
+- **Velocidades y daños** como escena de combate: los dos Pokémon sobre tu fondo, el ataque con su tipo y una flecha de quién pega a quién, o «VEL» para las de velocidad; botones grandes numerados.
+- **Medallas**: anillo de progreso y, al pasar el ratón, qué hay que hacer y cuánto te falta.
+- **Puntos débiles** en 3 columnas (simétricos) y con un objeto oficial por tipo de decisión.
+- **Combate**: objeto y habilidad en una sola línea discreta (la habilidad, al pasar el ratón).
+- **Sin reloj de torneo** en toda la app.
+- **Ajustes e Información**: Metagross-Mega y Ninetales de Alola grandes y fundidos con la cabecera, como en el resto.
+
 **Posiciones** reúne lo que antes eran tres modos: decisiones críticas y, de vez en cuando, una de **tu punto débil** (🎯, 1 de cada 4 si ya hay datos) o **contra tus amenazas** (🛡, 1 de cada 4 si ya tienes la ficha). Lo ves en la etiqueta de abajo del campo.
 
 **Todo cabe sin bajar** (v52): la portada, el entrenamiento libre, los ajustes, la información y el ejercicio se ajustan a la ventana (probado en 1920 × 1080, 1366 × 768 y el tamaño de la AYN Thor). En el ejercicio, el campo es tan grande como deja la altura, con las jugadas (y luego el análisis) a la derecha y el registro debajo; si algo no cabe, sólo ese panel se desplaza, nunca la página.
@@ -106,7 +118,7 @@ Se abre en tu navegador (http://127.0.0.1:8765, sólo accesible desde tu PC). Tu
 
 **Posiciones**: todas son **decisiones críticas**, posiciones en las que equivocarse cuesta (ver más abajo). La fase (inicio, medio o final) la elige la app según dónde más cuesta equivocarse; ya no hay que elegirla. Mientras resuelves una, prepara la siguiente, así que «Nueva posición» sale al momento.
 
-**Reloj de torneo** (v41): como en el juego, **45 s por turno** en las posiciones y **90 s en el team preview**. Si se acaba, pasa lo mismo que en el juego: quien no había elegido usa su primer movimiento (en el team preview se completan tus 4 con los primeros de tu equipo) y se corrige igual. Pulsa la barra del reloj para apagarlo y «⏱ Reloj apagado» para encenderlo (se recuerda en `logs\ajustes.json`).
+**Reloj de torneo**: se quitó en la v55.
 
 **Antes de llamar «error» a una jugada, la mira dos turnos** (v47). El análisis normal mira un turno (todas tus jugadas contra todas las del rival, en varios mundos posibles). Si dice «error», la app lo comprueba mirando **dos turnos**: tu jugada y las 3 mejores, contra las respuestas del rival, y en cada caso el turno siguiente. Si la diferencia se reduce y deja de ser error, el veredicto es **«Dudosa»**: no cuenta como fallo, no va a «Repasar errores» y no mueve el rating. Las 3 mejores se calculan mientras piensas, así que sólo se espera tu jugada (unos segundos, y sólo cuando hay error). También se aplica al analizar tus partidas. Cómo se midió:
 - En tu revisión de 52 jugadas de jugadores de 1500+ en las que diste la razón al jugador, los «errores» falsos bajaron de **15 a 10**, y la app mantuvo su acierto (1 de 3 casos en los que tenía razón). Repetir el cálculo de un turno con otras tiradas sólo los bajaba a 13: cuando la app discrepa de un buen jugador no es azar, sino que mirar un solo turno se queda corto.
@@ -122,7 +134,7 @@ Se abre en tu navegador (http://127.0.0.1:8765, sólo accesible desde tu PC). Tu
 
 **Animaciones aunque el sistema pida «reducir movimiento»** (v50): si en Windows está desactivado «Mostrar animaciones en Windows» (o en Android, activado «Quitar animaciones»), el navegador pide a las webs que no animen, y antes la app apagaba también las del combate (por eso no se veían). Ahora el combate se anima igual; el resto de la app sigue sin animaciones. Para quitarlas también del combate: Ajustes → «Animaciones del combate» → No.
 
-**Ajustes** (v46, en la barra lateral): **sprites animados 3D** (los de Showdown, que se mueven pero se ven pixelados al ampliarlos) o **estáticos de HOME** (los de Pokémon HOME, nítidos y sin animación; los tuyos se ven de frente y en espejo). Se descargan del repositorio público de PokeAPI a `web\sprites\home` (`mantenimiento.bat` → 2 baja los de tus equipos; si falta alguno con internet, se baja solo). Si no hay de HOME para un Pokémon, sale el animado. Ahí están también el reloj de torneo, tu usuario de Showdown y el enlace al estado de la app.
+**Ajustes** (v46, en la barra lateral): **sprites animados 3D** (los de Showdown, que se mueven pero se ven pixelados al ampliarlos) o **estáticos de HOME** (los de Pokémon HOME, nítidos y sin animación; los tuyos se ven de frente y en espejo). Se descargan del repositorio público de PokeAPI a `web\sprites\home` (`mantenimiento.bat` → 2 baja los de tus equipos; si falta alguno con internet, se baja solo). Si no hay de HOME para un Pokémon, sale el animado. Ahí están también tu usuario de Showdown y el enlace al estado de la app.
 
 **Team preview completo** (v45): eliges tus 4 y los 2 primeros salen de lead. La nota mezcla el turno 1 de tu lead (40 %), las partidas simuladas de tus 4 (40 %) y cómo cubren a los que suele traer el rival (20 %). Cómo se calcula:
 - Primero, una tanda de unas 32 partidas por cada grupo de 4, para cribar.
@@ -165,7 +177,34 @@ Tras cada decisión, el apartado **¿Por qué?** explica la jugada: cuál era la
 
 **Rating**: uno solo, que junta posiciones y team preview (la media de los dos, pesada por cuántas decisiones llevas de cada uno). Cada ejercicio nuevo (no los repasos) lo mueve, tipo Elo: sube más si aciertas uno difícil y baja más si fallas uno fácil. Sale en la barra lateral, en la portada y en Mi progreso (`logs\rating.json`).
 
-**Mi progreso** (v42): arriba, si el juez aún no está aprendido o medido con partidas de la regulación activa, un aviso para ejecutar `mantenimiento.bat` → 1. Después tu punto débil (las 5 categorías más flojas, «Ver las 9» para el resto), la curva de tu rating y tus partidas analizadas. Al final, el enlace **⚙ Estado de la app y ajustes**: tu usuario de Showdown, el reloj de torneo (encendido o apagado), la calibración, el juez aprendido (y de qué regulación son sus partidas), la experiencia, los experimentos y tu revisión de la app, con el botón para **revisar desacuerdos** (sección 4).
+**Mi progreso** (v42): arriba, si el juez aún no está aprendido o medido con partidas de la regulación activa, un aviso para ejecutar `mantenimiento.bat` → 1. Después tu punto débil (las 5 categorías más flojas, «Ver las 9» para el resto), la curva de tu rating y tus partidas analizadas. Al final, el enlace **⚙ Estado de la app y ajustes**: tu usuario de Showdown, la calibración, el juez aprendido (y de qué regulación son sus partidas), la experiencia, los experimentos y tu revisión de la app, con el botón para **revisar desacuerdos** (sección 4).
+
+**Mi progreso por pestañas** (v57): ahora va en tres pestañas para que quepa sin bajar: **Puntos débiles** (los anillos de cada tipo de decisión), **Rating** (la curva ocupa todo el hueco; pasa el ratón para ver cada punto) y **Partidas analizadas**. Recuerda la última pestaña que abriste. «Estado de la app» está arriba a la derecha.
+
+**Debilidades del rival** (v57): al pasar el ratón por un rival (en el campo, en su banquillo o en su hoja del team preview) sale a qué es débil (×4, ×2), qué resiste (½) y a qué es inmune (×0), contando habilidades como Levitate, Flash Fire o Thick Fat. Si aún puede megaevolucionar y la Mega cambia sus debilidades, también salen las de la Mega.
+
+**Tamaño de los Pokémon** (v57): Ajustes → Sprites → «Pokémon en combate»: Normal, Grande o Muy grande. Los rivales crecen del todo; los tuyos (ya grandes, de espaldas) la mitad, y sus placas suben un poco para no taparles la cabeza.
+
+**Consulta** (v58, en el menú, debajo de «Mi equipo»): dos pestañas.
+- **Velocidades del meta**: los Pokémon de los equipos de la regulación ordenados por velocidad, con su naturaleza más usada y de 0 a 32 SP (barra gris), y los tuyos con su velocidad exacta (en dorado). Debajo salen también sus variantes, con una etiqueta y en cuántos de los que lo usan aparece: con Choice Scarf (si lo llevan dos equipos o más) y con habilidades que cambian la velocidad en combate (Liviano activado, Nado Rápido con lluvia, Clorofila con sol, Ímpetu Arena con arena, Quitanieves con nieve, Impulso tras +1…). Casillas para Viento Afín (tuyo o del rival) y Espacio Raro (entonces arriba salen los más lentos), «Los más usados» o «Todos» y un buscador.
+- **Calculadora de daño**: eliges quién ataca y quién recibe (uno de tus 6, o cualquiera del meta escribiendo su nombre; del rival se usa su set más usado) y salen todos sus ataques a la vez: el % de vida que quitan, una barra con la raya del 50 % y si es KO seguro, KO posible, 2 golpes o más. Con un rival, el rango va de 0 a 32 SP en sus estadísticas de ataque o de defensa (no se ven en su hoja). Opciones: Mega, clima («Según habilidades» pone el que traigan, como Sequía o Nevada), −1 Ataque (Intimidación), Mano Amiga y «Un solo objetivo» (los ataques a los dos no se reducen al 75 %); el botón del centro cambia de lado. Arriba del resultado salen quién pega a quién y lo que está activo (clima, campo…); los ataques van de más a menos daño, con «más daño» en el mejor y, si el que recibe es tuyo, cuántos PS quita. Si lleva Focus Sash o tiene Sturdy, sale «Aguanta con 1 PS» en vez del KO (salvo ataques de varios golpes).
+
+**Ayudas del team preview** (v58): mientras eliges, debajo de los botones salen **tus leads** de «Mi equipo» (si ya calculaste la ficha), con cuántos equipos del metajuego te dan un buen turno 1, y **la última vez** que elegiste contra ese mismo equipo o uno parecido (4 o más Pokémon iguales): qué llevaste, cuánto ganabas y cuál era la mejor. Cada opción tiene un botón **Usar** que te pone esa selección (luego puedes cambiarla). En los repasos de errores no salen, para no chivarte lo que elegiste.
+
+**Consejo del día** (v58): en la portada, arriba a la derecha, un consejo sobre tu punto débil (cambia cada día) y el botón **Practicar**, que te pone posiciones en las que importa justo eso hasta que cambies de sección. Si aún no hay datos para saber tu punto débil, sale un consejo general.
+
+**Sin internet** (v62). La app funciona entera sin conexión (entrenar, sesión de hoy, consulta, tus equipos, tu progreso, analizar partidas que ya tengas guardadas o abras desde un archivo, sincronizar PC ↔ Thor por la wifi de casa); las letras van con la app. Sólo necesitan internet: buscar tus partidas en Showdown y pegar enlaces de repeticiones, añadir equipos por pokepaste, actualizar los equipos de la regulación (`mantenimiento.bat`) y actualizar la app (`thor/actualizar.sh`). Las imágenes (Pokémon, fondos, iconos) se guardan la primera vez que se ven; para tenerlas todas de antemano, en **Ajustes → Partida → Preparar para jugar sin internet**: baja las de todos los equipos (tuyos y de la regulación), los fondos y los iconos. En la Thor, si ya está emparejada con el PC, primero copia del PC por la wifi las que le falten (también los Pokémon de los menús, los iconos de tipo y las medallas, que no se bajan de internet) y luego baja de internet el resto. Hazlo en el PC y después en la Thor, en casa, antes de salir.
+
+**Combates al estilo de Champions** (v63). Las placas de vida llevan el sprite del Pokémon en un círculo, su símbolo ♂/♀, la barra con marcas cada 25 % y el porcentaje grande; debajo, siempre a la vista, el objeto que lleva (y en los tuyos los PS exactos). Los botones de ataque tienen el color del tipo, el icono, los PP y unas pastillas de eficacia contra cada rival (×2 verde, ×½ y ×¼ ámbar, ×0 gris; si el ataque cambia de tipo, por ejemplo Hyper Voice con Liquid Voice, cuenta el tipo nuevo). Cuando ya has elegido objetivo, sólo sale la de ese rival. Si un ataque no se puede usar, el botón dice por qué (sin PP, sólo el primer turno, atado por el objeto Choice). En el PC van en una columna; en el portátil y la Thor, en dos. Al pasar el ratón por un Pokémon sale su recuadro: PS, tipos, habilidad y objeto arriba; los cambios de estadísticas con triángulos ▲▼ y el multiplicador (×1,5, ×0,67…); y debajo lo de RooBot: velocidad (la tuya exacta, la del rival en rango según sus SP), avisos de Fake Out y Campo Psíquico, los ataques y a qué es débil (también si megaevoluciona). En la hoja del team preview y en **Mi equipo** (en el PC y el portátil; en el portátil los 6 van en una fila de tarjetas estrechas para que quepa todo), cada estadística lleva su valor, una barra naranja con los SP que tiene (de 32) y ▲▼ por la naturaleza; del rival, que no enseña sus SP, sale el rango de 0 a 32 SP con la barra rayada.
+
+**Accesibilidad** (v61, Ajustes → Accesibilidad): tamaño de letra, animaciones y cinco opciones que se aplican al momento y se recuerdan:
+- **Más contraste**: textos grises más claros y bordes más marcados.
+- **Colores para daltónicos**: azul en vez de verde (bien, ganas, sube), amarillo para lo regular y naranja en vez de rojo (mal, baja, puede ser KO), también en las barras de PS.
+- **Letra más legible**: Atkinson Hyperlegible (pensada para baja visión), con algo más de espacio entre letras y líneas.
+- **Foco muy visible**: un borde dorado grueso en el botón en el que estás al moverte con el teclado o el mando.
+- **Enlaces subrayados**: para distinguirlos sin depender del color.
+
+**Un Pokémon en cada pantalla** (v60): las que tienen cabecera propia (Medallas, Consulta, Sincronizar y Fondo del combate) la llevan como Ajustes e Información, con su Pokémon a la derecha; las que tienen el título en la barra de arriba (Tus partidas, Mi equipo, Mi progreso, los modos de entrenamiento y la sesión) lo llevan junto al botón. Las imágenes son las de Pokémon HOME, guardadas en `web\sprites\home\menu-*.png`.
 
 **Tras cada decisión**: el veredicto, tu jugada junto a la mejor, las 3 razones principales («Ver las N razones» para el resto) y «Siguiente».
 
@@ -180,18 +219,15 @@ Tras cada decisión, el apartado **¿Por qué?** explica la jugada: cuál era la
 
 ---
 
-### Doble pantalla (AYN Thor y similares)
+### AYN Thor: una pantalla, con mando (v55)
 
-En una consola de dos pantallas, RooBot se abre dos veces y las dos ventanas se mantienen sincronizadas a través del servidor local:
+El modo doble pantalla se quitó en la v55 (daba problemas). En la Thor se usa la app normal en la pantalla de arriba: en el combate la barra de la sesión pasa a ser una píldora dentro de la barra superior, para que quepan el campo y los movimientos. Con el **mando**: cruceta o joystick izquierdo para moverte entre botones, **A** pulsa, **B** vuelve atrás (o cierra un recuadro), **L/R** cambian de sección, **Start** abre la sesión de hoy y **Select** pliega el menú; el joystick derecho desplaza las listas. En el PC sirven las flechas, Intro y Esc. Si A y B van al revés (botones al estilo Nintendo), cámbialo en Ajustes → «Mando: cambiar A y B».
 
-| Pantalla | Dirección | Qué muestra |
-|---|---|---|
-| Arriba | `127.0.0.1:8765/arriba` | Sólo el campo de combate, a pantalla completa. Lo que toques en él (por ejemplo, tus 4 en el team preview) se aplica abajo. |
-| Abajo | `127.0.0.1:8765/abajo` | La app con los controles en pestañas: **Jugada** (movimientos, objetivos y confirmar, sin desplazar), **Por qué** (veredicto y explicación; se abre sola al confirmar), **Registro**, **Hojas** (con los equipos) y **Menú** (navegación). |
+### Sincronizar PC ↔ Thor (v55)
 
-Para empezar: arriba, la app RooBot → **Doble pantalla** (en el menú, debajo de Mi progreso); abajo, Chrome en `127.0.0.1:8765/abajo`. La elección se recuerda: la app vuelve a abrirse en modo «arriba» hasta que pulses **Usar solo esta pantalla**. Si la ventana de abajo no está abierta (o se cierra), arriba lo dice y espera. Si reinicias el servidor, las dos ventanas se reconectan solas. Mjolnir puede abrir las dos a la vez con el botón Home.
+Por la wifi de casa, sin internet ni cuentas. En el **PC**: Ajustes → Sincronizar PC ↔ Thor → activa **Recibir de la Thor** (la primera vez, Windows pregunta si Python puede usar la red: acepta en redes privadas). Verás la IP del PC y un **código de 6 cifras**. En la **Thor**: el mismo sitio → **Buscar en la wifi** (o escribe la IP del PC), pon el código y **Sincronizar ahora**. Desde entonces la Thor se sincroniza sola al abrir la app y cada 10 minutos si el PC está encendido con RooBot abierto.
 
-`/` sigue siendo el modo de siempre, de una sola ventana (también en el PC).
+Se juntan los ejercicios, el rating (se recalcula con los ejercicios de los dos, en orden de fecha), los errores para repasar (si dominas uno en un sitio, desaparece en los dos), velocidades, sesiones, partidas analizadas e informes, partidas privadas, medallas, tus notas de las fichas y tus equipos. Cada uno conserva sus ajustes (sprites, letra, fondo…). El puerto de la wifi (8766) sólo atiende la sincronización y sólo con el código; tras 8 códigos malos seguidos deja de atender a ese equipo 5 minutos.
 
 ## 4. Revisar la app (tú juzgas)
 
@@ -208,6 +244,13 @@ Para empezar: arriba, la app RooBot → **Doble pantalla** (en el menú, debajo 
 - **Octubre**: las revisiones anteriores al banco limpio (orientativa).
 
 Lo que revisas cuenta al momento en «Mi progreso → Estado de la app»; la prueba completa (rutina mensual, opción 4 y experimentos) vuelve a analizar todos los casos con el criterio de ese día. El reparto y las cuentas están en `vgclab/revision.py`.
+
+**Mis dudas (v64).** Tras cada ejercicio, el botón **«No me convence»** guarda la posición, tu jugada, la de la app y su veredicto (`logs\dudas.json`, también se sincroniza con la Thor). En «Revisar la app» salen primero tus dudas (pestaña **Mis dudas**; la otra, **Jugadores 1500+**, son los desacuerdos de siempre) y en Entrenamiento libre aparece un aviso cuando tienes alguna. Cada duda se vuelve a analizar **más a fondo**: el doble de sets posibles del rival y de tiradas, y las 4 mejores jugadas (más la tuya) mirando dos turnos; tarda más que un ejercicio normal (en el equipo de pruebas de 2 núcleos, entre 13 y 50 s). Ves lo que dijo la app entonces, lo que dice a un turno y lo que dice a dos, y decides: **Yo**, **La app**, **Las dos valen** o **No lo sé**. Si te das la razón (o valen las dos), el fallo sale de «Repasar errores»; el rating no cambia. Tus dudas juzgadas sirven para medir cualquier cambio futuro de la lógica.
+
+**Lo que se midió en la v64** (con tus 55 revisiones, mismas semillas en las dos versiones):
+- Mirar a dos turnos también la 4.ª mejor jugada y las 2 mejores jugadas de plan (en vez de sólo las 3 mejores): **ningún caso cambió** (errores falsos 10 de 52 y aciertos 1 de 3 en las dos), y tarda un 18 % más. No se activa (`ROOBOT_2T=4p` para probarlo).
+- Analizar la siguiente posición antes de abrirla: en un equipo de 2 núcleos la espera al confirmar **subió** (mediana de 0,3 s a 5–7 s) porque compite con tu corrección. Se descartó; la app ya deja lista la posición mientras piensas (unos 13 s en el PC; tú piensas una media de 29 s).
+- Los 10 errores falsos que quedan casi nunca son jugadas de plan: son **a qué rival atacar** o **qué ataque usar**. Ahí la app falla por cómo supone que jugará el rival (a quién protegerá o cambiará), no por mirar pocos turnos. Es lo siguiente a mejorar, y se medirá con casos nuevos (banco limpio de M-D y tus dudas), no con estos 55, para no ajustar la regla a los mismos casos.
 
 ## 5. Experimentos automáticos
 

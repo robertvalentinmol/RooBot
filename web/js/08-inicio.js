@@ -41,8 +41,26 @@ const PK = {
   'ini-sesion': ['infernape', '#ff8a3d'], 'ini-partidas': ['incineroar', '#e8473a'], 'lib-sesion': ['rayquaza-mega', '#3fc97a'],
   posiciones: ['rillaboom', '#4fd36a'], preview: ['milotic', '#ff8fb0'], repaso: ['gliscor', '#b07cff'], quiz: ['regieleki', '#ffd93b'],
   info: ['ninetales-alola', '#9fe3ff'], ajustes: ['metagross-mega', '#6fb6ff'],
+  // v59: el resto de pantallas
+  medallas: ['gholdengo', '#ffcb3d'], consulta: ['alakazam', '#f2b25a'], sync: ['rotom', '#ff9a4d'], fondos: ['togekiss', '#9fd6ff'],
+  replay: ['garchomp', '#6f8fff'], plan: ['dragonite', '#ffa95a'], progreso: ['charizard-mega-y', '#ff7a3d'], estado: ['magnezone', '#9fc4ff'],
+  sesion: ['rayquaza-mega', '#3fc97a'],
 };
-const pkImg = k => PK[k] ? `<img class="pk" src="${SD}home/menu-${PK[k][0]}.png" alt="" draggable="false" onerror="this.remove()">` : '';
+/* v59: en las pantallas con el título en la barra de arriba, su Pokémon asoma junto al botón */
+const TOP_PK = {replay: 'replay', plan: 'plan', progreso: 'progreso', estado: 'estado', revision: 'estado', sesion: 'sesion',
+  preview: 'preview', repaso: 'repaso', quiz: 'quiz'};
+function topPk(kind){
+  const box = document.getElementById('topPk'); if (!box) return;
+  const k = SESSION && SESSION.active ? 'sesion' : TOP_PK[kind] || (MODES[kind] ? 'posiciones' : null);
+  const n = k && PK[k] ? PK[k][0] : null;
+  if (box.dataset.pk === (n || '')) return;
+  box.dataset.pk = n || '';
+  box.style.setProperty('--c', n ? PK[k][1] : 'transparent');
+  box.innerHTML = n ? `<img src="${SD}home/menu-${n}.png" alt="" draggable="false" onerror="this.remove()">` : '';
+}
+// v59: la sombra va en el contenedor y el fundido de abajo en la imagen; si los dos van en la imagen, el fundido corta
+// la sombra por los bordes de su recuadro y se ve un cuadrado oscuro detrás del Pokémon
+const pkImg = k => PK[k] ? `<i class="pk"><img src="${SD}home/menu-${PK[k][0]}.png" alt="" draggable="false" onerror="this.parentNode.remove()"></i>` : '';
 const pkVar = k => PK[k] ? ` style="--c:${PK[k][1]}"` : '';
 /* el entrenamiento libre (v52): cuatro modos. «Posiciones» mezcla sola tu punto débil y tus amenazas. */
 const LIBRE = [
@@ -84,7 +102,7 @@ async function showHome(){
   const {h, w, ficha, equipo} = D;
   const rt = (h.rating || {}).general, pend = (h.repaso || {}).pendientes || 0, worst = w.peor, ra = h.racha || {};
   const hr = new Date().getHours(), saludo = hr < 6 ? 'Buenas noches' : hr < 14 ? 'Buenos días' : hr < 21 ? 'Buenas tardes' : 'Buenas noches';
-  const fecha = new Date().toLocaleDateString('es-ES', {weekday: 'long', day: 'numeric', month: 'long'});
+  const fecha = (f => f[0].toUpperCase() + f.slice(1))(new Date().toLocaleDateString('es-ES', {weekday: 'long', day: 'numeric', month: 'long'}));
   const tip = worst ? `Hoy toca <b>${esc(worst.label.toLowerCase())}</b>`
     : pend ? `Tienes <b>${pend} errores</b> por repasar`
     : (rt && rt.n < RATING_FIRME) ? `Te voy conociendo: <b>${rt.n || 0} de ${RATING_FIRME}</b> decisiones`
@@ -102,12 +120,13 @@ async function showHome(){
   const amz = ((ficha || {}).amenazas || []).slice(0, 4);
   const amenazas = amz.length ? amz.map(a => `<li><span class="hmon" data-mon="${esc(a.foe)}"></span><div><b>${esc(a.foe)}</b><small>${esc(a.move)} → ${esc(a.target)} · ${a.dmg} %</small></div></li>`).join('')
     : '<li class="vacio">Calcula la ficha para ver qué te castiga ▸</li>';
-  const errores = (h.errores || []).slice(0, 4).map(e => `<li><small>${esc(e.fecha)}${e.rival ? ' · ' + esc(e.rival) : ''}</small><span class="mal">✗ ${esc(e.eleccion)}</span><span class="bien">✓ ${esc(e.mejor)}</span></li>`).join('');
+  await especiesListas; await iconosListos;
+  const errores = (h.errores || []).slice(0, 4).map(e => `<li><small>${esc(e.fecha)}${e.rival ? ' · ' + esc(e.rival) : ''}</small><span class="mal">✗ ${jugadaHTML(e.eleccion)}</span><span class="bien">✓ ${jugadaHTML(e.mejor)}</span></li>`).join('');
   box.innerHTML = `
     ${SESSION && !SESSION.active && SESSION.report ? `<div class="hlast">${SESSION.report}</div>` : ''}
     <div class="pg inicio">
       <div class="pg-h"><div><small>${esc(fecha)}</small><h3>${saludo}</h3></div>
-        <div class="pg-tip"><img src="${ROO_IMG}" alt="">${tip}</div></div>
+        ${consejoHTML(w.consejo, tip)}</div>
       <div class="ini-acc">
         <button class="acc-ses con-pk"${pkVar('ini-sesion')} data-go="sesion">${ico('sesion')}<span><small>Sesión de hoy · 15 min</small><b>Entrenar ahora</b><em>${esc(sesionTxt(D))}</em></span>${pkImg('ini-sesion')}</button>
         <button class="acc-part con-pk"${pkVar('ini-partidas')} id="cicPartidas" data-go="replay">${ico('replay')}<span><small>Tus partidas</small><b id="cicPartB">…</b><em id="cicPartS">Buscando en Showdown</em></span>${pkImg('ini-partidas')}</button>
@@ -137,19 +156,33 @@ async function showHome(){
       </div>
     </div>`;
   for (const b of box.querySelectorAll('[data-go]')) b.onclick = () => goNav(b.dataset.go);
+  const bp = box.querySelector('[data-practica]'); if (bp) bp.onclick = () => practicarCat(bp.dataset.practica);
   countUp(box.querySelector('.ipn .cnt'), +(rt && rt.r));
-  pintarMons(box);
+  pintarMons(box); pintarIconos(box);
   cicloPartidas(pend);
   verSemana(false);
 }
+/* v58: el consejo del día (de tu punto débil, uno distinto cada día) con un botón para practicarlo */
+function consejoHTML(c, tipViejo){
+  if (!c || !c.texto) return `<div class="pg-tip"><img src="${ROO_IMG}" alt="">${tipViejo}</div>`;
+  return `<div class="consejo"><img src="${ROO_IMG}" alt=""><div class="cj-tx">
+      <small>Consejo del día${c.tema ? ` · <b>${esc(c.tema)}</b>${c.pct != null ? ` <em>${c.pct} %</em>` : ''}` : ''}</small>
+      <p>${esc(c.texto)}</p></div>
+    ${c.cat ? `<button class="btn sm cj-btn" data-practica="${esc(c.cat)}">${ic('diana')} Practicar</button>` : `<button class="btn sm cj-btn" data-go="sesion">Entrenar</button>`}</div>`;
+}
+let FOCO_FORZADO = null;
+function practicarCat(cat){
+  FOCO_FORZADO = cat; MEZCLA = false;
+  leaveHome(); $('#kind').value = 'focus'; newExercise();
+}
 /* los sprites pequeños de tu equipo */
 async function pintarMons(box){
-  for (const el of box.querySelectorAll('.hmon[data-mon]')) el.appendChild(iconImg(monFromName(el.dataset.mon)));
+  for (const el of box.querySelectorAll('.hmon[data-mon]')) el.innerHTML = pkIcon(el.dataset.mon);
   const cont = box.querySelector('#homeMons');
   if (!cont) return;
   try {
     const t = await api('/api/team?path=' + encodeURIComponent($('#team').value));
-    for (const n of t.pokemon || []) { const s = document.createElement('span'); s.className = 'hmon'; s.title = n; s.appendChild(iconImg(monFromName(n))); cont.appendChild(s); }
+    cont.innerHTML = (t.pokemon || []).map(n => `<span class="hmon">${pkIcon(n)}</span>`).join('');
   } catch(e){}
 }
 /* ---------------- entrenamiento libre (v52): la sesión y cuatro modos ---------------- */
@@ -162,8 +195,18 @@ async function showLibre(){
       <div class="pg-h"><div><small>Elige qué entrenar</small><h3>Entrenamiento libre</h3></div></div>
       <button class="acc-ses con-pk"${pkVar('lib-sesion')} data-go="sesion">${ico('sesion')}<span><small>Sesión de hoy · 15 min · la app elige</small><b>Entrenar ahora</b><em>${esc(sesionTxt(D))}</em></span>${pkImg('lib-sesion')}</button>
       <div class="lib4">${LIBRE.map(m => `<button class="lt con-pk"${pkVar(m.k)} data-go="${m.k}">${ico(m.k)}<span><b>${m.t}</b><small>${m.d}</small><em>${libreStat(m.k, D)}</em></span>${pkImg(m.k)}</button>`).join('')}</div>
+      <div class="lib-dudas" hidden></div>
     </div>`;
   for (const b of box.querySelectorAll('[data-go]')) b.onclick = () => goNav(b.dataset.go);
+  // v64: si marcaste algún veredicto con «No me convence», un aviso para revisarlo a fondo
+  try {
+    const st = await api('/api/dudas'), el = box.querySelector('.lib-dudas');
+    if (st.pendientes && el) {
+      el.innerHTML = `<button class="btn ghost">${ic('duda')} Tienes <b>${st.pendientes}</b> ${st.pendientes === 1 ? 'duda' : 'dudas'} por revisar a fondo · Mis dudas ▸</button>`;
+      el.hidden = false;
+      el.querySelector('button').onclick = () => { REV_FUENTE = 'dudas'; goNav('revision'); };
+    }
+  } catch(e){}
 }
 /* paso 1 del ciclo: tus partidas nuevas de Showdown (se buscan aparte para no frenar la portada) */
 async function cicloPartidas(pend){
@@ -186,7 +229,8 @@ async function cicloPartidas(pend){
 let FOCUS = null;
 try { FOCUS = localStorage.getItem('vgclab.focus') || null; } catch(e){}
 /* v54: los puntos débiles, más visual: un anillo por tipo de decisión, de peor a mejor */
-const WK_ICO = {protect: '🛡', fakeout: '👏', target: '🎯', mega: '✦', switch: '⇄', speedctrl: '💨', support: '🤝', priority: '⚡', attack: '⚔'};
+// v55: cada tipo de decisión con un objeto oficial que lo representa (sin emojis)
+const WK_IT = {protect: 'banda', fakeout: 'kingsrock', target: 'scope', mega: 'mega', switch: 'eject', speedctrl: 'room', support: 'pantallas', priority: 'quickclaw', attack: 'muscle'};
 function weakVisual(w){
   const min = w.minimo || 10;
   const cats = w.categorias.slice().sort((a, b) => {
@@ -199,21 +243,21 @@ function weakVisual(w){
     const tr = c.reciente !== null && c.pct !== null && c.n >= 15 ? (c.reciente > c.pct + 4 ? '<em class="up">↗ mejorando</em>' : c.reciente < c.pct - 4 ? '<em class="down">↘ empeorando</em>' : '') : '';
     const peor = w.peor && w.peor.cat === c.cat;
     return `<div class="wkc${peor ? ' peor' : ''}${firme ? '' : ' poco'}" title="${c.n} situaciones · ${c.errores} fallos${c.rango ? ` · de verdad entre ${c.rango[0]} y ${c.rango[1]} %` : ''}">
-      ${peor ? '<span class="wk-tag">🎯 Punto débil</span>' : ''}
+      ${peor ? '<span class="wk-tag">Punto débil</span>' : ''}
       <svg viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="${R}" class="bg"/>
         <circle cx="38" cy="38" r="${R}" class="fg" style="stroke:${col};stroke-dasharray:${(L * v / 100).toFixed(1)} ${L.toFixed(1)}"/></svg>
       <span class="wk-n" style="color:${col}">${c.pct === null ? '–' : c.pct}<small>${c.pct === null ? '' : '%'}</small></span>
-      <span class="wk-i">${WK_ICO[c.cat] || '•'}</span>
+      <span class="wk-i">${it(WK_IT[c.cat])}</span>
       <b>${esc(c.label)}</b><small>${firme ? `${c.n} situaciones` : c.n ? `pocos datos (${c.n}/${min})` : 'sin datos aún'}</small>${tr}
     </div>`;
   };
-  const rec = w.peor ? `<div class="wk-rec">🎯 Donde más fallas: <b>${esc(w.peor.label)}</b> · aciertas el ${w.peor.pct} %${w.peor.rango ? ` (de verdad entre el ${w.peor.rango[0]} y el ${w.peor.rango[1]} %)` : ''}. La sesión de hoy lo entrena.</div>`
+  const rec = w.peor ? `<div class="wk-rec">${ic('diana')} Donde más fallas: <b>${esc(w.peor.label)}</b> · aciertas el ${w.peor.pct} %${w.peor.rango ? ` (de verdad entre el ${w.peor.rango[0]} y el ${w.peor.rango[1]} %)` : ''}. La sesión de hoy lo entrena.</div>`
     : `<div class="wk-rec">Aún hay pocos datos: con ${min} decisiones de un tipo te diré si es tu punto débil.</div>`;
-  return rec + `<div class="wk-grid">${cats.map(anillo).join('')}</div>`;
+  return rec + `<div class="wk-grid" style="--cols:${cats.length % 3 === 0 || cats.length > 6 ? 3 : cats.length % 2 === 0 ? 2 : 3}">${cats.map(anillo).join('')}</div>`;
 }
 function weakHTML(w){
   let h = '';
-    if (w.peor) h += `<div class="wk-rec">🎯 Donde más fallas: <b>${esc(w.peor.label)}</b> (aciertas el ${w.peor.pct} %${w.peor.rango ? `, de verdad entre el ${w.peor.rango[0]} y el ${w.peor.rango[1]} %` : ''}). La sesión de hoy lo entrena.</div>`;
+    if (w.peor) h += `<div class="wk-rec">${ic('diana')} Donde más fallas: <b>${esc(w.peor.label)}</b> (aciertas el ${w.peor.pct} %${w.peor.rango ? `, de verdad entre el ${w.peor.rango[0]} y el ${w.peor.rango[1]} %` : ''}). La sesión de hoy lo entrena.</div>`;
     else h += `<div class="wk-rec">Aún hay pocos datos: con ${w.minimo || 10} decisiones de un tipo te diré si es tu punto débil.</div>`;
     const cats = w.categorias.slice().sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101));
     cats.forEach((c, i) => {
@@ -242,18 +286,29 @@ async function showAjustes(){
       <div class="pg-h con-pk cab"${pkVar('ajustes')}><div><small>Se guardan en tu PC</small><h3>Ajustes</h3></div><span id="ajState2" class="aj-ok"></span>${pkImg('ajustes')}</div>
       <div class="aj-cols">
         <div class="aj-col">
-          <section class="tile"><h4>Sprites</h4><div class="aj-ops">${op('animados', 'Animados 3D', 'Se mueven · algo pixelados')}${op('home', 'HOME', 'Nítidos · sin animación')}</div></section>
+          <section class="tile"><h4>Sprites</h4><div class="aj-ops">${op('animados', 'Animados 3D', 'Se mueven · algo pixelados')}${op('home', 'HOME', 'Nítidos · sin animación')}</div>
+            <div class="aj-letra aj-tam"><span><b>Pokémon en combate</b><small>Tamaño en el campo</small></span>
+              <div class="seg">${[['1', 'Normal'], ['1.2', 'Grande'], ['1.4', 'Muy grande']].map(([v, t]) => `<button data-tampk="${v}" class="${String(AJ.tamPk || 1) === v ? 'on' : ''}">${t}</button>`).join('')}</div></div></section>
           <section class="tile aj-fondo"><h4>Fondo del combate</h4>
             <button class="fd-act" id="ajFondo"><span class="fd-mini" style="${AJ.fondo && AJ.fondo !== 'vector' ? `background-image:url(${SD}fondos/${AJ.fondo})` : 'background-image:url(/img/fondo-campo.svg)'}"></span>
               <span><b id="ajFondoN">…</b><small>Elegir entre 20 fondos ▸</small></span></button></section>
         </div>
-        <section class="tile"><h4>Partida</h4>
+        <section class="tile aj-acc"><h4>Accesibilidad</h4>
           <div class="aj-letra"><span><b>Tamaño de letra</b><small>Toda la app</small></span>
             <div class="seg">${[['1', 'Normal'], ['1.1', 'Grande'], ['1.2', 'Muy grande']].map(([v, t]) => `<button data-letra="${v}" class="${String(AJ.letra || 1) === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
-          ${sw(`<input type="checkbox" id="ajAnim"${AJ.animaciones !== false ? ' checked' : ''}>`, 'Animaciones del combate', 'Ataques, golpes y escudos')}
-          ${sw(`<input type="checkbox" id="ajReloj2"${AJ.reloj ? ' checked' : ''}>`, 'Reloj de torneo', '45 s por turno · 90 s el team preview')}
+          <div class="ac-grid">
+            ${[['animaciones', 'Animaciones', 'Ataques, golpes, escudos y entradas', 'anima'], ...ACCES].map(([k, t, d, i]) => {
+              const on = k === 'animaciones' ? AJ.animaciones !== false : !!AJ[k];
+              return `<button class="ac-t${on ? ' on' : ''}" data-acc="${k}" aria-pressed="${on}" title="${esc(d)}"><span class="ac-i">${ic(i)}</span><span><b>${t}</b><small>${d}</small></span><i class="ac-sw"></i></button>`;
+            }).join('')}
+          </div>
+        </section>
+        <section class="tile"><h4>Partida</h4>
+          ${sw(`<input type="checkbox" id="ajMando"${AJ.mandoAB ? ' checked' : ''}>`, 'Mando: cambiar A y B', 'Si A te lleva atrás en vez de pulsar')}
           <label class="aj-f"><b>Usuario de Showdown</b><input id="ajUser2" value="${esc((AJ.showdown || []).join(', '))}" placeholder="tu usuario (varios, con comas)"></label>
           <div class="aj-pie"><button class="btn primary" id="ajSave2">Guardar</button><a href="#" id="ajEstado">Estado de la app (técnico) ▸</a></div>
+          <button class="fd-act aj-sync" id="ajSync"><span class="sy-ico">${ic('sync')}</span><span><b id="ajSyncN">…</b><small>Sincronizar PC ↔ Thor ▸</small></span></button>
+          <button class="fd-act aj-sync aj-off" id="ajOff" title="Baja de una vez todas las imágenes que la app puede necesitar (y, en la Thor, copia las del PC por la wifi)"><span class="sy-ico">${ic('descarga')}</span><span><b id="ajOffN">Mirando qué falta…</b><small id="ajOffS">Preparar para jugar sin internet ▸</small></span></button>
         </section>
       </div>
     </div>`;
@@ -268,10 +323,9 @@ async function showAjustes(){
   };
   const guardar = async () => {
     try {
-      AJ = Object.assign(AJ, await api('/api/ajustes', {showdown: $('#ajUser2').value, reloj: $('#ajReloj2').checked, animaciones: $('#ajAnim').checked}));
-      document.body.classList.toggle('sin-anim', AJ.animaciones === false);
+      AJ = Object.assign(AJ, await api('/api/ajustes', {showdown: $('#ajUser2').value, mandoAB: $('#ajMando').checked}));
       ok('✓ Guardado');
-    } catch(e){ ok('⚠ ' + e.message); }
+    } catch(e){ ok('Error: ' + e.message); }
   };
   $('#ajSave2').onclick = guardar;
   for (const b of box.querySelectorAll('[data-letra]')) b.onclick = async () => {
@@ -279,10 +333,47 @@ async function showAjustes(){
     for (const x of box.querySelectorAll('[data-letra]')) x.classList.toggle('on', x === b);
     aplicarLetra(); ok('✓ Letra: ' + b.textContent.toLowerCase());
   };
-  $('#ajAnim').onchange = guardar; $('#ajReloj2').onchange = guardar;
+  for (const b of box.querySelectorAll('[data-tampk]')) b.onclick = async () => {
+    try { AJ = Object.assign(AJ, await api('/api/ajustes', {tamPk: +b.dataset.tampk})); } catch(e){ return; }
+    for (const x of box.querySelectorAll('[data-tampk]')) x.classList.toggle('on', x === b);
+    aplicarTamPk(); ok('✓ Pokémon: ' + b.textContent.toLowerCase());
+  };
+  $('#ajMando').onchange = guardar;
+  for (const b of box.querySelectorAll('[data-acc]')) b.onclick = async () => {
+    const k = b.dataset.acc, nuevo = !b.classList.contains('on');
+    try { AJ = Object.assign(AJ, await api('/api/ajustes', {[k]: nuevo})); } catch(e){ ok('Error: ' + e.message); return; }
+    b.classList.toggle('on', nuevo); b.setAttribute('aria-pressed', String(nuevo));
+    document.body.classList.toggle('sin-anim', AJ.animaciones === false);
+    aplicarAcces();
+    ok(`✓ ${b.querySelector('b').textContent}: ${nuevo ? 'sí' : 'no'}`);
+  };
   $('#ajEstado').onclick = ev => { ev.preventDefault(); goNav('estado'); };
   $('#ajFondo').onclick = () => goNav('fondos');
+  $('#ajSync').onclick = () => goNav('sync');
+  $('#ajOff').onclick = async () => { try { pintaOff(await api('/api/offline/preparar', {})); } catch(e){ ok('Error: ' + e.message); } sigueOff(); };
+  api('/api/offline').then(o => { pintaOff(o); if (o.activo) sigueOff(); }).catch(() => {});
+  api('/api/sync').then(S => { const e = $('#ajSyncN'); if (e) e.textContent = syncLinea(S); }).catch(() => {});
   nombreFondo(AJ.fondo).then(n => { const e = $('#ajFondoN'); if (e) e.textContent = n; });
+}
+/* v61: preparar para usar sin internet (imágenes de todos los equipos, fondos e iconos; en la Thor, copiadas del PC) */
+let OFFPOLL = null;
+function pintaOff(o){
+  const b = $('#ajOffN'), sm = $('#ajOffS'); if (!b || !o) return;
+  if (o.activo) {
+    b.textContent = `${o.fase}… ${o.total ? Math.round(100 * o.hechos / o.total) : 0} %`;
+    sm.textContent = o.total ? `${o.hechos} de ${o.total}${o.del_pc ? ` · ${o.del_pc} del PC` : ''}` : 'Un momento';
+  } else if (o.fallo && o.faltan) { b.textContent = `Faltan ${o.faltan} imágenes`; sm.textContent = o.fallo; }
+  else if (o.faltan === 0) { b.textContent = 'Lista para jugar sin internet'; sm.textContent = `${o.mb} MB de imágenes guardadas`; }
+  else if (o.faltan != null) { b.textContent = `Faltan ${o.faltan} imágenes`; sm.textContent = `Preparar para jugar sin internet${o.pc ? ' (primero las copia del PC)' : ''} ▸`; }
+  else { b.textContent = 'Sin conexión'; sm.textContent = 'Preparar para jugar sin internet ▸'; }
+  $('#ajOff').classList.toggle('on', !!o.activo);
+}
+function sigueOff(){
+  clearTimeout(OFFPOLL);
+  OFFPOLL = setTimeout(async () => {
+    if (!$('#ajOff')) return;
+    try { const o = await api('/api/offline'); pintaOff(o); if (o.activo) sigueOff(); } catch(e){ sigueOff(); }
+  }, 1000);
 }
 /* ---------------- fondo del combate (v54): galería para elegirlo ---------------- */
 let FONDOS = null;
@@ -301,8 +392,8 @@ async function showFondos(){
   const op = (id, nombre, url) => `<button class="fd${(AJ.fondo || 'vector') === id ? ' on' : ''}" data-f="${id}"><span style="background-image:url(${url})"></span><b>${esc(nombre)}</b></button>`;
   box.innerHTML = `
     <div class="pg fondos">
-      <div class="pg-h"><div><small>Los oficiales son los de los juegos de 3DS (los usa Showdown); se descargan la primera vez</small><h3>Fondo del combate</h3></div>
-        <div class="fd-pie"><span id="fdOk" class="aj-ok"></span><button class="btn" id="fdVolver">◂ Ajustes</button><button class="btn primary" id="fdProbar">Probar en un combate ▸</button></div></div>
+      <div class="pg-h con-pk cab cab2"${pkVar('fondos')}><div><small>Los oficiales son los de los juegos de 3DS (los usa Showdown); se descargan la primera vez</small><h3>Fondo del combate</h3></div>
+        <div class="fd-pie"><span id="fdOk" class="aj-ok"></span><button class="btn" id="fdVolver">◂ Ajustes</button><button class="btn primary" id="fdProbar">Probar en un combate ▸</button></div>${pkImg('fondos')}</div>
       <div class="fd-grid">${op('vector', 'RooBot (dibujado)', '/img/fondo-campo.svg')}${lista.map(f => op(f.id, f.nombre, `${SD}fondos/${f.id}`)).join('')}</div>
     </div>`;
   for (const b of box.querySelectorAll('[data-f]')) b.onclick = async () => {
@@ -318,6 +409,7 @@ async function showFondos(){
   }
   $('#fdVolver').onclick = () => goNav('ajustes');
   $('#fdProbar').onclick = () => goNav('posiciones');
+  const fg = box.querySelector('.fd-grid'); if (fg) { fg.style.maxHeight = 'none'; requestAnimationFrame(() => encajar(fg, 150)); }
 }
 /* ---------------- Información (v52): cómo funciona y cómo usarla ---------------- */
 const INFO = [
@@ -330,7 +422,7 @@ const INFO = [
   {k: 'posiciones', t: 'Posiciones', h: `
     <p class="lead">Una situación de combate en la que equivocarse cuesta. Eliges qué hace cada uno de tus Pokémon.</p>
     <ul><li>El rival es un equipo real del metajuego; de él sólo ves su hoja, como en torneo.</li>
-      <li>A veces la posición es de <b>tu punto débil</b> (🎯) o <b>contra tus amenazas</b> (🛡).</li>
+      <li>A veces la posición es de <b>tu punto débil</b> o <b>contra tus amenazas</b> (lo pone encima del campo).</li>
       <li>Al confirmar ves el turno jugado y el <b>por qué</b> en 3 líneas.</li></ul>`},
   {k: 'veredicto', t: 'Veredictos', h: `
     <p class="lead">Cómo juzga la app tu jugada.</p>
@@ -366,8 +458,8 @@ const INFO = [
     <ul><li><b>Repasar errores</b>: vuelven a los 1, 3, 7 y 21 días; tras acertarlos 4 veces, dominados.</li>
       <li><b>Velocidades y daños</b>: preguntas rápidas con tu equipo; las que falles vuelven.</li>
       <li><b>Mi equipo</b>: añade el tuyo por pokepaste; su ficha muestra amenazas, leads y la hoja para el torneo.</li>
-      <li><b>Reloj de torneo</b>: 45 s por turno y 90 s en el team preview (se apaga en Ajustes).</li>
-      <li><b>Doble pantalla</b> (AYN Thor): el campo arriba y los controles abajo.</li></ul>`},
+      <li><b>Sincronizar PC ↔ Thor</b> (Ajustes): por la wifi de casa. En el PC activa «Recibir»; en la Thor busca el PC, pon el código y listo. Después se sincroniza sola al abrir la app y cada 10 minutos.</li>
+      <li><b>Con mando o flechas</b>: cruceta o joystick para moverte, A para pulsar, B para volver, L/R para cambiar de sección, Start para la sesión de hoy. Si A y B van al revés, cámbialos en Ajustes.</li></ul>`},
 ];
 function showInfo(tema){
   const box = enterPage('info');
@@ -387,20 +479,34 @@ function showInfo(tema){
 const MED_IMG = n => `/img/medallas/medalla-${String(n).padStart(2, '0')}.png`;
 async function showMedallas(){
   const box = enterPage('medallas');
-  let L; try { L = await api('/api/logros'); } catch(e){ box.innerHTML = `<div class="rv bad">⚠ ${esc(e.message)}</div>`; return; }
+  let L; try { L = await api('/api/logros'); } catch(e){ box.innerHTML = `<div class="rv bad">${ic('alerta')} ${esc(e.message)}</div>`; return; }
   if (!$('.nav[data-kind="medallas"].on')) return;
   marcarMedallas(L);
-  const med = x => `<div class="med${x.ok ? ' ok' : ''}" tabindex="0" title="${esc(x.titulo)} · ${esc(x.desc)}${x.ok ? ` · conseguida el ${esc(x.fecha || '')}` : ` · llevas ${x.valor} de ${x.umbral}`}">
-      <img src="${MED_IMG(x.medalla)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('i'),{className:'sinimg'}))">
-      ${x.ok ? '' : `<span class="pr"><i style="width:${x.pct}%"></i></span>`}<small>${esc(x.titulo)}</small></div>`;
+  const R = 34, LR = 2 * Math.PI * R;
+  const med = x => `<div class="med${x.ok ? ' ok' : ''}" tabindex="0" data-id="${esc(x.id)}">
+      <span class="med-c"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="${R}" class="bg"/>${x.ok ? '' : `<circle cx="40" cy="40" r="${R}" class="fg" style="stroke-dasharray:${(LR * x.pct / 100).toFixed(1)} ${LR.toFixed(1)}"/>`}</svg>
+      <img src="${MED_IMG(x.medalla)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('i'),{className:'sinimg'}))"></span>
+      <small>${esc(x.titulo)}</small>${x.ok ? '' : `<em>${x.pct} %</em>`}</div>`;
   box.innerHTML = `
     <div class="pg medallas">
-      <div class="pg-h"><div><small>Cada logro es una medalla de gimnasio</small><h3>Medallas <span class="med-tot">${L.hechos} / ${L.total}</span></h3></div>
-        <button class="btn" id="medSemana">Resumen de la semana ▸</button></div>
+      <div class="pg-h con-pk cab cab2"${pkVar('medallas')}><div><small>Cada logro es una medalla de gimnasio</small><h3>Medallas <span class="med-tot">${L.hechos} / ${L.total}</span></h3></div>
+        <button class="btn" id="medSemana">Resumen de la semana ▸</button>${pkImg('medallas')}</div>
       <div class="med-regs">${L.regiones.map(r => `<section class="tile med-reg"><h4>${esc(r.nombre)} <span>${esc(r.desc)} · ${r.hechos}/${r.total}</span></h4>
         <div class="med-fila">${L.logros.filter(x => x.region === r.id).map(med).join('')}</div></section>`).join('')}</div>
     </div>`;
   $('#medSemana').onclick = () => verSemana(true);
+  const mr = box.querySelector('.med-regs'); if (mr) requestAnimationFrame(() => encajar(mr, 150));
+  // al pasar el ratón (o con el foco): qué hay que hacer para conseguirla y cuánto llevas
+  for (const el of box.querySelectorAll('.med[data-id]')) {
+    const x = L.logros.find(y => y.id === el.dataset.id); if (!x) continue;
+    const reg = (L.regiones.find(r => r.id === x.region) || {}).nombre || '';
+    const html = `<div class="med-tip${x.ok ? ' ok' : ''}"><img src="${MED_IMG(x.medalla)}" alt="" onerror="this.remove()"><div>
+      <small>${esc(reg)} · ${x.ok ? 'conseguida' + (x.fecha ? ' el ' + esc(new Date(x.fecha + 'T12:00').toLocaleDateString('es-ES', {day: 'numeric', month: 'long'})) : '') : 'por conseguir'}</small>
+      <b>${esc(x.titulo)}</b><p>${x.ok ? '' : 'Para conseguirla: '}${esc(x.desc)}.</p>
+      <div class="mt-bar"><i style="width:${x.pct}%"></i></div><span class="mt-n"><b>${Math.min(x.valor, x.umbral)}</b> / ${x.umbral}${x.ok ? '' : ` · te faltan ${x.umbral - x.valor}`}</span></div></div>`;
+    el.onmouseenter = el.onfocus = () => tipEncima(el, html);
+    el.onmouseleave = el.onblur = hideTip;
+  }
 }
 function marcarMedallas(L){
   const c = $('#medCnt'); if (!c) return;
@@ -439,8 +545,8 @@ async function verSemana(forzar){
       <div><b>${S.dias}</b><span>${S.dias === 1 ? 'día' : 'días'} entrenando</span></div>
       <div><b>${S.acierto ?? '–'}${S.acierto != null ? ' %' : ''}</b><span>aciertos ${flecha(S.acierto, S.aciertoAntes)}</span></div>
       <div><b class="${dr > 0 ? 'up' : dr < 0 ? 'down' : ''}">${dr == null ? '–' : (dr > 0 ? '+' : '') + dr}</b><span>rating${S.ratingFin ? ` · ${S.ratingFin}` : ''}</span></div></div>
-      ${S.mejor ? `<p>💪 Lo mejor: <b>${esc(S.mejor.nombre.toLowerCase())}</b>, ${S.mejor.pct} % de aciertos${S.mejor.antes != null ? ` (antes ${S.mejor.antes} %)` : ''}.</p>` : ''}
-      ${S.peor ? `<p>🎯 A mejorar: <b>${esc(S.peor.nombre.toLowerCase())}</b>, ${S.peor.pct} % de aciertos. Esta semana la sesión te pondrá más de eso.</p>` : ''}
+      ${S.mejor ? `<p class="sem-l bien">${ic('sube')} Lo mejor: <b>${esc(S.mejor.nombre.toLowerCase())}</b>, ${S.mejor.pct} % de aciertos${S.mejor.antes != null ? ` (antes ${S.mejor.antes} %)` : ''}.</p>` : ''}
+      ${S.peor ? `<p class="sem-l mal">${ic('diana')} A mejorar: <b>${esc(S.peor.nombre.toLowerCase())}</b>, ${S.peor.pct} % de aciertos. Esta semana la sesión te pondrá más de eso.</p>` : ''}
       ${S.medallas.length ? `<div class="sem-med">${S.medallas.map(x => `<span><img src="${MED_IMG(x.medalla)}" alt="" onerror="this.remove()">${esc(x.titulo)}</span>`).join('')}</div>` : ''}`
       : '<p>La semana pasada no hiciste ejercicios. Una sesión corta al día rinde más que una larga de vez en cuando.</p>'}
     <div class="sem-pie"><button class="btn primary">Vamos ▸</button></div></div>`;
@@ -449,4 +555,66 @@ async function verSemana(forzar){
   m.querySelector('.sem-x').onclick = cerrar; m.querySelector('.sem-pie .btn').onclick = cerrar;
   addEventListener('keydown', function esc_(e){ if (e.key === 'Escape') { cerrar(); removeEventListener('keydown', esc_); } });
   document.body.appendChild(m);
+}
+
+/* ---------------- sincronizar PC ↔ Thor por la wifi de casa (v55) ---------------- */
+function syncCuando(t){
+  const m = Math.round((Date.now() / 1000 - t) / 60);
+  return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`;
+}
+function syncLinea(S){
+  if (S.ultima) return `Última: ${syncCuando(S.ultima.t)}`;
+  if (S.recibiendo) return 'Recibiendo en la wifi';
+  if (S.destino) return `Con ${S.destino_nombre || S.destino}`;
+  return 'Sin configurar';
+}
+async function showSync(){
+  const box = enterPage('ajustes');
+  let S; try { S = await api('/api/sync'); } catch(e){ box.innerHTML = `<div class="rv bad">${ic('alerta')} ${esc(e.message)}</div>`; return; }
+  const pinta = () => {
+    const ult = S.ultima ? `<div class="sy-ult">${ic('dos')} Última sincronización ${syncCuando(S.ultima.t)}${S.ultima.con || S.ultima.desde ? ` con <b>${esc(S.ultima.con || S.ultima.desde)}</b>` : ''}: ${S.ultima.ejercicios} ejercicios, ${S.ultima.errores} errores por repasar y ${S.ultima.partidas} partidas en total.</div>` : '';
+    box.innerHTML = `<div class="pg ajustes sync">
+      <div class="pg-h con-pk cab cab2"${pkVar('sync')}><div><small>Por la wifi de casa, sin internet ni cuentas</small><h3>Sincronizar PC ↔ Thor</h3></div><button class="btn" id="syVolver">◂ Ajustes</button>${pkImg('sync')}</div>
+      ${ult}${S.error ? `<div class="rv bad">${ic('alerta')} ${esc(S.error)}</div>` : ''}
+      <div class="aj-cols">
+        <section class="tile"><h4>Este RooBot recibe <small>(el PC)</small></h4>
+          <label class="aj-sw"><span><b>Recibir de la Thor</b><small>Abre el puerto ${S.puerto} sólo en tu red de casa, con código</small></span><input type="checkbox" id="syRec"${S.recibir ? ' checked' : ''}><i></i></label>
+          ${S.recibir ? (S.recibiendo ? `<div class="sy-cod"><small>En la Thor, busca este PC o escribe:</small><div><span>IP</span><b>${esc((S.ips || [])[0] || '¿?')}</b></div><div><span>Código</span><b class="big">${esc(S.codigo)}</b></div>
+              <button class="lnk" id="syNuevo">Cambiar el código</button></div>
+              <p class="sy-nota">La primera vez, Windows puede preguntar si Python puede usar la red: acepta en <b>redes privadas</b>.</p>`
+            : `<div class="rv bad">${ic('alerta')} ${esc(S.error_recibir || 'No pude empezar a recibir')}</div>`) : '<p class="sy-nota">Actívalo en el PC. La Thor le mandará su progreso y se llevará el del PC: los dos quedan igual.</p>'}
+        </section>
+        <section class="tile"><h4>Este RooBot envía <small>(la Thor)</small></h4>
+          <div class="sy-dest">${S.destino ? `<div class="sy-con">${ic('sync')}<span><b>${esc(S.destino_nombre || S.destino)}</b><small>${esc(S.destino)}${S.tiene_codigo ? ' · código guardado' : ' · falta el código'}</small></span></div>` : '<p class="sy-nota">Elige el PC: búscalo en la wifi o escribe su IP.</p>'}</div>
+          <div class="row"><button class="btn" id="syBuscar">${ic('sync')} Buscar en la wifi</button><span id="syEnc" class="sy-enc"></span></div>
+          <div class="sy-form"><label>IP del PC<input id="syIp" placeholder="192.168.1.23" value="${esc(S.destino || '')}" inputmode="decimal"></label>
+            <label>Código<input id="syCod" placeholder="6 cifras" inputmode="numeric" maxlength="6"></label></div>
+          <label class="aj-sw"><span><b>Sincronizar sola</b><small>Al abrir la app y cada 10 minutos, si el PC está</small></span><input type="checkbox" id="syAuto"${S.auto ? ' checked' : ''}><i></i></label>
+          <div class="row"><button class="btn primary" id="syAhora">Sincronizar ahora</button><span id="syEst" class="aj-ok"></span></div>
+        </section>
+      </div></div>`;
+    $('#syVolver').onclick = () => goNav('ajustes');
+    $('#syRec').onchange = async e => { S = await api('/api/sync/ajustes', {recibir: e.target.checked}); pinta(); };
+    const nv = $('#syNuevo'); if (nv) nv.onclick = async () => { S = await api('/api/sync/ajustes', {nuevo_codigo: true}); pinta(); };
+    $('#syAuto').onchange = async e => { S = await api('/api/sync/ajustes', {auto: e.target.checked}); };
+    $('#syBuscar').onclick = async () => {
+      const enc = $('#syEnc'); enc.innerHTML = '<span class="spin" style="display:inline-block"></span> Buscando…';
+      try {
+        const r = await api('/api/sync/buscar');
+        enc.innerHTML = r.encontrados.length ? r.encontrados.map(x => `<button class="btn sm" data-ip="${esc(x.ip)}" data-n="${esc(x.nombre)}">${esc(x.nombre)} · ${esc(x.ip)}</button>`).join('')
+          : 'No encuentro ninguno: ¿está «Recibir» activado en el PC? Si no, escribe su IP.';
+        for (const b of enc.querySelectorAll('[data-ip]')) b.onclick = () => { $('#syIp').value = b.dataset.ip; $('#syIp').dataset.n = b.dataset.n; $('#syCod').focus(); };
+      } catch(e){ enc.textContent = e.message; }
+    };
+    $('#syAhora').onclick = async () => {
+      const est = $('#syEst'), ip = $('#syIp').value.trim(), cod = $('#syCod').value.trim();
+      try {
+        if (ip && (ip !== S.destino || cod)) S = await api('/api/sync/ajustes', Object.assign({destino: ip, destino_nombre: $('#syIp').dataset.n || ''}, cod ? {codigo_destino: cod} : {}));
+        est.textContent = 'Sincronizando…'; est.classList.add('show');
+        S = await api('/api/sync/ahora', {});
+        pinta(); loadHistory();
+      } catch(e){ S.error = e.message; pinta(); }
+    };
+  };
+  pinta();
 }

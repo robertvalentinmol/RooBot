@@ -57,7 +57,7 @@ function addTeamForm(f){
 async function init(){
   try { AJ = Object.assign(AJ, await api('/api/ajustes')); } catch(e){}
   document.body.classList.toggle('sin-anim', AJ.animaciones === false);
-  aplicarFondo(); aplicarLetra();
+  aplicarFondo(); aplicarLetra(); aplicarTamPk(); aplicarAcces();
   const {teams} = await api('/api/teams');
   const mine = $('#team'), riv = $('#rival');
   const saved = (()=>{ try { return localStorage.getItem('vgclab.team'); } catch(e){ return null; } })();
@@ -110,7 +110,7 @@ async function init(){
 fitStage();
 // la ventana de arriba del modo doble pantalla sólo muestra el campo: no arranca la app
 if (!document.documentElement.classList.contains('pantalla-arriba'))
-  init().catch(e => setStatus('⚠ No puedo hablar con el servidor de la app: '+esc(e.message)));
+  init().catch(e => setStatus(ic('alerta') + ' No puedo hablar con el servidor de la app: '+esc(e.message)));
 
 /* v54: plegar el menú lateral (se recuerda en este navegador) */
 (function(){
@@ -148,4 +148,42 @@ const HIST = {on: false};
     b.title = on ? 'Salir de pantalla completa (Esc)' : 'Pantalla completa (F11)'; b.querySelector('span').textContent = on ? 'Salir de pantalla completa' : 'Pantalla completa'; };
   b.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); };
   document.addEventListener('fullscreenchange', marca);
+})();
+
+/* v56: el registro, plegado por defecto; se abre si lo pulsas (y se recuerda). Dentro, su propia barra para bajar. */
+(function(){
+  const b = $('#regToggle'), sp = $('#sidepanel'); if (!b || !sp) return;
+  const pon = on => { sp.classList.toggle('reg-abierto', on); b.setAttribute('aria-expanded', on ? 'true' : 'false');
+    try { localStorage.setItem('roobot.registro', on ? '1' : '0'); } catch(e){} };
+  let ini = false; try { ini = localStorage.getItem('roobot.registro') === '1'; } catch(e){}
+  pon(ini);
+  b.onclick = () => { pon(!sp.classList.contains('reg-abierto')); if (sp.classList.contains('reg-abierto')) { const L = $('#log'); L.scrollTop = L.scrollHeight; } };
+  // cuántos turnos hay, para que se sepa que hay algo sin abrirlo
+  new MutationObserver(() => { const n = $('#log').querySelectorAll('p.turn').length; $('#regN').textContent = n ? `${n} ${n === 1 ? 'turno' : 'turnos'}` : ''; })
+    .observe($('#log'), {childList: true});
+})();
+/* v56: el menú lateral se ensancha o estrecha arrastrando su borde (doble clic: tamaño normal). Se recuerda. */
+(function(){
+  const d = $('#railDrag'); if (!d) return;
+  const root = document.documentElement, MIN = 170, MAX = 380, NORMAL = 236;
+  const pon = w => {
+    if (w == null) { root.style.removeProperty('--rail'); return; }
+    if (w < 120) { root.classList.add('rail-mini'); root.style.removeProperty('--rail'); }
+    else { root.classList.remove('rail-mini'); root.style.setProperty('--rail', Math.max(MIN, Math.min(MAX, w)) + 'px'); }
+    dispatchEvent(new Event('resize'));
+  };
+  let guardado = null; try { guardado = localStorage.getItem('roobot.railW'); } catch(e){}
+  if (guardado && !root.classList.contains('rail-mini')) pon(+guardado);
+  d.addEventListener('pointerdown', e => {
+    e.preventDefault(); d.setPointerCapture(e.pointerId); root.classList.add('arrastrando');
+    const z = typeof ZOOM === 'function' ? ZOOM() : 1;
+    const mover = ev => pon(ev.clientX / z);
+    const soltar = ev => {
+      d.removeEventListener('pointermove', mover); d.removeEventListener('pointerup', soltar); root.classList.remove('arrastrando');
+      const w = ev.clientX / z;
+      try { localStorage.setItem('roobot.railW', w < 120 ? '' : String(Math.round(Math.max(MIN, Math.min(MAX, w))))); localStorage.setItem('roobot.railMini', w < 120 ? '1' : '0'); } catch(e){}
+    };
+    d.addEventListener('pointermove', mover); d.addEventListener('pointerup', soltar);
+  });
+  d.ondblclick = () => { root.classList.remove('rail-mini'); pon(null); try { localStorage.removeItem('roobot.railW'); localStorage.setItem('roobot.railMini', '0'); } catch(e){} dispatchEvent(new Event('resize')); };
 })();

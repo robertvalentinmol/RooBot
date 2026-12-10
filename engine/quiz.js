@@ -53,7 +53,7 @@ function card(set, dex, mine) {
 	const n = dex.natures.get(set.nature || 'Serious');
 	const c = {
 		name: sp.name, spriteid: sp.spriteid, baseSpriteid: dex.species.get(sp.baseSpecies).spriteid, types: sp.types,
-		item: dex.items.get(set.item).name || '', ability: dex.abilities.get(set.ability).name,
+		item: dex.items.get(set.item).name || '', itemNum: set.item ? (dex.items.get(set.item).spritenum ?? null) : null, ability: dex.abilities.get(set.ability).name,
 		nature: set.nature, natureUp: n.plus || null, natureDown: n.minus || null,
 		moves: set.moves.map(m => { const mv = dex.moves.get(m); return { id: mv.id, name: mv.name, type: mv.type, category: mv.category, basePower: mv.basePower }; }),
 		mega: mega ? { name: mega.name, spriteid: mega.spriteid, baseSpe: mega.baseStats.spe } : null,
@@ -301,8 +301,8 @@ function orderQuestion(ours, theirs, dex, format) {
 		return {
 			type: 'orden', key: `ord|${Object.values(info).map(i => toID(i.name) + ':' + toID(i.move)).join('|')}|${context}`,
 			pairs: {
-				mine: oo.slice(0, 2).map((i, k) => Object.assign(card(ours[i], dex, true), { action: info[`p1${'ab'[k]}`].move })),
-				theirs: to.slice(0, 2).map((i, k) => Object.assign(card(theirs[i], dex, false), { action: info[`p2${'ab'[k]}`].move })),
+				mine: oo.slice(0, 2).map((i, k) => Object.assign(card(ours[i], dex, true), { action: info[`p1${'ab'[k]}`].move, actionType: dex.moves.get(info[`p1${'ab'[k]}`].move).type, actionCat: dex.moves.get(info[`p1${'ab'[k]}`].move).category })),
+				theirs: to.slice(0, 2).map((i, k) => Object.assign(card(theirs[i], dex, false), { action: info[`p2${'ab'[k]}`].move, actionType: dex.moves.get(info[`p2${'ab'[k]}`].move).type, actionCat: dex.moves.get(info[`p2${'ab'[k]}`].move).category })),
 			},
 			mine: card(ours[oo[0]], dex, true), theirs: card(theirs[to[0]], dex, false), mineName: '', theirName: '',
 			context, question: `${context ? context + '. ' : ''}¿Quién actúa primero este turno?`,
@@ -326,20 +326,24 @@ function question(req) {
 function speedTiers(req) {
 	const dex = dexFor(req.format);
 	const rows = [];
-	const add = (set, mine) => {
+	// v59: filas «con condición» (Liviano activado, Nado Rápido con lluvia…): cond = {label, mult}; sólo la forma base,
+	// porque la Mega tiene otra habilidad
+	const add = (set, mine, idx, cond) => {
 		const forms = [dex.species.get(set.species)];
-		const mega = megaForm(set, dex);
+		const mega = cond ? null : megaForm(set, dex);
 		if (mega) forms.push(mega);
 		const scarf = toID(set.item) === 'choicescarf';
+		const k = cond && cond.mult ? cond.mult : 1;
 		for (const sp of forms) {
-			const at = v => effSpeed(statOf(sp.baseStats.spe, v, set.nature, 'spe', dex), { scarf });
+			const at = v => Math.floor(effSpeed(statOf(sp.baseStats.spe, v, set.nature, 'spe', dex), { scarf }) * k);
 			const exact = mine ? at((set.evs && set.evs.spe) || 0) : null;
-			rows.push({ side: mine ? 'ours' : 'theirs', name: sp.name, nature: set.nature, scarf, mega: !!sp.isMega,
+			rows.push({ side: mine ? 'ours' : 'theirs', idx, name: sp.name, nature: set.nature, scarf, mega: !!sp.isMega, base: sp.baseStats.spe,
+				cond: cond ? cond.label : null,
 				min: mine ? exact : at(0), max: mine ? exact : at(32), exact });
 		}
 	};
-	req.ours.map(s => normSet(s, dex)).forEach(s => add(s, true));
-	req.theirs.map(s => normSet(s, dex)).forEach(s => add(s, false));
+	req.ours.map(s => normSet(s, dex)).forEach((s, i) => add(s, true, i, (req.oursCond || [])[i]));
+	req.theirs.map(s => normSet(s, dex)).forEach((s, i) => add(s, false, i, (req.theirsCond || [])[i]));
 	rows.sort((a, b) => b.max - a.max || b.min - a.min);
 	return { rows };
 }

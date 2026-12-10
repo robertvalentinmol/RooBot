@@ -26,7 +26,7 @@
 | **Posiciones críticas** | Posiciones reales (lead, medio juego y final) que salen de partidas internas con tu equipo, solo las que importan: la jugada que más tienta pierde mucho o casi todo es peor que la mejor. Eliges movimiento y objetivo para tus dos Pokémon y recibes un veredicto, la mejor jugada y sus razones, casi al momento (la app calcula mientras piensas). |
 | **Team preview** | Eliges tus 4 y tu lead contra un equipo real de torneo. Se simula cada selección (turno 1 y partidas enteras) y te dice cuál era la mejor, por qué y qué amenazas deja sin respuesta la tuya; con Bo3. |
 | **Analizar partida** | Pegas una repetición de Showdown y se reconstruye y evalúa cada turno (✓ / ?! / ✗), usando solo lo que podías ver en esa partida (hoja abierta, sin stats ocultos). |
-| **Doble pantalla** | En consolas de dos pantallas (AYN Thor): el campo arriba (`/arriba`) y los controles abajo (`/abajo`), sincronizados. |
+| **PC ↔ Thor** | El progreso se sincroniza por la wifi de casa; en la AYN Thor se juega con el mando. |
 | **Ciclo de aprendizaje** | Juega, analiza tus partidas y entrena: una sesión diaria de 15 minutos que se monta sola con tus errores, tu punto débil (proteger, Fake Out, objetivo, Mega…) y las amenazas de tu equipo; un rating tipo Elo y la ficha y hoja de torneo de tu equipo. |
 
 <p align="center">

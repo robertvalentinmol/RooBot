@@ -136,3 +136,17 @@ def test_rehacer_otro_banco_no_coge_partidas_del_limpio(mundo):
     limpio = set(c.make_limpio(n=20)["ids"])
     hojas = c.make_bank(30, 1500, 0, hoja=True, download=False)
     assert hojas and not (set(hojas) & limpio)
+
+
+def test_umbral_limpio_elige_el_mas_alto_con_bastantes(monkeypatch):
+    """v64: sin --rating, el banco limpio usa 1500+ si hay 100 partidas; si no, 1400+ o 1300+."""
+    from vgclab import calibrar as C
+    hay = {1500: 0, 1400: 60, 1300: 178}
+    monkeypatch.setattr(C, "candidatas_limpio", lambda r: ["x"] * hay[r])
+    assert C.umbral_limpio(100) == 1300
+    hay.update({1400: 120})
+    assert C.umbral_limpio(100) == 1400
+    hay.update({1500: 100})
+    assert C.umbral_limpio(100) == 1500
+    hay.update({1500: 10, 1400: 30, 1300: 30})          # ninguno llega: el que tenga más (a igualdad, el más alto)
+    assert C.umbral_limpio(100) == 1400

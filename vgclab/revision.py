@@ -1,7 +1,7 @@
 """Lógica de «Revisar la app» que no necesita el motor: el banco limpio y los grupos de casos revisados.
 
-El banco limpio (logs/calibracion/banco_limpio.json) son partidas con hojas abiertas de 1500+ que nunca se han
-usado para aprender ni para diseñar reglas. Se reparte en dos mitades fijas, por pareja de jugadores (las partidas
+El banco limpio (logs/calibracion/banco_limpio.json) son partidas con hojas abiertas de 1500+ (si no hay bastantes,
+de 1400+ o 1300+: lo decide calibrar.umbral_limpio) que nunca se han usado para aprender ni para diseñar reglas. Se reparte en dos mitades fijas, por pareja de jugadores (las partidas
 de una misma serie caen juntas):
   · ajuste: los casos que sí se pueden mirar para diseñar o elegir reglas;
   · examen: sólo se cuentan. Es la cifra que vale, y nunca decide nada.

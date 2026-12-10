@@ -7,13 +7,11 @@
 <link rel="icon" type="image/png" href="/img/roobot.png">
 <link rel="apple-touch-icon" href="/img/roobot.png">
 <link rel="manifest" href="/manifest.webmanifest">
-<script>/* modo doble pantalla: el papel de la ventana, antes del primer pintado */(function(){var p=location.pathname,c=document.documentElement.classList;if(p==='/arriba')c.add('pantalla-arriba');else if(p==='/abajo')c.add('pantalla-abajo');})();</script>
-<link rel="stylesheet" href="/pantallas.css">
 <meta name="theme-color" content="#0d1420">
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+
+<link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -26,6 +24,7 @@
     <div class="navgrp"><p>Tu juego</p>
     <button class="nav" data-kind="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>Tus partidas</button>
     <button class="nav" data-kind="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h4"/></svg>Mi equipo</button>
+    <button class="nav" data-kind="consulta"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h3.5"/></svg>Consulta</button>
     <button class="nav" data-kind="progreso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Mi progreso</button>
     <button class="nav" data-kind="medallas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="6"/><path d="M8.5 9.2 6 3h4l2 4 2-4h4l-2.5 6.2"/><path d="m12 11.3.9 1.8 2 .3-1.4 1.4.3 2-1.8-.9-1.8.9.3-2-1.4-1.4 2-.3z"/></svg>Medallas<span class="cnt" id="medCnt" title="Medallas nuevas"></span></button>
     </div>
@@ -41,35 +40,37 @@
     <div class="mode"><h2 id="modeTitle">Posiciones</h2><p id="modeDesc"></p></div>
     <div class="tb-r">
       <select id="rival" hidden><option value="">Aleatorio</option></select>
+      <i id="topPk" class="tb-pk" aria-hidden="true"></i>
       <button class="btn primary" id="newBtn">Nuevo ejercicio</button>
     </div>
     <select id="kind" hidden>
     <option value="critica">Decisiones críticas</option><option value="mixto">Posiciones</option><option value="lead">Lead (turno 1)</option>
     <option value="medio">Medio juego</option><option value="final">Final (2 vs 2)</option>
     <option value="preview">Team preview (elige leads)</option>
-    <option value="repaso">🔁 Repasar mis errores</option>
-    <option value="focus">🎯 Entrenar mi punto débil</option><option value="amenaza">🛡 Contra mis amenazas</option>
-    <option value="quiz">⚡ Velocidades y daños</option>
-    <option value="replay">📼 Analizar partida</option>
+    <option value="repaso">Repasar mis errores</option>
+    <option value="focus">Entrenar mi punto débil</option><option value="amenaza">Contra mis amenazas</option>
+    <option value="quiz">Velocidades y daños</option>
+    <option value="replay">Analizar partida</option>
     <option value="plan">Mi equipo</option>
-    <option value="revision">⚖ Revisar la app</option>
+    <option value="revision">Revisar la app</option>
     <option value="progreso">Mi progreso</option><option value="estado">Estado de la app</option><option value="sesion">Entrenar hoy</option></select>
   </header>
+  <div id="railDrag" title="Arrastra para ensanchar o estrechar el menú (doble clic: volver al tamaño normal)"></div>
   <div id="sessbar"></div>
   <main>
     <section>
     <div class="card" id="planCard" style="display:none">
       <div class="card-h">Mi equipo</div>
       <div id="plan">
+        <div class="pl-top noprint">
         <div class="eqsel noprint"><div class="ctrl"><label for="team">Equipo con el que entrenas</label><select id="team"></select></div>
           <button class="btn" id="eqNew2">＋ Añadir por pokepaste</button></div>
-        <div id="eqAdd2" class="eqadd noprint" hidden></div>
         <div class="row noprint">
-          <button class="btn primary" id="planSheet">📄 Hoja de equipo para el torneo (PDF)</button>
-          <button class="btn" id="planPrint">🖨 Imprimir la ficha</button>
+          <button class="btn primary" id="planSheet" title="Hoja de equipo para el torneo (PDF)"><svg class="ic" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg> Hoja del torneo</button>
+          <button class="btn" id="planPrint" title="Imprimir la ficha"><svg class="ic" viewBox="0 0 24 24"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg> Imprimir</button>
           <button class="btn" id="planRefresh" title="Vuelve a calcularla (conserva tus notas)">↻ Recalcular</button>
-        </div>
-        <details class="pl-player noprint" id="planPlayer"></details>
+        </div><details class="pl-player noprint" id="planPlayer"></details></div>
+        <div id="eqAdd2" class="eqadd noprint" hidden></div>
         <div id="planBody"></div>
       </div>
     </div>
@@ -89,7 +90,7 @@
         <div class="rp-in">
           <textarea id="rpSrc" rows="3" placeholder="Enlaces de repeticiones (replay.pokemonshowdown.com/…; uno o varios, también privados) o arrastra aquí el archivo"></textarea>
           <div class="row">
-            <label class="btn" style="cursor:pointer">📂 Abrir archivo<input type="file" id="rpFile" accept=".html,.htm,.log,.txt,.json" hidden></label>
+            <label class="btn" style="cursor:pointer"><svg class="ic" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg> Abrir archivo<input type="file" id="rpFile" accept=".html,.htm,.log,.txt,.json" hidden></label>
             <div class="ctrl" style="flex-direction:row;align-items:center;gap:6px"><label for="rpSide" style="margin:0">Tú eres</label>
               <select id="rpSide"><option value="">Detectar (por «Mi equipo»)</option><option value="p1">Jugador 1</option><option value="p2">Jugador 2</option></select></div>
             <button class="btn primary" id="rpGo">Analizar partida</button>
@@ -123,7 +124,7 @@
   </section>
   <aside>
     <div class="card" id="sidepanel">
-      <div class="card-h">Registro</div>
+      <button class="card-h reg-h" id="regToggle" type="button" aria-expanded="false"><span>Registro</span><small id="regN"></small><svg class="ic" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
       <div class="ptabs" role="tablist" hidden><button id="tabLog" class="on">Registro</button><button id="tabMine">Tu equipo</button><button id="tabFoe">Rival</button></div>
       <div class="pane on" id="paneLog"><div id="log"><p class="dim">Aquí aparecerá el registro de cada turno.</p></div></div>
       <div class="pane" id="paneSheet"><div id="sheet"><div class="empty">Aquí verás la hoja de tu equipo (objetos, habilidades, naturalezas y movimientos) y la del rival.</div></div></div>
@@ -144,6 +145,7 @@
 <script src="/js/08-inicio.js"></script>
 <script src="/js/09-ficha.js"></script>
 <script src="/js/10-arranque.js"></script>
-<script src="/pantallas.js"></script>
+<script src="/js/11-mandos.js"></script>
+<script src="/js/12-consulta.js"></script>
 </body>
 </html>

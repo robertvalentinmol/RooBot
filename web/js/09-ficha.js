@@ -25,44 +25,66 @@ async function startPlan(refresh, onlyCached){
         if (p.ready) { PLAN = p.ficha; drawPlan(PLAN); setStatus('Ficha lista.'); return; }
         $('#planBody').innerHTML = `<div class="empty">Midiendo tu equipo contra ${PLAN_N} equipos del metajuego… ${Math.round(100 * p.done / (p.total || 1))} %<div class="prog"><i style="width:${p.total ? 100 * p.done / p.total : 0}%"></i></div></div>`;
         PLANPOLL = setTimeout(poll, 1200);
-      } catch(e){ $('#planBody').innerHTML = `<div class="rv bad">⚠ ${esc(e.message)}</div>`; }
+      } catch(e){ $('#planBody').innerHTML = `<div class="rv bad">${ic('alerta')} ${esc(e.message)}</div>`; }
     };
     poll();
-  } catch(e){ $('#planBody').innerHTML = `<div class="rv bad">⚠ ${esc(e.message)}</div>`; }
+  } catch(e){ $('#planBody').innerHTML = `<div class="rv bad">${ic('alerta')} ${esc(e.message)}</div>`; }
 }
 const PLAN_N = 12;
 const dmgTxt = p => p >= 100 ? 'KO' : `${p} %`;
 const NAT_ES = {atk: 'Atq', def: 'Def', spa: 'AtE', spd: 'DfE', spe: 'Vel'};
+/* v55: la ficha, más visual y por pestañas (cabe sin bajar; al imprimir salen todas) */
+let PLAN_TAB = 'equipo';
+const bimg = (n, cls) => `<span class="bimg${cls ? ' ' + cls : ''}" data-mon="${esc(n)}"></span>`;
 function drawPlan(f){
   const b = $('#planBody'); b.innerHTML = '';
-  let h = `<div class="pl-head"><h3>${esc(f.teamName)}</h3><span class="muted">medida contra ${f.rivales} equipos del metajuego · ${esc(f.fecha)}</span></div>`;
+  const tabs = [['equipo', 'Equipo'], ['leads', 'Leads'], ['amenazas', 'Cuidado con'], ['velocidades', 'Velocidades'], ['notas', 'Mis notas']];
+  let h = `<div class="pl-head"><div class="pl-tit"><h3>${esc(f.teamName)}</h3><span class="muted">medida contra ${f.rivales} equipos del metajuego · ${esc(f.fecha)}</span></div>
+    <div class="pl-strip">${f.cards.map(c => pkIcon(c.name)).join('')}</div></div>
+    <div class="seg pl-tabs noprint">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${PLAN_TAB === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   // el equipo
-  h += '<div class="pl-sec"><h4>Tu equipo</h4><div class="pl-cards">' + f.cards.map((c, i) => `<div class="pl-card"><div class="pl-ch" data-i="${i}"></div>
-    <div class="pl-cl"><b>${esc(c.name)}</b><small>${esc(c.item || 'sin objeto')} · ${esc(c.ability)}</small>
-    <small>${esc(c.nature || '')}${c.natureUp ? ` (+${NAT_ES[c.natureUp]} −${NAT_ES[c.natureDown]})` : ''}</small></div>
-    <div class="pl-mv">${c.moves.map(m => `<span style="--tc:${TYPE_COLORS[m.type] || '#999'}">${esc(m.name)}</span>`).join('')}</div></div>`).join('') + '</div></div>';
+  h += `<section class="pl-p" data-p="equipo"><div class="pl-cards2">${f.cards.map((c, i) => `<div class="pl-c2" style="--tc:${TYPE_COLORS[(c.types || [])[0]] || '#7a8bb5'}">
+      <div class="pl-c2-sp" data-i="${i}"></div>
+      <div class="pl-c2-tx"><b>${esc(c.name)}</b><div class="pl-ty">${(c.types || []).map(tipoPill).join('')}</div>
+        <span class="pl-it">${itemIco(c.itemNum)}${esc(c.item || 'Sin objeto')}</span><small>${esc(c.ability)} · ${esc(c.nature || '')}${c.natureUp ? ` <em>+${NAT_ES[c.natureUp]} −${NAT_ES[c.natureDown]}</em>` : ''}</small></div>
+      <div class="pl-mv2">${c.moves.map(m => `<span style="--tc:${TYPE_COLORS[m.type] || '#999'}"><i class="tyi">${typeIcon(m.type)}${typeImg(m.type)}</i>${esc(m.name)}</span>`).join('')}</div>
+      ${statsCampeon(c, true, true)}</div>`).join('')}</div></section>`;
   // leads
-  h += '<div class="pl-grid"><div class="pl-sec"><h4>Leads recomendados</h4>' + (f.leads.length ? '<ol class="pl-leads">' + f.leads.map((l, i) =>
-    `<li><b>${esc(l.label)}</b><small>atrás: ${esc(l.back)}</small><em>${i === 0 ? '★ ' : ''}buen turno 1 contra ${l.buenos} de ${l.total} equipos</em></li>`).join('') + '</ol>' : '<p class="muted">Sin datos.</p>') + '</div>';
+  const nombres = t => String(t || '').split(/\s*(?:\+| y |,)\s*/).filter(Boolean);
+  h += `<section class="pl-p" data-p="leads">` + (f.leads.length ? `<div class="pl-leads2">${f.leads.map((l, i) => {
+      const pct = Math.round(100 * l.buenos / (l.total || 1));
+      return `<div class="pl-ld${i === 0 ? ' top' : ''}"><span class="pl-rk">${i === 0 ? 'Mejor lead' : 'Opción ' + (i + 1)}</span>
+        <div class="pl-ld-par">${nombres(l.label).map(n => `<div>${bimg(n)}<b>${esc(n)}</b></div>`).join('<span class="pl-mas">+</span>')}</div>
+        <div class="pl-atras"><small>Atrás</small>${nombres(l.back).map(n => `<span>${pkIcon(n)}${esc(n)}</span>`).join('')}</div>
+        <div class="pl-bar"><i style="width:${pct}%"></i></div><p><b>${l.buenos} de ${l.total}</b> equipos: buen turno 1</p></div>`;
+    }).join('')}</div>` : '<p class="muted">Sin datos.</p>') + '</section>';
   // amenazas
-  h += '<div class="pl-sec"><h4>Cuidado con</h4>' + (f.amenazas.length ? '<ul class="pl-thr">' + f.amenazas.map(a =>
-    `<li><b>${esc(a.foe)}</b>${a.meta ? ` <small class="muted">en el ${a.meta} % de los equipos</small>` : ''}
-      <div>Pega fuerte a <b>${a.hits} de tus 6</b>${a.move ? ` (${esc(a.move)} a ${esc(a.target)}: ${dmgTxt(a.dmg)})` : ''}.</div>
-      <div class="ans">Respuesta: <b>${esc(a.answer.mon)}</b>${a.answer.move ? ` con ${esc(a.answer.move)}` : ''} (${dmgTxt(a.answer.pct)})</div>
-</li>`).join('') + '</ul>'
-    : '<p class="muted">Ningún Pokémon frecuente amenaza a varios de los tuyos a la vez.</p>') + '</div></div>';
-  // velocidades
-  const sp = (f.speeds || []).slice(0, 16);
-  h += '<div class="pl-sec"><h4>Velocidades <small class="muted">(las tuyas, exactas; las del rival, de mínimo a máximo)</small></h4><table class="pl-spd">' + sp.map(r =>
-    `<tr class="${r.side === 'ours' ? 'o' : 't'}"><td>${esc(r.name)}${r.scarf ? ' <small>(Scarf)</small>' : ''}</td><td>${r.side === 'ours' ? `<b>${r.exact}</b>` : `${r.min}–${r.max}`}</td></tr>`).join('') + '</table></div>';
-  h += `<div class="pl-sec"><h4>Mis notas</h4><textarea id="planNotes" placeholder="Tu plan con tus palabras: qué vigilar, qué hacer el turno 1, cómo cerrar…">${esc(f.notes || '')}</textarea><div class="muted noprint" id="notesState" style="font-size:11.5px;margin-top:4px"></div></div>`;
+  h += `<section class="pl-p" data-p="amenazas">` + (f.amenazas.length ? `<div class="pl-thr2">${f.amenazas.map(a => `<div class="pl-th">
+      <div class="pl-th-foe">${bimg(a.foe)}<div><b>${esc(a.foe)}</b>${a.meta ? `<small>en el ${a.meta} % de los equipos</small><div class="pl-bar r"><i style="width:${a.meta}%"></i></div>` : ''}</div></div>
+      <div class="pl-th-hit"><span class="pl-k">Pega fuerte a</span><b class="pl-big">${a.hits}<small>/6</small></b>${a.move ? `<span class="pl-gol">${esc(a.move)} → ${pkIcon(a.target)}<em class="${a.dmg >= 100 ? 'ko' : ''}">${dmgTxt(a.dmg)}</em></span>` : ''}</div>
+      <div class="pl-th-ans"><span class="pl-k">Tu respuesta</span><span class="pl-gol">${pkIcon(a.answer.mon)}<b>${esc(a.answer.mon)}</b>${a.answer.move ? ` · ${esc(a.answer.move)}` : ''}<em class="ok">${dmgTxt(a.answer.pct)}</em></span></div>
+    </div>`).join('')}</div>` : '<p class="muted">Ningún Pokémon frecuente amenaza a varios de los tuyos a la vez.</p>') + '</section>';
+  // velocidades: una escala, los tuyos exactos (dorado) y los rivales de mínimo a máximo
+  const sp = (f.speeds || []).slice(0, 18);
+  const vals = sp.flatMap(r => r.side === 'ours' ? [r.exact] : [r.min, r.max]).filter(x => x != null);
+  const lo = Math.max(0, Math.min(...vals) - 10), hi = Math.max(...vals) + 10, X = v => (100 * (v - lo) / (hi - lo || 1)).toFixed(2);
+  h += `<section class="pl-p" data-p="velocidades"><p class="pl-nota">Los tuyos, con su velocidad exacta (en dorado). Los del rival, de mínimo a máximo según su inversión: si tu marca queda a la derecha de su barra, te mueves antes seguro.</p>
+    <div class="pl-spd2">${sp.map(r => `<div class="pl-sr ${r.side === 'ours' ? 'o' : 't'}"><span class="pl-sn">${pkIcon(r.name)}<b>${esc(r.name)}</b>${r.scarf ? '<small>Scarf</small>' : ''}</span>
+      <span class="pl-sb">${r.side === 'ours' ? `<i class="pt" style="left:${X(r.exact)}%"></i><em style="left:${X(r.exact)}%">${r.exact}</em>`
+        : `<i class="rg" style="left:${X(r.min)}%;width:${(X(r.max) - X(r.min)).toFixed(2)}%"></i><em class="r" style="left:${X(r.max)}%">${r.min}–${r.max}</em>`}</span></div>`).join('')}</div></section>`;
+  h += `<section class="pl-p" data-p="notas"><textarea id="planNotes" placeholder="Tu plan con tus palabras: qué vigilar, qué hacer el turno 1, cómo cerrar…">${esc(f.notes || '')}</textarea><div class="muted noprint" id="notesState" style="font-size:11.5px;margin-top:4px"></div></section>`;
   b.innerHTML = h;
-  b.querySelectorAll('.pl-ch').forEach(el => el.appendChild(iconImg(f.cards[+el.dataset.i])));
+  b.dataset.tab = PLAN_TAB;
+  const ajusta = () => requestAnimationFrame(() => encajar(b.querySelector(`.pl-p[data-p="${PLAN_TAB}"]`), 90));
+  for (const t of b.querySelectorAll('[data-tab]')) t.onclick = () => { PLAN_TAB = t.dataset.tab; b.dataset.tab = PLAN_TAB; for (const x of b.querySelectorAll('[data-tab]')) x.classList.toggle('on', x === t); ajusta(); };
+  ajusta(); setTimeout(ajusta, 600);
+  b.querySelectorAll('.pl-c2-sp').forEach(el => el.appendChild(homeImg(f.cards[+el.dataset.i], false, () => spriteAnimado(f.cards[+el.dataset.i]))));
+  b.querySelectorAll('.bimg[data-mon]').forEach(el => { const m = monFromName(el.dataset.mon); el.appendChild(homeImg(m, false, () => spriteAnimado(m))); });
   $('#planNotes').oninput = () => {
     clearTimeout(NOTESAVE); $('#notesState').textContent = 'Guardando…';
     NOTESAVE = setTimeout(async () => {
       try { await api('/api/ficha/notes', {key: f.key, notes: $('#planNotes').value}); f.notes = $('#planNotes').value; $('#notesState').textContent = 'Guardado ✓'; }
-      catch(e){ $('#notesState').textContent = '⚠ ' + e.message; }
+      catch(e){ $('#notesState').textContent = 'Error: ' + e.message; }
     }, 700);
   };
 }
@@ -122,5 +144,5 @@ async function teamListPDF(){
     const a = document.createElement('a'); a.href = url; a.download = `Hoja de equipo - ${(sheet.name || 'equipo').replace(/[^\w +.-]/g, '')}.pdf`; a.click();
     window.open(url, '_blank');
     setStatus('Hoja de equipo lista: revísala antes de imprimir.');
-  } catch(e){ setStatus('⚠ No pude preparar la hoja: ' + esc(e.message || e)); }
+  } catch(e){ setStatus(ic('alerta') + ' No pude preparar la hoja: ' + esc(e.message || e)); }
 }

@@ -113,19 +113,19 @@ async function enterProgress(estado){
   showProgress(true);
   PROG_ESTADO = !!estado;
   $('#progCard .card-h').textContent = PROG_ESTADO ? 'Ajustes y estado' : 'Mi progreso';
+  $('#progCard').classList.toggle('sin-h', !PROG_ESTADO);       // v57: el título ya está arriba de la página
   setStatus('');
   try {
     const [P, w] = await Promise.all([api('/api/progress'), api('/api/weak').catch(() => null)]);
-    drawProgress(P);
-    if (w && !PROG_ESTADO) { $('#prog').insertAdjacentHTML('afterbegin', `<div class="pchart weakbox"><h4>Tus puntos débiles</h4>${weakVisual(w)}</div>`); }
-    for (const b of document.querySelectorAll('#prog [data-go]')) b.onclick = () => goNav(b.dataset.go);
+    drawProgress(P, w);
+    for (const b of document.querySelectorAll('#prog [data-go]')) b.onclick = ev => { ev.preventDefault(); goNav(b.dataset.go); };
   }
-  catch(e){ $('#prog').innerHTML = `<div class="rv bad">⚠ ${esc(e.message)}</div>`; }
+  catch(e){ $('#prog').innerHTML = `<div class="rv bad">${ic('alerta')} ${esc(e.message)}</div>`; }
 }
 const fmtD = s => { const d = new Date(s.replace(' ', 'T')); return isNaN(d) ? s : `${d.getDate()}/${d.getMonth() + 1}`; };
 /* gráfico de línea (una serie) con cruz y tooltip al pasar el ratón */
 function lineChart(pts, opts){
-  const W = 640, H = 200, P = {l: 44, r: 16, t: 14, b: 26};
+  const W = opts.W || 640, H = opts.H || 200, P = {l: 44, r: 16, t: 14, b: 26};
   if (pts.length < 2) return `<div class="empty" style="padding:22px">${esc(opts.empty || 'Aún no hay datos suficientes.')}</div>`;
   const ys = pts.map(p => p.y), lo = Math.floor((Math.min(...ys) - 20) / 50) * 50, hi = Math.ceil((Math.max(...ys) + 20) / 50) * 50;
   const X = i => P.l + (W - P.l - P.r) * (pts.length === 1 ? 0.5 : i / (pts.length - 1)), Y = v => P.t + (H - P.t - P.b) * (1 - (v - lo) / (hi - lo || 1));
@@ -138,14 +138,14 @@ function lineChart(pts, opts){
   const area = `${d}L${X(pts.length - 1).toFixed(1)},${H - P.b}L${X(0).toFixed(1)},${H - P.b}Z`;
   const last = pts[pts.length - 1];
   const id = 'c' + Math.random().toString(36).slice(2, 8);
-  setTimeout(() => wireChart(id, pts.map((p, i) => ({x: X(i), y: Y(p.y), tip: p.tip})), W), 0);
+  setTimeout(() => wireChart(id, pts.map((p, i) => ({x: X(i), y: Y(p.y), tip: p.tip})), W, H), 0);
   return `<div class="chart" id="${id}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label)}">${g}
     <path d="${area}" class="ar"/><path d="${d}" class="ln"/>
     <circle cx="${X(pts.length - 1)}" cy="${Y(last.y)}" r="4.5" class="dot"/>
     <text x="${X(pts.length - 1) - 8}" y="${Y(last.y) - 10}" class="lbl" text-anchor="end">${Math.round(last.y)}</text>
     <line class="xh" y1="${P.t}" y2="${H - P.b}" x1="-10" x2="-10"/><circle class="hd" r="5" cx="-10" cy="-10"/></svg><div class="ctip"></div></div>`;
 }
-function wireChart(id, pts, W){
+function wireChart(id, pts, W, H = 200){
   const el = document.getElementById(id); if (!el) return;
   const svg = el.querySelector('svg'), xh = svg.querySelector('.xh'), hd = svg.querySelector('.hd'), tip = el.querySelector('.ctip');
   svg.addEventListener('mousemove', e => {
@@ -154,15 +154,15 @@ function wireChart(id, pts, W){
     const p = pts[k];
     xh.setAttribute('x1', p.x); xh.setAttribute('x2', p.x); hd.setAttribute('cx', p.x); hd.setAttribute('cy', p.y);
     tip.innerHTML = p.tip; tip.style.display = 'block';
-    const px = p.x * r.width / W; tip.style.left = Math.min(Math.max(8, px - 90), r.width - 190) + 'px'; tip.style.top = (p.y * r.height / 200 - 70) + 'px';
+    const px = p.x * r.width / W; tip.style.left = Math.min(Math.max(8, px - 90), r.width - 190) + 'px'; tip.style.top = Math.max(4, p.y * r.height / H - 70) + 'px';
   });
   svg.addEventListener('mouseleave', () => { tip.style.display = 'none'; xh.setAttribute('x1', -10); xh.setAttribute('x2', -10); hd.setAttribute('cx', -10); });
 }
-function drawProgress(P){
+function drawProgress(P, W){
   const S = P.summary || {}, wk = P.weeks || [], cur = wk[wk.length - 1] || {};
   const sign = x => x > 0 ? `<em class="up">+${x}</em>` : x < 0 ? `<em class="down">${x}</em>` : '<span class="muted">=</span>';
   const AD = P.alDia || {};
-  let h = (AD.regulacion && (!AD.juez || !AD.calibrada)) ? `<div class="rv saved">⚠ El juez aún no está ${AD.juez ? 'medido' : 'aprendido'} con partidas de ${esc(AD.regulacion)}: ejecuta <b>mantenimiento.bat → 1</b> con internet (1–1,5 h).</div>` : '';
+  let h = (AD.regulacion && (!AD.juez || !AD.calibrada)) ? `<div class="rv saved">${ic('alerta')} El juez aún no está ${AD.juez ? 'medido' : 'aprendido'} con partidas de ${esc(AD.regulacion)}: ejecuta <b>mantenimiento.bat → 1</b> con internet (1–1,5 h).</div>` : '';
   const rp = (P.ratings || {});
   const mk = list => list.map(x => ({y: x.r, xl: fmtD(x.t), tip: `<b>${Math.round(x.r)}</b> · ${esc(x.t)}`}));
   h += `<div class="pchart"><h4>Tu rating · <b>${S.general ? S.general.r : 1500}</b> <small>${sign(S.general ? S.general.week : 0)} esta semana</small></h4>${lineChart(mk(rp.general || []), {label: 'Rating por decisión', empty: 'Haz algunas posiciones o team previews y verás tu curva.'})}</div>`;
@@ -202,7 +202,7 @@ function drawProgress(P){
   }
   const RV = P.revision;
   if (RV && RV.total) {
-    h += `<div class="pchart"><h4>Tu revisión de la app</h4><p style="margin:0 0 8px">Has juzgado <b>${RV.total}</b> desacuerdos con jugadores de 1500+: tenía razón la app en <b>${RV.counts.app}</b>, el jugador en <b>${RV.counts.jugador}</b>, valían las dos en <b>${RV.counts.ambas}</b> y no lo sabías en ${RV.counts.nose}.` +
+    h += `<div class="pchart"><h4>Tu revisión de la app</h4><p style="margin:0 0 8px">Has juzgado <b>${RV.total}</b> desacuerdos con jugadores fuertes: tenía razón la app en <b>${RV.counts.app}</b>, el jugador en <b>${RV.counts.jugador}</b>, valían las dos en <b>${RV.counts.ambas}</b> y no lo sabías en ${RV.counts.nose}.` +
       (RV.app_ok != null ? ` Cuando la app dice «error», acierta el <b>${RV.app_ok} %</b> de las veces.` : '') +
       (RV.estimate != null ? ` Precisión real estimada de la app: <b>${RV.estimate} %</b> de las jugadas bien juzgadas.` : '') + '</p>' +
       ((RV.cats || []).length ? `<table class="ptab"><tr><th>Decisión</th><th>Revisadas</th><th>La app tenía razón</th></tr>${RV.cats.map(c => `<tr><td>${esc(c.label)}</td><td>${c.n}</td><td><b>${c.app} %</b></td></tr>`).join('')}</table>` : '') + '</div>';
@@ -229,27 +229,70 @@ function drawProgress(P){
   }
   const tech = h; h = userPart;
   if (PROG_ESTADO) return drawEstado(P, tech);
-  if ((P.partidas || []).length) h += `<div class="pchart"><h4>Tus partidas analizadas</h4><table class="ptab"><tr><th>Fecha</th><th>Rival</th><th>Resultado</th><th>Precisión</th></tr>` +
-    P.partidas.slice().reverse().slice(0, 5).map(r => `<tr><td>${esc(r.fecha)}</td><td>${esc(r.rival)}</td><td>${esc(r.resultado || '–')}</td><td><b>${esc(r.precision)}</b></td></tr>`).join('') + '</table></div>';
-  h += '<p class="estado-lnk"><a href="#" data-go="estado">⚙ Estado de la app y ajustes</a></p>';
-  $('#prog').innerHTML = h;
+  drawProgTabs(P, W, h);
 }
+/* v57: Mi progreso por pestañas (cabe entero sin bajar) */
+let PROG_TAB = (() => { try { return localStorage.getItem('roobot.progTab') || 'debiles'; } catch(e){ return 'debiles'; } })();
+let PROG_DATA = null;
+function drawProgTabs(P, W, ratingHTML){
+  PROG_DATA = P;
+  const S = P.summary || {}, parts = (P.partidas || []).slice().reverse();
+  const tabs = [
+    ['debiles', 'diana', 'Puntos débiles', W && W.peor ? `${W.peor.label} · ${W.peor.pct} %` : 'Dónde fallas más'],
+    ['rating', 'sube', 'Rating', `${S.general ? S.general.r : 1500}${S.general && S.general.week ? ` · ${S.general.week > 0 ? '+' : ''}${S.general.week} esta semana` : ''}`],
+    ['partidas', 'video', 'Partidas analizadas', parts.length ? `${parts.length} partida${parts.length === 1 ? '' : 's'}` : 'Aún ninguna']];
+  if (!tabs.some(t => t[0] === PROG_TAB)) PROG_TAB = 'debiles';
+  let h = `<div class="pr-top"><div class="qk-tabs pr-tabs">${tabs.map(([k, i, t, d]) => `<button data-ptab="${k}" class="${PROG_TAB === k ? 'on' : ''}"><span class="qk-i">${ic(i)}</span><span><b>${t}</b><small>${esc(d)}</small></span></button>`).join('')}</div>
+    <a href="#" class="estado-lnk" data-go="estado">${ic('ajustes')} Estado de la app</a></div>`;
+  h += `<section class="pr-p" data-p="debiles">${W ? weakVisual(W) : '<p class="muted">Aún no hay datos: entrena unas cuantas posiciones.</p>'}</section>`;
+  h += `<section class="pr-p" data-p="rating"><div class="pr-chart"></div></section>`;
+  h += `<section class="pr-p" data-p="partidas">` + (parts.length ? `<table class="ptab pr-tab"><tr><th>Fecha</th><th>Rival</th><th>Resultado</th><th>Precisión</th></tr>` +
+      parts.slice(0, 40).map(r => `<tr><td>${esc(r.fecha)}</td><td>${esc(r.rival)}</td><td>${esc(r.resultado || '–')}</td><td><b>${esc(r.precision)}</b></td></tr>`).join('') + '</table>'
+      + `<p class="pr-mas"><a href="#" data-go="replay">Ver el informe de cada una en «Tus partidas» ▸</a></p>`
+    : `<p class="muted">Aún no has analizado ninguna partida. <a href="#" data-go="replay">Ir a «Tus partidas» ▸</a></p>`) + '</section>';
+  const box = $('#prog'); box.innerHTML = h; box.dataset.tab = PROG_TAB;
+  const ajusta = () => requestAnimationFrame(() => {
+    if (PROG_TAB === 'rating') dibujaRating(P);
+    else encajar(box.querySelector(`.pr-p[data-p="${PROG_TAB}"]`), 120);
+  });
+  for (const t of box.querySelectorAll('[data-ptab]')) t.onclick = () => {
+    PROG_TAB = t.dataset.ptab; box.dataset.tab = PROG_TAB;
+    try { localStorage.setItem('roobot.progTab', PROG_TAB); } catch(e){}
+    for (const x of box.querySelectorAll('[data-ptab]')) x.classList.toggle('on', x === t);
+    ajusta();
+  };
+  ajusta();
+}
+/* el gráfico del rating ocupa justo el hueco que queda hasta abajo */
+function dibujaRating(P){
+  const sec = $('#prog .pr-p[data-p="rating"]'); if (!sec) return;
+  const S = P.summary || {}, rp = P.ratings || {}, z = typeof ZOOM === 'function' ? ZOOM() : 1;
+  const sign = x => x > 0 ? `<em class="up">+${x}</em>` : x < 0 ? `<em class="down">${x}</em>` : '<span class="muted">=</span>';
+  sec.innerHTML = `<div class="pchart pr-chart"><h4>Tu rating · <b>${S.general ? S.general.r : 1500}</b> <small>${sign(S.general ? S.general.week : 0)} esta semana</small></h4><div class="pr-cv"></div></div>`;
+  const cv = sec.querySelector('.pr-cv');
+  const alto = Math.max(160, Math.min(520, innerHeight / z - cv.getBoundingClientRect().top - 44)), ancho = Math.max(320, cv.clientWidth);
+  const mk = list => list.map(x => ({y: x.r, xl: fmtD(x.t), tip: `<b>${Math.round(x.r)}</b> · ${esc(x.t)}`}));
+  const pinta = H => { cv.innerHTML = lineChart(mk(rp.general || []), {label: 'Rating por decisión', W: ancho, H, empty: 'Haz algunas posiciones o team previews y verás tu curva.'}); };
+  pinta(alto);
+  const sobra = sobraPagina();
+  if (sobra > 1 && alto > 160) pinta(Math.max(140, alto - sobra - 4));
+}
+addEventListener('resize', () => { if (PROG_DATA && PROG_TAB === 'rating' && $('#progCard').style.display === 'block' && !PROG_ESTADO) dibujaRating(PROG_DATA); });
 
 /* «Estado de la app»: ajustes (usuario de Showdown, reloj) y el estado del juez, la calibración y los experimentos */
 let PROG_ESTADO = false;
 function drawEstado(P, tech){
   let h = `<div class="pchart"><h4>Ajustes</h4><div class="pl-form">
       <label>Tu usuario de Showdown (varios, separados por comas)<input id="ajUser" value="${esc((AJ.showdown || []).join(', '))}"></label>
-      <label>Reloj de torneo (45 s por turno, 90 s el team preview)<select id="ajReloj"><option value="1"${AJ.reloj ? ' selected' : ''}>Encendido</option><option value="0"${AJ.reloj ? '' : ' selected'}>Apagado</option></select></label>
     </div><div class="muted" id="ajState" style="font-size:12px"></div></div>`;
   const CBs = P.calibracion;
   h += `<details class="sec appstate" open style="margin-top:18px"><summary>Lo que mide la app<small>${CBs && CBs.acuerdo != null ? `acuerdo con 1500+: ${CBs.acuerdo} %` : 'calibración, juez y experimentos'}</small></summary><div class="body"><div class="row" style="margin:0 0 12px"><button class="btn" data-go="revision">⚖ Revisar desacuerdos de la app</button></div>${tech}</div></details>`;
   $('#prog').innerHTML = h;
   const guardar = async () => {
-    try { AJ = Object.assign(AJ, await api('/api/ajustes', {showdown: $('#ajUser').value, reloj: $('#ajReloj').value === '1'})); $('#ajState').textContent = 'Guardado ✓'; }
-    catch(e){ $('#ajState').textContent = '⚠ ' + e.message; }
+    try { AJ = Object.assign(AJ, await api('/api/ajustes', {showdown: $('#ajUser').value})); $('#ajState').textContent = 'Guardado ✓'; }
+    catch(e){ $('#ajState').textContent = 'Error: ' + e.message; }
   };
-  $('#ajUser').onchange = guardar; $('#ajReloj').onchange = guardar;
+  $('#ajUser').onchange = guardar;
 }
 // evolución con el banco de prueba fijo: las únicas calibraciones comparables entre sí
 function calibBankHTML(CB){

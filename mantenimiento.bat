@@ -110,7 +110,8 @@ goto fin
 
 :limpio
 echo.
-echo La primera vez elige las 100 partidas del banco limpio; despues siempre mide las mismas.
+echo La primera vez elige las 100 partidas del banco limpio: de 1500+ o, si no hay bastantes con hojas
+echo abiertas, de 1400+ o de 1300+. Despues siempre mide las mismas.
 python -m vgclab.calibrar --banco-limpio
 echo.
 echo Hecho. Abre la app: "Revisar la app" te ira ensenando los desacuerdos de ese banco.

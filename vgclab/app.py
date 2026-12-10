@@ -15,6 +15,7 @@ import json
 import os
 import socket
 import urllib.request
+import urllib.error
 import random
 import re
 import threading
@@ -31,16 +32,17 @@ from .engine_client import EnginePool
 from .explicar import explain_endgame, duel_matrix, explain_selection, selection_weaknesses, explain_position, explain_preview, explain_best, classify, CATEGORIAS, _k, resumen_posicion
 from .rutas import ROOT
 from .regulacion import REG, carpetas_de_otras
-from .pantallas import Buzon, servir_eventos
 from .nombres import Nombres, guardar_meta, nombre_por_pokemon
 from . import revision as revisar
 from . import veredicto as V
 from .veredicto import LOSS_ERROR
 from . import sprites
 from . import logros
+from . import sincronizar as sinc
+from . import consejos
 
 WEB = ROOT / "web"
-APP_VERSION = "54"
+APP_VERSION = "64"
 
 
 def toid(s: str) -> str:
@@ -85,27 +87,38 @@ class Repaso:
         return [i for i in self.items if reg_de(i) in (None, self.reg)]
 
     def _contar(self, k: str) -> None:
-        """Contadores para los logros (los errores dominados se borran de la lista, así que se cuentan aparte)."""
+        """Contadores para los logros (los errores dominados se borran de la lista, así que se cuentan aparte).
+        Van por dispositivo (PC, Thor…) para poder sumarlos al sincronizar sin contar dos veces."""
         f = self.path.with_name("repaso_contador.json")
         try:
             c = json.loads(f.read_text(encoding="utf-8"))
         except Exception:
             c = {}
-        c[k] = c.get(k, 0) + 1
+        if "dispositivos" not in c:
+            c = {"dispositivos": {sinc.mi_id(self.path.parent): c} if c else {}}
+        mio = c["dispositivos"].setdefault(sinc.mi_id(self.path.parent), {})
+        mio[k] = mio.get(k, 0) + 1
         f.write_text(json.dumps(c), encoding="utf-8")
 
     def contadores(self) -> Dict[str, int]:
         try:
-            return json.loads(self.path.with_name("repaso_contador.json").read_text(encoding="utf-8"))
+            c = json.loads(self.path.with_name("repaso_contador.json").read_text(encoding="utf-8"))
         except Exception:
             return {}
+        if "dispositivos" not in c:
+            return c
+        tot: Dict[str, int] = {}
+        for d in c["dispositivos"].values():
+            for k, v in d.items():
+                tot[k] = tot.get(k, 0) + v
+        return tot
 
     def _save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.items, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.path)
 
-    def add(self, item: Dict[str, Any]) -> None:
+    def add(self, item: Dict[str, Any]) -> str:
         with self.lock:
             now = time.time()
             item.update({"id": uuid.uuid4().hex[:10], "reg": self.reg, "creado": time.strftime("%Y-%m-%d %H:%M"), "nivel": 0,
@@ -114,6 +127,18 @@ class Repaso:
             if len(self.items) > 400:          # tope: se olvidan los más antiguos
                 self.items = self.items[-400:]
             self._save()
+            return item["id"]
+
+    def quitar(self, rid: str) -> bool:
+        """v64: lo quita de «Repasar errores» (en «Mis dudas» te diste la razón: no era un error)."""
+        with self.lock:
+            item = next((i for i in self.items if i["id"] == rid), None)
+            if not item:
+                return False
+            self.items.remove(item)
+            sinc.borrado(self.path.parent, "repaso", rid)
+            self._save()
+            return True
 
     def stats(self) -> Dict[str, int]:
         now = time.time()
@@ -148,6 +173,7 @@ class Repaso:
                 if item["nivel"] >= len(self.INTERVALOS):
                     self._contar("dominados")
                     self.items.remove(item)
+                    sinc.borrado(self.path.parent, "repaso", item.get("id"))
                     self._save()
                     return {"repaso": True, "ok": True, "dominado": True, "antes": antes}
             else:
@@ -156,6 +182,64 @@ class Repaso:
             item["due"] = time.time() + 86400 * dias
             self._save()
             return {"repaso": True, "ok": ok, "dominado": False, "proximo": dias, "antes": antes}
+
+
+class Dudas:
+    """v64: las posiciones cuyo veredicto no te convenció («No me convence»). Se vuelven a analizar más a fondo en
+    «Revisar la app → Mis dudas» y tú decides quién tenía razón. Sirven para medir cualquier cambio de la lógica."""
+    TOPE = 300
+
+    def __init__(self, path: Path, reg: Optional[str] = None):
+        self.path = path
+        self.reg = reg if reg is not None else REG.id
+        self.lock = threading.Lock()
+        try:
+            self.items: List[Dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            self.items = []
+
+    def _save(self) -> None:
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.items, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self.path)
+
+    def mias(self) -> List[Dict[str, Any]]:
+        return [i for i in self.items if reg_de(i) in (None, self.reg)]
+
+    def add(self, item: Dict[str, Any]) -> Dict[str, Any]:
+        with self.lock:
+            item.update({"id": uuid.uuid4().hex[:10], "reg": self.reg, "creado": time.strftime("%Y-%m-%d %H:%M"),
+                         "juicio": None})
+            self.items.append(item)
+            if len(self.items) > self.TOPE:      # se olvidan antes las ya juzgadas más antiguas
+                juzg = [i for i in self.items if i.get("juicio")]
+                for i in juzg[:len(self.items) - self.TOPE]:
+                    self.items.remove(i)
+                self.items = self.items[-self.TOPE:]
+            self._save()
+            return item
+
+    def get(self, did: str) -> Optional[Dict[str, Any]]:
+        return next((i for i in self.items if i["id"] == did), None)
+
+    def pendientes(self) -> List[Dict[str, Any]]:
+        return [i for i in self.mias() if not i.get("juicio")]
+
+    def juzgar(self, did: str, juicio: str, nota: str, fondo: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        with self.lock:
+            it = self.get(did)
+            if not it:
+                raise ValueError("Esa duda ya no está")
+            it.update({"juicio": juicio, "juzgada": time.strftime("%Y-%m-%d %H:%M"), "nota_juicio": (nota or "")[:500]})
+            if fondo:
+                it["fondo"] = fondo
+            self._save()
+            return it
+
+    def stats(self) -> Dict[str, Any]:
+        m = self.mias()
+        c = {k: sum(i.get("juicio") == k for i in m) for k in ("yo", "app", "ambas", "nose")}
+        return {"total": len(m), "pendientes": sum(1 for i in m if not i.get("juicio")), "juicios": c}
 
 
 class Quiz:
@@ -199,6 +283,7 @@ class Quiz:
                     item["nivel"] += 1
                     if item["nivel"] >= len(self.INTERVALOS):
                         self.review.remove(item)
+                        sinc.borrado(self.csv.parent, "velocidades", q["key"])
                         info = {"dominada": True}
                     else:
                         item["due"] = time.time() + 86400 * self.INTERVALOS[item["nivel"]]
@@ -360,7 +445,6 @@ class App:
 
     def __init__(self, workers: int, rivals: List[str], logs: Path):
         self.nombres = Nombres()         # nombres legibles de los equipos
-        self.buzon = Buzon()            # modo doble pantalla: ventana de arriba ↔ ventana de abajo
         self.pool = EnginePool(workers)
         self.lock = threading.Lock()          # el motor principal atiende una petición a la vez
         self.positions: Dict[str, Dict[str, Any]] = {}
@@ -368,8 +452,11 @@ class App:
         self.logs.mkdir(parents=True, exist_ok=True)
         self.rival_dirs = rivals
         self.repaso = Repaso(self.logs / "repaso.json")
+        self.dudas = Dudas(self.logs / "dudas.json")
         self.quiz = Quiz(self.logs)
         self.debil = Debilidades(self.logs)
+        self._tp_lock = threading.Lock()
+        self._meta_cache = None
         self.rating = Rating(self.logs / "rating.json")
         self.quiz_pending: Dict[str, Dict[str, Any]] = {}
         self._prep_lock = threading.Lock()   # la preparación «mientras piensas», de una posición en una
@@ -380,6 +467,227 @@ class App:
         self._pv_activos = 0                                # team previews que estás esperando (los de fondo se apartan)
         self._fg = 0                                      # peticiones en primer plano (tú esperando)
         self._fg_cv = threading.Condition()
+        # v55: sincronizar con el otro RooBot (PC ↔ Thor) por la wifi de casa
+        self._sync_lock = threading.Lock()
+        self.receptor = sinc.Receptor(self.logs, self._sync_recibido, web=WEB)
+        self.sync_ultima: Optional[Dict[str, Any]] = None
+        self.sync_error: Optional[str] = None
+        c = sinc.conf(self.logs)
+        if c.get("recibir"):
+            self.receptor.arrancar()
+        if c.get("destino"):
+            threading.Thread(target=self._sync_auto, daemon=True).start()
+
+    # ------------------------------------------------------------------ v61: preparar para usar sin internet
+    OFF_CARPETAS = (("ani", "gif"), ("ani-back", "gif"), ("gen5", "png"), ("gen5-back", "png"), ("dex", "png"), ("home", "png"))
+
+    def _off_trabajos(self) -> List[tuple]:
+        """Todas las imágenes que la app puede necesitar: las de los Pokémon de todos los equipos (tuyos y del meta),
+        los tipos, las categorías, los fondos y las hojas de iconos."""
+        teams = []
+        for t in self.team_files():
+            try:
+                txt = (ROOT / t["path"]).read_text(encoding="utf-8")
+                with self.lock:
+                    teams.append(self.pool.main.call("import", text=txt))
+            except Exception:
+                continue
+        with self.lock:
+            ids = self.pool.main.call("sprite_ids", teams=teams)["ids"]
+        jobs = [(c, f"{i}.{e}") for i in ids for c, e in self.OFF_CARPETAS]
+        jobs += [("types", f"{t}.png") for t in sprites.TYPE_NAMES] + [("categories", f"{c}.png") for c in ("Physical", "Special", "Status")]
+        jobs += [("fondos", f) for f in sprites.FONDOS] + [("misc", "itemicons-sheet.png"), ("misc", "pokemonicons-sheet.png")]
+        return jobs
+
+    def offline_estado(self) -> Dict[str, Any]:
+        st = dict(getattr(self, "_off", None) or {})
+        if not st.get("activo"):
+            # cuánto falta (se calcula una vez cada pocos minutos: hay que leer todos los equipos)
+            c = getattr(self, "_off_cuenta", None)
+            if not c or time.time() - c[0] > 300:
+                try:
+                    jobs = self._off_trabajos()
+                    falta = sum(1 for d, n in jobs if not (sprites.DIR / d / n).is_file() and f"{d}/{n}" not in sprites._missing)
+                    self._off_cuenta = c = (time.time(), len(jobs), falta)
+                except Exception:
+                    c = (time.time(), 0, None)
+            st.update({"total": c[1], "faltan": c[2]})
+        conf = sinc.conf(self.logs)
+        st["pc"] = bool(conf.get("destino") and conf.get("codigo_destino"))
+        st["mb"] = round(sum(f.stat().st_size for f in sprites.DIR.rglob("*") if f.is_file()) / 1e6, 1) if sprites.DIR.exists() else 0
+        return st
+
+    def offline_preparar(self) -> Dict[str, Any]:
+        if (getattr(self, "_off", None) or {}).get("activo"):
+            return self.offline_estado()
+        self._off = {"activo": True, "fase": "Preparando", "hechos": 0, "total": 0, "ok": 0, "no": 0, "err": 0, "del_pc": 0}
+        threading.Thread(target=self._offline_hilo, daemon=True).start()
+        return self.offline_estado()
+
+    def _offline_hilo(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        o = self._off
+        try:
+            # 1) del PC por la wifi de casa (si esta es la Thor y ya está emparejada): sus imágenes, también las
+            #    recortadas de los menús, los iconos de tipo y las medallas, que no se bajan de internet
+            conf = sinc.conf(self.logs)
+            if conf.get("destino") and conf.get("codigo_destino"):
+                o["fase"] = "Copiando del PC"
+                try:
+                    lista = sinc.imagenes_del_otro(conf["destino"], conf["codigo_destino"])
+                    falta = [x["p"] for x in lista if sinc.imagen_valida(x["p"]) and not (WEB / x["p"]).is_file()]
+                    o.update({"hechos": 0, "total": len(falta)})
+
+                    def una(rel):
+                        try:
+                            b = sinc.bajar_imagen(conf["destino"], conf["codigo_destino"], rel)
+                            f = WEB / rel
+                            f.parent.mkdir(parents=True, exist_ok=True)
+                            tmp = f.with_suffix(f.suffix + ".tmp")
+                            tmp.write_bytes(b)
+                            tmp.replace(f)
+                            o["del_pc"] += 1
+                        except Exception:
+                            pass
+                        o["hechos"] += 1
+                    with ThreadPoolExecutor(6) as ex:
+                        list(ex.map(una, falta))
+                except ValueError as e:
+                    o["aviso_pc"] = str(e)
+            # 2) de internet, lo que siga faltando
+            o["fase"] = "Calculando lo que falta"
+            jobs = [j for j in self._off_trabajos() if not (sprites.DIR / j[0] / j[1]).is_file()]
+            o.update({"fase": "Descargando de internet", "hechos": 0, "total": len(jobs)})
+            seguidos = {"n": 0}
+
+            def baja(job):
+                d, n = job
+                if seguidos["n"] >= 12:                # sin internet: no seguir intentándolo
+                    o["hechos"] += 1
+                    return
+                try:
+                    data = sprites._fetch(d, n, timeout=15)
+                    f = sprites.DIR / d / n
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = f.with_suffix(f.suffix + ".tmp")
+                    tmp.write_bytes(data)
+                    tmp.replace(f)
+                    o["ok"] += 1
+                    seguidos["n"] = 0
+                except urllib.error.HTTPError as e:
+                    if e.code == 404:
+                        o["no"] += 1
+                        sprites._missing.add(f"{d}/{n}")
+                    else:
+                        o["err"] += 1
+                    seguidos["n"] = 0
+                except Exception:
+                    o["err"] += 1
+                    seguidos["n"] += 1
+                o["hechos"] += 1
+            with ThreadPoolExecutor(8) as ex:
+                list(ex.map(baja, jobs))
+            if seguidos["n"] >= 12:
+                o["fallo"] = "Ahora no hay internet: púlsalo otra vez cuando tengas conexión y bajará sólo lo que falta."
+            sprites._offline_until = 0.0
+        except Exception as e:
+            o["fallo"] = str(e)[:200]
+        finally:
+            o["activo"] = False
+            o["fase"] = "Listo"
+            o["fin"] = time.time()
+            self._off_cuenta = None
+
+    # ------------------------------------------------------------------ sincronizar (v55)
+    def recargar_datos(self) -> None:
+        """Tras juntar el progreso con el otro RooBot: vuelve a leer de disco lo que se tiene en memoria."""
+        self.repaso = Repaso(self.logs / "repaso.json")
+        self.dudas = Dudas(self.logs / "dudas.json")
+        self.quiz = Quiz(self.logs)
+        self.debil = Debilidades(self.logs)
+        self.rating = Rating(self.logs / "rating.json")
+        self._mp_cache = None
+
+    def _sync_recibido(self, datos: Dict[str, Any]) -> Dict[str, Any]:
+        with self._sync_lock, self.lock:
+            junto = sinc.juntar(sinc.recoger(self.logs, ROOT / "teams"), datos)
+            sinc.aplicar(self.logs, ROOT / "teams", junto)
+            self.recargar_datos()
+        self.sync_ultima = {"t": time.time(), "como": "recibido", "desde": datos.get("nombre", ""), **sinc.resumen(junto)}
+        return junto
+
+    def sync_ahora(self) -> Dict[str, Any]:
+        c = sinc.conf(self.logs)
+        if not c.get("destino"):
+            raise ValueError("Primero elige con qué RooBot sincronizar (busca el PC o escribe su IP)")
+        with self._sync_lock:
+            mios = sinc.recoger(self.logs, ROOT / "teams")
+            mios["nombre"] = c["nombre"]
+            try:
+                r = sinc.enviar(c["destino"], c.get("codigo_destino", ""), mios)
+            except ValueError as e:
+                self.sync_error = str(e)
+                raise
+            if not r.get("ok"):
+                self.sync_error = r.get("error") or "No se pudo sincronizar"
+                raise ValueError(self.sync_error)
+            with self.lock:
+                sinc.aplicar(self.logs, ROOT / "teams", r["datos"])
+                self.recargar_datos()
+        self.sync_error = None
+        self.sync_ultima = {"t": time.time(), "como": "enviado", "con": r.get("nombre") or c["destino"], **sinc.resumen(r["datos"])}
+        return self.sync_estado()
+
+    def _sync_auto(self) -> None:
+        """Si hay otro RooBot elegido: sincroniza al abrir y luego cada 10 minutos (si no está, no pasa nada)."""
+        time.sleep(8)
+        while True:
+            c = sinc.conf(self.logs)
+            if not c.get("destino") or not c.get("auto", True):
+                return
+            try:
+                self.sync_ahora()
+            except Exception:
+                pass
+            time.sleep(600)
+
+    def sync_estado(self) -> Dict[str, Any]:
+        c = sinc.conf(self.logs)
+        ips = []
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("192.168.1.1", 9))         # no envía nada: sólo para saber la IP de este equipo en la wifi
+            ips.append(s.getsockname()[0])
+            s.close()
+        except Exception:
+            pass
+        return {"id": c["id"], "nombre": c["nombre"], "codigo": c["codigo"], "recibir": bool(c.get("recibir")),
+                "recibiendo": self.receptor.activo, "error_recibir": self.receptor.error, "ips": ips, "puerto": sinc.PUERTO,
+                "destino": c.get("destino", ""), "destino_nombre": c.get("destino_nombre", ""), "tiene_codigo": bool(c.get("codigo_destino")),
+                "auto": c.get("auto", True), "ultima": self.sync_ultima or self.receptor.ultima, "error": self.sync_error}
+
+    def sync_ajustes(self, cambios: Dict[str, Any]) -> Dict[str, Any]:
+        nuevo: Dict[str, Any] = {}
+        if "recibir" in cambios:
+            nuevo["recibir"] = bool(cambios["recibir"])
+        if "destino" in cambios:
+            nuevo["destino"] = re.sub(r"[^0-9A-Za-z.\-:]", "", str(cambios["destino"]))[:60]
+            nuevo["destino_nombre"] = str(cambios.get("destino_nombre", ""))[:40]
+        if "codigo_destino" in cambios:
+            nuevo["codigo_destino"] = re.sub(r"\D", "", str(cambios["codigo_destino"]))[:6]
+        if "auto" in cambios:
+            nuevo["auto"] = bool(cambios["auto"])
+        if "nombre" in cambios and str(cambios["nombre"]).strip():
+            nuevo["nombre"] = str(cambios["nombre"]).strip()[:40]
+        if cambios.get("nuevo_codigo"):
+            nuevo["codigo"] = f"{random.SystemRandom().randint(0, 999999):06d}"
+        antes = sinc.conf(self.logs)
+        c = sinc.guardar_conf(self.logs, nuevo)
+        if "recibir" in nuevo:
+            (self.receptor.arrancar if c["recibir"] else self.receptor.parar)()
+        if c.get("destino") and not antes.get("destino"):
+            threading.Thread(target=self._sync_auto, daemon=True).start()
+        return self.sync_estado()
 
     # ------------------------------------------------------------------ equipos
     def team_files(self) -> List[Dict[str, str]]:
@@ -637,13 +945,12 @@ class App:
                 self.positions.pop(k, None)
         return pid
 
-    def _present(self, pos, ours, theirs, my_team, rival_file, realistic, review=None, despues=None) -> Dict[str, Any]:
-        """Prepara lo que ve la interfaz de una posición (nueva o de repaso)."""
+    def _vista(self, pos, ours, theirs, realistic):
+        """Lo que se ve de una posición: el campo, las dos hojas y si el banquillo rival está oculto."""
         with self.lock:
             view = self.pool.main.call("describe", state=pos["state"])
             sheet = self.pool.main.call("sheet", team=theirs)
             my_sheet = self.pool.main.call("sheet", team=ours, mine=True)
-        # en los leads el banquillo rival aún no se ha visto; en modo realista tampoco los que no ha sacado
         hidden = pos["kind"] == "lead" or realistic
         if pos["kind"] == "lead":
             view["sides"][1]["pokemon"] = [m for m in view["sides"][1]["pokemon"] if m["active"]]
@@ -651,6 +958,12 @@ class App:
             unseen = {p["set"]["species"] for p in pos["state"]["sides"][1]["pokemon"] if not p.get("revealed", True)}
             view["sides"][1]["pokemon"] = [m for m in view["sides"][1]["pokemon"]
                                            if not any(m["name"] == u or m["baseSpecies"] == u or u.startswith(m["baseSpecies"] + "-") for u in unseen)]
+        return view, sheet, my_sheet, hidden
+
+    def _present(self, pos, ours, theirs, my_team, rival_file, realistic, review=None, despues=None) -> Dict[str, Any]:
+        """Prepara lo que ve la interfaz de una posición (nueva o de repaso)."""
+        # en los leads el banquillo rival aún no se ha visto; en modo realista tampoco los que no ha sacado
+        view, sheet, my_sheet, hidden = self._vista(pos, ours, theirs, realistic)
         pid = self._register({"pos": pos, "rival": Path(rival_file).stem, "t0": time.time(), "ours": ours, "theirs": theirs,
                               "my_team": my_team, "rival_file": rival_file, "realistic": realistic,
                               "review_id": review["id"] if review else None})
@@ -707,13 +1020,13 @@ class App:
         with self._fg_cv:
             self._fg_cv.wait_for(lambda: self._fg == 0, timeout=120)
 
-    def _mundos(self, entry) -> List[Dict[str, Any]]:
+    def _mundos(self, entry, n: Optional[int] = None) -> List[Dict[str, Any]]:
         state = entry["pos"]["state"]
         if not entry.get("realistic"):
             return [state]
         # lo que tú sabes: su hoja abierta (sin SP ni naturaleza) y los Pokémon que ya ha sacado
         with self.lock:
-            return self.pool.main.call("realistic_worlds", state=state, sheet=entry["theirs"], n=self.N_WORLDS,
+            return self.pool.main.call("realistic_worlds", state=state, sheet=entry["theirs"], n=n or self.N_WORLDS,
                                        seed=random.randint(1, 10 ** 6))["worlds"]
 
     def _preparar(self, entry, despues=None) -> None:
@@ -742,7 +1055,7 @@ class App:
                         M1, c1 = r1["matrix"], r1["col"]
                         q1 = [sum(M1[i][j] * c1[j] for j in range(len(c1))) for i in range(len(M1))]
                         pre["raw2t"] = self._raw_2t(pre["worlds"], [], self.K, self.SEEDS,
-                                                    self._top_filas(q1, set(r1.get("bad_rows", []))))
+                                                    self._filas_2t(q1, set(r1.get("bad_rows", [])), r1["ours"]))
             except Exception:
                 pass
             finally:
@@ -930,17 +1243,38 @@ class App:
     def _top_filas(q, bad, n=3):
         return sorted(i for i in sorted((i for i in range(len(q)) if i not in bad), key=lambda i: -q[i])[:n])
 
+    # v64: qué jugadas se miran a dos turnos. «3»: las 3 mejores (como hasta la v63). «4p»: las 4 mejores y, además,
+    # las 2 mejores jugadas de plan (proteger, cambiar, estado, control de velocidad), que el cálculo de un turno
+    # infravalora. Se puede elegir con ROOBOT_2T para comparar las dos con los mismos casos.
+    MODO_2T = "3"
+
+    def _filas_2t(self, q, bad, ours, top=None):
+        modo = os.environ.get("ROOBOT_2T") or self.MODO_2T
+        if modo != "4p":
+            return self._top_filas(q, bad, top or 3)
+        filas = set(self._top_filas(q, bad, max(4, top or 4)))
+        plan = []
+        for i in sorted((i for i in range(len(q)) if i not in bad and i not in filas), key=lambda i: -q[i]):
+            try:
+                if "plan" in self._slot_kinds(ours[i]["choice"]):
+                    plan.append(i)
+            except Exception:
+                pass
+            if len(plan) >= 2:
+                break
+        return sorted(filas | set(plan))
+
     def _raw_2t(self, worlds, extras, K, seeds, filas):
         return self.pool.search_raw(worlds, K=K, Kopp=K, seeds=seeds, extra_ours=extras, mega_policy="free",
                                     lookahead={"K2": 3}, only_rows=filas, seed_offset=self.OTRA_TANDA)
 
-    def _opinion_2t(self, worlds, res, q, mine, extras, K, seeds, aceptable, previo=None):
+    def _opinion_2t(self, worlds, res, q, mine, extras, K, seeds, aceptable, previo=None, top=3):
         """Segunda opinión mirando DOS turnos: tu jugada y las 3 mejores, contra todas las respuestas del rival, y en
         cada caso un turno más (mini-juego 3×3). Se compara con la estrategia del rival de la primera búsqueda.
         previo: lo ya calculado mientras pensabas (las 3 mejores); entonces sólo falta tu fila."""
         ours, col = res["ours"], res["col"]
         bad = set(res.get("bad_rows", []))
-        filas = sorted(set(self._top_filas(q, bad)) | {mine})
+        filas = sorted(set(self._filas_2t(q, bad, ours, top)) | {mine})
         mismos = lambda r: [o["choice"] for o in r["ours"]][:len(ours)] == [o["choice"] for o in ours][:len(r["ours"])]
         fS, fN = {}, {}
         if previo and mismos(previo):
@@ -972,15 +1306,17 @@ class App:
         with self._primer_plano():
             return self._evaluate(pid, choice, label, otra_vez)
 
-    def _evaluate(self, pid: str, choice: str, label: str, otra_vez: bool = False) -> Dict[str, Any]:
+    def _evaluate(self, pid: str, choice: str, label: str, otra_vez: bool = False, fondo: bool = False) -> Dict[str, Any]:
         """otra_vez: repetir la misma posición tras verla resuelta. Se corrige igual, pero no cuenta (ni rating, ni
-        registro, ni errores para repasar): ya sabes la solución."""
+        registro, ni errores para repasar): ya sabes la solución.
+        fondo (v64, «Mis dudas»): el doble de mundos posibles y de tiradas, y siempre también mirando dos turnos."""
         entry = self.positions.get(pid)
         if not entry or "pos" not in entry:
             raise ValueError("Ejercicio caducado; pide uno nuevo")
         state = entry["pos"]["state"]
         secs = time.time() - entry["t0"]
         K, out_seeds = self.K, 6
+        SEEDS = self.SEEDS * 2 if fondo else self.SEEDS
         extras = [{"choice": choice, "label": label}]
         pre = entry.get("pre")
         if pre:
@@ -996,8 +1332,8 @@ class App:
             res = self.pool.resolve(raw)
             eg_cache = dict(pre.get("eg") or {})
         else:
-            worlds = self._mundos(entry)
-            res = self.pool.search(worlds, K=K, Kopp=K, seeds=self.SEEDS, extra_ours=extras, mega_policy="free")
+            worlds = self._mundos(entry, self.N_WORLDS * 2 if fondo else None)
+            res = self.pool.search(worlds, K=K, Kopp=K, seeds=SEEDS, extra_ours=extras, mega_policy="free")
         ours, col = res["ours"], res["col"]
         bad = set(res.get("bad_rows", []))
         mine = next((i for i, o in enumerate(ours) if o["choice"] == choice), None)
@@ -1007,16 +1343,22 @@ class App:
         q, valid, best, la, loss = v["q"], v["valid"], v["best"], v["la"], v["loss"]
         verdict, tone, pts, prudent = v["verdict"], v["tone"], v["pts"], v["prudent"]
         dudosa = False
-        if tone == "bad" and not prudent and not la:       # antes de llamarlo error, se repite el cálculo
+        un_turno = {"verdict": verdict, "tone": tone, "best": ours[best]["label"], "loss": round(loss, 3)}
+        dos_turnos = None
+        if (fondo or (tone == "bad" and not prudent)) and not la:   # antes de llamarlo error, se repite el cálculo
             try:
                 previo = None
                 if pre and pre.get("event2"):
                     pre["event2"].wait(timeout=90)
                     previo = pre.get("raw2t")
-                v2 = self._opinion_2t(worlds, res, q, mine, extras, K, self.SEEDS, V.ACEPTABLE, previo=previo)
+                v2 = self._opinion_2t(worlds, res, q, mine, extras, K, SEEDS, V.ACEPTABLE, previo=previo,
+                                      top=4 if fondo else None)
                 if v2:
-                    verdict, tone, pts, dudosa = V.confirmar((verdict, tone, pts, prudent),
-                                                             (v2["verdict"], v2["tone"], v2["pts"], v2["prudent"]))
+                    dos_turnos = {"verdict": v2["verdict"], "tone": v2["tone"], "best": ours[v2["best"]]["label"],
+                                  "loss": round(v2["loss"], 3)}
+                    if tone == "bad" and not prudent:
+                        verdict, tone, pts, dudosa = V.confirmar((verdict, tone, pts, prudent),
+                                                                 (v2["verdict"], v2["tone"], v2["pts"], v2["prudent"]))
             except Exception as e:
                 print("segunda opinión:", e)
         order = sorted(range(len(col)), key=lambda j: -col[j])
@@ -1064,13 +1406,16 @@ class App:
         review = None if otra_vez else self._after_eval(entry, "good" if prudent or dudosa else tone, label, ours[best]["label"], loss,
                                                        {"tipo": entry["pos"]["kind"], "pos": entry["pos"]})
         core = self._core_matrix(v["exp_res"], mine, best)
+        if not otra_vez:
+            entry["ultima"] = {"choice": choice, "label": label, "best_choice": ours[best]["choice"], "best": ours[best]["label"],
+                               "verdict": verdict, "tone": tone, "loss": round(loss, 3), "cats": cats}
         return {"core": core, "verdict": verdict, "tone": tone, "points": pts, "loss": round(loss, 3), "seconds": round(secs),
                 "options": v["options"], "expected": v["expected"], "reply": res["theirs"][jbest]["label"],
                 "events": (sim or {}).get("events", []), "moveInfo": move_info, "value": round(res["value"], 3), "why": why, "resumen": resumen,
                 "realistic": bool(entry.get("realistic")), "review": review, "experiencia": v["experiencia"],
                 "endgame": bool(la), "value2": round(la["value"], 3) if la else None,
                 "rating": rating, "critical": entry.get("critical"), "cats": cats, "focus": entry.get("focus"),
-                "prudente": prudent, "dudosa": dudosa}
+                "prudente": prudent, "dudosa": dudosa, "un_turno": un_turno, "dos_turnos": dos_turnos}
 
     def _move_info(self, sim) -> Dict[str, Any]:
         """Tipo y categoría de los movimientos del turno simulado (para animarlos). Llamar con self.lock tomado."""
@@ -1132,7 +1477,7 @@ class App:
                     "rival": entry["rival"], "realistic": bool(entry.get("realistic")), "ours": entry["ours"],
                     "theirs": entry["theirs"], "eleccion": mine_label, "mejor": best_label, "perdida": round(loss, 3)}
             item.update({k: v for k, v in payload.items() if k != "tipo"})
-            self.repaso.add(item)
+            entry["repaso_id"] = self.repaso.add(item)
             return {"guardado": True}
         return None
 
@@ -1214,7 +1559,20 @@ class App:
         key = self._ficha_key(team)
         f = self._plan_dir() / f"{key}.json"
         if f.exists() and not refresh:
-            return {"ready": True, "ficha": json.loads(f.read_text(encoding="utf-8"))}
+            ficha = json.loads(f.read_text(encoding="utf-8"))
+            if ficha.get("cards") and any("sp" not in c for c in ficha["cards"]):
+                # v63: las fichas de antes no traían los SP de cada estadística; la hoja se rehace (es instantáneo)
+                # (sin esperar: si el motor está ocupado, se sirve la de antes y se rehace otra vez)
+                ours = self._read_team(team)          # (pide el bloqueo por su cuenta: fuera)
+                if self.lock.acquire(timeout=3):
+                    try:
+                        ficha["cards"] = self.pool.main.call("sheet", team=ours, mine=True)
+                        f.write_text(json.dumps(ficha, ensure_ascii=False), encoding="utf-8")
+                    except Exception:
+                        pass
+                    finally:
+                        self.lock.release()
+            return {"ready": True, "ficha": ficha}
         if solo_cache:
             return {"ready": False, "ninguna": True}
         for pid, e in list(self.positions.items()):
@@ -1537,6 +1895,7 @@ class App:
         worst = max(done, key=lambda t: t["loss"])
         if worst["loss"] >= LOSS_ERROR:
             summ["peor"] = {"turn": worst["turn"], "loss": worst["loss"], "mine": worst["mine"], "best": worst["best"]}
+        summ["informe"] = self._informe_partida(done)
         if save and not entry.get("saved"):
             entry["saved"] = True
             parsed = entry["parsed"]
@@ -1554,8 +1913,8 @@ class App:
             # los errores pasan a «Repasar mis errores»
             for d, t in zip(parsed["decisions"], entry["turns"]):
                 if t and not t.get("skipped") and t["tone"] == "bad":
-                    self.repaso.add({"tipo": "partida", "my_team": entry["my_team"], "rival_file": f"{parsed.get('icon', '📼')} {parsed['oppName']}",
-                                     "rival": f"{parsed.get('icon', '📼')} {parsed['oppName']}", "realistic": True,
+                    self.repaso.add({"tipo": "partida", "my_team": entry["my_team"], "rival_file": f"{parsed['oppName']}",
+                                     "rival": f"{parsed['oppName']}", "realistic": True,
                                      "ours": parsed["sheets"]["ours"], "theirs": parsed["sheets"]["theirs"],
                                      "eleccion": t["mine"], "mejor": t["best"], "perdida": t["loss"],
                                      "pos": {"state": d["state"], "kind": "lead" if d["turn"] == 1 else "medio", "turn": d["turn"],
@@ -1563,7 +1922,44 @@ class App:
             summ["guardados"] = summ["errores"]
         return summ
 
+    @staticmethod
+    def _informe_partida(done: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """v55: el informe de una partida: los errores clave (dónde y qué era mejor), cómo jugaste cada fase
+        y en qué tipo de decisión fallas, con un consejo para mejorar."""
+        malos = sorted([t for t in done if t["tone"] == "bad"], key=lambda t: -t["loss"])
+        flojos = sorted([t for t in done if t["tone"] == "ok"], key=lambda t: -t["loss"])
+        clave = []
+        for t in (malos + flojos)[:3]:
+            linea = (t.get("resumen") or t.get("why") or [""])[0]
+            linea = re.sub(r"\*\*|__", "", str(linea))
+            if len(linea) > 320:
+                linea = linea[:320].rsplit(" ", 1)[0] + "…"
+            clave.append({"turn": t["turn"], "tone": t["tone"], "loss": round(t["loss"], 3), "mine": t["mine"], "best": t["best"],
+                          "por": linea, "temas": [c["label"] for c in (t.get("cats") or []) if not c.get("ok")]})
+        def fase(t):
+            return "final" if t.get("endgame") else ("lead" if t["turn"] == 1 else "medio")
+        fases = []
+        for k, nombre in (("lead", "Turno 1"), ("medio", "Medio juego"), ("final", "Final")):
+            ts = [t for t in done if fase(t) == k]
+            if ts:
+                fases.append({"fase": k, "nombre": nombre, "n": len(ts), "puntos": round(sum(t["points"] for t in ts) / len(ts)),
+                              "errores": sum(t["tone"] == "bad" for t in ts)})
+        temas: Dict[str, Dict[str, Any]] = {}
+        for t in done:
+            for c in t.get("cats") or []:
+                x = temas.setdefault(c["cat"], {"cat": c["cat"], "label": c["label"], "n": 0, "fallos": 0})
+                x["n"] += 1
+                x["fallos"] += 0 if c.get("ok") else 1
+        temas_l = sorted([x for x in temas.values() if x["fallos"]], key=lambda x: (-x["fallos"], x["n"]))
+        mejora = None
+        if temas_l:
+            x = temas_l[0]
+            mejora = {"tema": x["label"], "fallos": x["fallos"], "consejo": consejos.principal(x["cat"])}
+        return {"clave": clave, "fases": fases, "temas": temas_l[:4], "mejora": mejora}
+
     # ------------------------------------------------------------------ tus partidas de Showdown, solas
+    ACCES = ("contraste", "daltonico", "legible", "foco", "subrayar")
+
     def ajustes(self) -> Dict[str, Any]:
         try:
             a = json.loads((self.logs / "ajustes.json").read_text(encoding="utf-8"))
@@ -1574,6 +1970,10 @@ class App:
         a.setdefault("sprites", "animados")        # «animados» (3D de Showdown) o «home» (estáticos de HOME, nítidos)
         a.setdefault("animaciones", True)          # animaciones del combate (aunque el sistema pida reducir movimiento)
         a.setdefault("letra", 1)                   # tamaño de letra: 1, 1.1 o 1.2
+        a.setdefault("mandoAB", False)             # mando: intercambiar A y B (botones al estilo Nintendo)
+        a.setdefault("tamPk", 1)                   # tamaño de los Pokémon en combate: 1, 1.2 o 1.4
+        for k in self.ACCES:                       # v60: accesibilidad (contraste, daltónicos, letra legible, foco, enlaces)
+            a.setdefault(k, False)
         a.setdefault("fondo", "bg-elite4drake.jpg")   # fondo del combate: uno oficial (sprites.FONDOS) o «vector» (el dibujado)
         return a
 
@@ -1586,8 +1986,15 @@ class App:
             a["showdown"] = [n.strip()[:20] for n in nombres if n and n.strip()][:5]
         if "reloj" in cambios:
             a["reloj"] = bool(cambios["reloj"])
+        if "mandoAB" in cambios:
+            a["mandoAB"] = bool(cambios["mandoAB"])
         if cambios.get("letra") in (1, 1.1, 1.2):
             a["letra"] = cambios["letra"]
+        if cambios.get("tamPk") in (1, 1.2, 1.4):
+            a["tamPk"] = cambios["tamPk"]
+        for k in self.ACCES:
+            if k in cambios:
+                a[k] = bool(cambios[k])
         if cambios.get("fondo") == "vector" or cambios.get("fondo") in sprites.FONDOS:
             a["fondo"] = cambios["fondo"]
         if "animaciones" in cambios:
@@ -1766,13 +2173,18 @@ class App:
         threading.Thread(target=self._lote, args=(entry, list(reversed(pendientes)), my_team), daemon=True).start()
         return {"id": pid, "total": entry["total"], "ya": sum(1 for i in mias if i in vistas), "otras": len(ids) - len(mias)}
 
-    def analizar_mis_partidas(self, my_team: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:
-        """Analiza en segundo plano tus partidas nuevas, una tras otra; sus errores pasan a «Repasar errores»."""
+    def analizar_mis_partidas(self, my_team: str, ids: Optional[List[str]] = None, informe: bool = False) -> Dict[str, Any]:
+        """Analiza en segundo plano tus partidas nuevas, una tras otra; sus errores pasan a «Repasar errores».
+        informe=True (v55): vuelve a analizar las ya analizadas que se pidan, sólo para sacar su informe (sin volver
+        a guardar sus errores ni contarlas otra vez)."""
         for pid, e in self.positions.items():
             if e.get("kind") == "lote" and not e["event"].is_set():
                 return {"id": pid, "total": e["total"]}
         info = self.mis_partidas()
-        pendientes = [p for p in info["partidas"] if not p["analizada"] and (not ids or p["id"] in ids)][:25]
+        if informe and ids:
+            pendientes = [{**p, "reanalizar": p["analizada"]} for p in info["partidas"] if p["id"] in ids][:6]
+        else:
+            pendientes = [p for p in info["partidas"] if not p["analizada"] and (not ids or p["id"] in ids)][:25]
         entry = {"kind": "lote", "total": len(pendientes), "done": 0, "actual": None, "hechas": [], "error": None,
                  "event": threading.Event(), "t0": time.time()}
         pid = self._register(entry)
@@ -1803,12 +2215,13 @@ class App:
                            "event": threading.Event(), "t0": time.time()}
                     for i, d in enumerate(parsed["decisions"]):
                         self._ceder()
+                        entry["paso"] = {"i": i + 1, "n": len(parsed["decisions"])}
                         try:
                             sub["turns"][i] = self._analyze_turn(parsed, d)
                         except Exception as ex:
                             sub["turns"][i] = {"turn": d["turn"], "skipped": True, "reason": str(ex)[:200]}
                         sub["done"] += 1
-                    resumen = self._replay_summary(sub, save=True)
+                    resumen = self._replay_summary(sub, save=not p.get("reanalizar"))
                     won = parsed.get("winner")
                     resumen["resultado"] = "" if not won else ("victoria" if won == parsed["ourName"] else "derrota")
                     self._marcar_analizada(p["id"], resumen)
@@ -1830,7 +2243,7 @@ class App:
         if not e or e.get("kind") != "lote":
             return {"error": "Análisis caducado"}
         return {"done": e["done"], "total": e["total"], "ready": e["event"].is_set(), "error": e["error"],
-                "actual": e["actual"], "hechas": e["hechas"]}
+                "actual": e["actual"], "hechas": e["hechas"], "paso": e.get("paso")}
 
     def replay_progress(self, rid: str) -> Dict[str, Any]:
         e = self.positions.get(rid)
@@ -1851,7 +2264,7 @@ class App:
         parsed = e["parsed"]
         view = self._view(t["world"])
         return {**{k: v for k, v in t.items() if k != "world"}, "view": view, "kind": "lead" if t["turn"] == 1 else "medio",
-                "rival": f"{parsed.get('icon', '📼')} {parsed['oppName']}", "preview": parsed["preview"], "hiddenBench": True,
+                "rival": f"{parsed['oppName']}", "preview": parsed["preview"], "hiddenBench": True,
                 "theirsSheet": e["sheet_cards"]["theirs"], "sheets": e["sheet_cards"]}
 
     def replay_practice(self, rid: str, idx: int) -> Dict[str, Any]:
@@ -1862,7 +2275,7 @@ class App:
         d = parsed["decisions"][idx]
         pos = {"state": d["state"], "kind": "lead" if d["turn"] == 1 else "medio", "turn": d["turn"], "preview": parsed["preview"]}
         return self._present(pos, parsed["sheets"]["ours"], parsed["sheets"]["theirs"], e["my_team"],
-                             f"{parsed.get('icon', '📼')} {parsed['oppName']}", True)
+                             f"{parsed['oppName']}", True)
 
     # ------------------------------------------------------------------ revisar a la app (tú juzgas sus desacuerdos)
     REV_FIELDS = ["fecha", "replay", "lado", "turno", "rating", "jugador", "app", "perdida", "categorias", "veredicto", "nota"]
@@ -1988,7 +2401,7 @@ class App:
                 rid = self._register({"kind": "revision", "x": x})
                 view = self._view(t["world"])
                 return {**{k: v for k, v in t.items() if k not in ("world", "_raw")}, "view": view,
-                        "kind": "lead" if t["turn"] == 1 else "medio", "rival": f"📼 {parsed['oppName']}",
+                        "kind": "lead" if t["turn"] == 1 else "medio", "rival": f"{parsed['oppName']}",
                         "preview": parsed["preview"], "hiddenBench": True, "theirsSheet": sheet_theirs,
                         "sheets": {"ours": sheet_ours, "theirs": sheet_theirs},
                         "rev": {"id": rid, "replay": x["replay"], "player": x.get("player"), "rating": x.get("rating"),
@@ -2022,6 +2435,61 @@ class App:
                         "categorias": ";".join(c["cat"] for c in (x.get("cats") or [])), "veredicto": veredicto,
                         "nota": (nota or "")[:500]})
         return {"ok": True, "stats": self.revision_stats()}
+
+    # ------------------------------------------------------------------ «No me convence» y «Mis dudas» (v64)
+    def duda_guardar(self, pid: str, nota: str = "") -> Dict[str, Any]:
+        e = self.positions.get(pid)
+        if not e or "pos" not in e:
+            raise ValueError("Ejercicio caducado")
+        u = e.get("ultima")
+        if not u:
+            raise ValueError("Primero confirma tu jugada")
+        if e.get("duda_id"):
+            return {"ok": True, "id": e["duda_id"], "ya": True, "stats": self.dudas.stats()}
+        it = self.dudas.add({"tipo": e["pos"].get("kind"), "my_team": e.get("my_team"), "rival_file": e.get("rival_file"),
+                             "rival": e.get("rival"), "realistic": bool(e.get("realistic")), "ours": e.get("ours"),
+                             "theirs": e.get("theirs"), "pos": e["pos"], "eleccion": u["label"], "choice": u["choice"],
+                             "mejor": u["best"], "mejor_choice": u["best_choice"], "veredicto": u["verdict"], "tone": u["tone"],
+                             "perdida": u["loss"], "cats": u.get("cats") or [], "nota": (nota or "")[:500],
+                             "repaso_id": e.get("repaso_id") or e.get("review_id")})
+        e["duda_id"] = it["id"]
+        return {"ok": True, "id": it["id"], "stats": self.dudas.stats()}
+
+    def dudas_estado(self) -> Dict[str, Any]:
+        return self.dudas.stats()
+
+    def duda_siguiente(self, did: str = "") -> Dict[str, Any]:
+        """La duda más antigua sin juzgar, analizada más a fondo: el doble de mundos y de tiradas, y dos turnos."""
+        pend = self.dudas.pendientes()
+        if not pend:
+            raise ValueError("No tienes dudas pendientes. Pulsa «No me convence» en un ejercicio cuyo veredicto no te cuadre.")
+        d = next((x for x in pend if x["id"] == did), None) or pend[0]
+        view, sheet, my_sheet, hidden = self._vista(d["pos"], d["ours"], d["theirs"], d.get("realistic"))
+        pid = self._register({"pos": d["pos"], "rival": d.get("rival"), "t0": time.time(), "ours": d["ours"],
+                              "theirs": d["theirs"], "my_team": d.get("my_team"), "rival_file": d.get("rival_file"),
+                              "realistic": d.get("realistic"), "kind": "duda", "duda": d["id"]})
+        with self._primer_plano():
+            r = self._evaluate(pid, d["choice"], d["eleccion"], otra_vez=True, fondo=True)
+        fondo = {"un_turno": r.get("un_turno"), "dos_turnos": r.get("dos_turnos"), "verdict": r["verdict"], "tone": r["tone"],
+                 "fecha": time.strftime("%Y-%m-%d %H:%M")}
+        self.positions[pid]["fondo"] = fondo
+        return {**r, "id": pid, "view": view, "kind": d["pos"].get("kind"), "turn": d["pos"].get("turn"),
+                "rival": self.nombre_equipo(d["rival_file"]) if d.get("rival_file") else d.get("rival"),
+                "preview": d["pos"].get("preview"), "hiddenBench": hidden, "theirsSheet": sheet,
+                "sheets": {"ours": my_sheet, "theirs": sheet}, "realistic": d.get("realistic"),
+                "duda": {"id": d["id"], "pid": pid, "fecha": d["creado"], "eleccion": d["eleccion"], "mejor": d["mejor"],
+                         "veredicto": d["veredicto"], "tone": d["tone"], "perdida": d["perdida"], "nota": d.get("nota") or "",
+                         "pendientes": len(pend), "fondo": fondo}}
+
+    def duda_juzgar(self, did: str, juicio: str, nota: str = "", pid: str = "") -> Dict[str, Any]:
+        if juicio not in ("yo", "app", "ambas", "nose"):
+            raise ValueError("Veredicto no válido")
+        e = self.positions.get(pid) or {}
+        it = self.dudas.juzgar(did, juicio, nota, e.get("fondo"))
+        quitado = False
+        if juicio in ("yo", "ambas") and it.get("repaso_id"):
+            quitado = self.repaso.quitar(it["repaso_id"])         # no era un error: fuera de «Repasar errores»
+        return {"ok": True, "quitado_de_repaso": quitado, "stats": self.dudas.stats()}
 
     def _last_experience(self) -> Optional[Dict[str, Any]]:
         f = self.logs / "calibracion" / "experiencia" / "ultimo.json"
@@ -2324,9 +2792,191 @@ class App:
 
     def _preview_out(self, pid, entry, review) -> Dict[str, Any]:
         setup = entry["setup"]
+        ultima = None
+        if not review:
+            try:
+                ultima = self.tp_ultima(entry["my_team"], entry["rival_file"], setup["ours"], setup["theirs"])
+            except Exception:
+                ultima = None
         return {"id": pid, "kind": "preview", "rival": self.nombre_equipo(entry["rival_file"]), "ours": setup["ours"],
                 "theirs": setup["theirs"], "total": entry["total"], "realistic": entry["realistic"],
-                "review": self._review_info(review)}
+                "review": self._review_info(review), "ultima": ultima}
+
+    # ------------------------------------------------------------------ v58: tu última vez en el team preview
+    @staticmethod
+    def _base(n: str) -> str:
+        return re.sub(r"-Mega(-[XYZ])?$", "", n or "")
+
+    def _tp_guardar(self, e, sel, best, win_mine, win_best, pts, tone) -> None:
+        f = self.logs / "tp_historial.json"
+        with self._tp_lock:
+            try:
+                h = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                h = []
+            h.append({"fecha": time.strftime("%Y-%m-%d %H:%M"), "team": e.get("my_team"), "rival": e["rival"],
+                      "rivalNombre": self.nombre_equipo(e["rival_file"]),
+                      "rival6": [self._base(x["name"]) for x in e["setup"]["theirs"]],
+                      "sel": sel, "best": best, "winMine": round(win_mine, 3), "winBest": round(win_best, 3),
+                      "pts": pts, "tone": tone})
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(h[-400:], ensure_ascii=False), encoding="utf-8")
+            tmp.replace(f)
+
+    def tp_ultima(self, my_team: str, rival_file: str, ours, theirs) -> Optional[Dict[str, Any]]:
+        """La última vez que elegiste contra este equipo o uno parecido (4 o más Pokémon iguales), con tu equipo de ahora."""
+        mios = {x["name"] for x in ours}
+        rival6 = {self._base(x["name"]) for x in theirs}
+        stem = Path(rival_file).stem
+        try:
+            h = json.loads((self.logs / "tp_historial.json").read_text(encoding="utf-8"))
+        except Exception:
+            h = []
+        mejor, clave = None, None
+        for x in h:
+            if not set(x.get("sel") or []) <= mios or len(x.get("sel") or []) != 4:
+                continue
+            igual = 6 if x.get("rival") == stem else len(rival6 & set(x.get("rival6") or []))
+            if igual < 4:
+                continue
+            k = (igual, x.get("fecha") or "")
+            if clave is None or k > clave:
+                mejor, clave = x, k
+        if mejor:
+            return {"fecha": mejor["fecha"], "iguales": clave[0], "mismo": mejor.get("rival") == stem,
+                    "rivalNombre": mejor.get("rivalNombre"), "sel": mejor["sel"], "best": mejor.get("best"),
+                    "winMine": mejor.get("winMine"), "winBest": mejor.get("winBest"), "pts": mejor.get("pts"),
+                    "tone": mejor.get("tone")}
+        # de antes de la v58: en ejercicios.csv sólo está el mismo equipo rival (y lo que elegiste, en texto)
+        f = self.logs / "ejercicios.csv"
+        if not f.exists():
+            return None
+        for r in reversed(list(csv.DictReader(open(f, encoding="utf-8")))):
+            if r.get("tipo") != "preview" or r.get("rival") != stem:
+                continue
+            def nombres(t):
+                m = re.match(r"^(.*?) · atrás (.*)$", t or "")
+                if not m:
+                    return None
+                l = [x.strip() for x in m.group(1).split(" + ")] + [x.strip() for x in m.group(2).split(",")]
+                return l if len(l) == 4 and set(l) <= mios else None
+            sel = nombres(r.get("eleccion"))
+            if not sel:
+                continue
+            pts = int(float(r.get("puntos") or 0))
+            return {"fecha": r.get("fecha"), "iguales": 6, "mismo": True, "rivalNombre": self.nombre_equipo(rival_file),
+                    "sel": sel, "best": nombres(r.get("mejor")), "winMine": None, "winBest": None, "pts": pts,
+                    "tone": "good" if pts >= 90 else "ok" if pts >= 60 else "bad"}
+        return None
+
+    # ------------------------------------------------------------------ v58: consulta (velocidades del meta y daño)
+    def _sets_meta(self) -> Dict[str, Dict[str, Any]]:
+        """Por especie (forma base): el set más usado en los equipos de la regulación y en qué % de equipos sale."""
+        files = [t for t in self.team_files() if t["grupo"] != "mios"]
+        firma = (len(files), max(((ROOT / t["path"]).stat().st_mtime for t in files), default=0))
+        if self._meta_cache and self._meta_cache[0] == firma:
+            return self._meta_cache[1]
+        por: Dict[str, Dict[str, Any]] = {}
+        for t in files:
+            try:
+                txt = (ROOT / t["path"]).read_text(encoding="utf-8")
+                with self.lock:
+                    team = self.pool.main.call("import", text=txt)
+            except Exception:
+                continue
+            vistos = set()
+            for st in team:
+                base = self._base(st.get("species") or st.get("name") or "")
+                if not base or base in vistos:
+                    continue
+                vistos.add(base)
+                d = por.setdefault(base, {"n": 0, "var": {}})
+                d["n"] += 1
+                d["var"].setdefault((st.get("item") or "", st.get("ability") or "", st.get("nature") or ""), []).append(st)
+        n = len(files) or 1
+        out = {}
+        for base, d in por.items():
+            k, lst = max(d["var"].items(), key=lambda kv: len(kv[1]))
+            scarf = sum(len(v) for kk, v in d["var"].items() if kk[0].lower() == "choice scarf")
+            out[base] = {"set": lst[0], "pct": round(100 * d["n"] / n), "n": d["n"], "varPct": round(100 * len(lst) / d["n"]),
+                         "scarfPct": round(100 * scarf / d["n"]), "sets": [x for v in d["var"].values() for x in v]}
+        self._meta_cache = (firma, out)
+        return out
+
+    # habilidades que cambian la velocidad en combate: (texto, multiplicador)
+    VEL_COND = {"Unburden": ("Liviano activado", 2), "Swift Swim": ("con lluvia", 2), "Chlorophyll": ("con sol", 2),
+                "Sand Rush": ("con arena", 2), "Slush Rush": ("con nieve", 2), "Surge Surfer": ("con Campo Eléctrico", 2),
+                "Speed Boost": ("tras +1 de Impulso", 1.5), "Quick Feet": ("con estado alterado", 1.5)}
+
+    @staticmethod
+    def _mas_comun(sets):
+        cuenta: Dict[str, List[Dict[str, Any]]] = {}
+        for x in sets:
+            cuenta.setdefault(x.get("nature") or "", []).append(x)
+        return max(cuenta.values(), key=len)[0]
+
+    def consulta_velocidades(self, my_team: str) -> Dict[str, Any]:
+        meta = self._sets_meta()
+        ours = self._read_team(my_team) if my_team else []
+        orden = sorted(meta, key=lambda b: -meta[b]["n"])
+        theirs, info, conds = [], [], []
+        for b in orden:
+            m = meta[b]
+            sets = m["sets"]
+            theirs.append(m["set"]); conds.append(None); info.append({"base": b, "pct": m["pct"]})
+            # con Choice Scarf: en cuanto lo lleve más de un equipo (o 1 de cada 10), con su naturaleza más usada
+            sc = [x for x in sets if (x.get("item") or "").lower() == "choice scarf"]
+            if sc and (m["set"].get("item") or "").lower() != "choice scarf" and (len(sc) >= 2 or len(sc) * 10 >= len(sets)):
+                theirs.append(self._mas_comun(sc)); conds.append(None)
+                info.append({"base": b, "pct": m["pct"], "condPct": round(100 * len(sc) / len(sets))})
+            # habilidades de velocidad (Liviano de Sneasler, Nado Rápido…): si la lleva 1 de cada 5 o más
+            for hab, (txt, k) in self.VEL_COND.items():
+                con = [x for x in sets if (x.get("ability") or "") == hab]
+                if con and (len(con) * 5 >= len(sets) or len(con) >= 3):
+                    theirs.append(self._mas_comun(con)); conds.append({"label": txt, "mult": k})
+                    info.append({"base": b, "pct": m["pct"], "condPct": round(100 * len(con) / len(sets))})
+        ours_cond = []
+        extra = []
+        for st in ours:
+            c = self.VEL_COND.get(st.get("ability") or "")
+            if c:
+                extra.append((st, {"label": c[0], "mult": c[1]}))
+        with self.lock:
+            rows = self.pool.main.call("speed_tiers", ours=ours + [x for x, _ in extra],
+                                       oursCond=[None] * len(ours) + [c for _, c in extra],
+                                       theirs=theirs, theirsCond=conds)["rows"]
+        for r in rows:
+            if r["side"] == "theirs":
+                r.update(info[r["idx"]])
+        return {"rows": rows, "equipos": len([t for t in self.team_files() if t["grupo"] != "mios"])}
+
+    def consulta_lista(self, my_team: str) -> Dict[str, Any]:
+        """Lo que se puede elegir en la calculadora: tus 6 y las especies del meta (con su set más usado)."""
+        meta = self._sets_meta()
+        ours = self._read_team(my_team) if my_team else []
+        with self.lock:
+            cards = self.pool.main.call("sheet", team=ours, mine=True) if ours else []
+            mc = self.pool.main.call("sheet", team=[meta[b]["set"] for b in meta], mine=False) if meta else []
+        lista = [{"base": b, "pct": meta[b]["pct"], "varPct": meta[b]["varPct"], "card": c} for b, c in zip(meta, mc)]
+        lista.sort(key=lambda x: -x["pct"])
+        return {"mios": cards, "meta": lista}
+
+    def consulta_calc(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        def lado(x):
+            if x.get("lado") == "mio":
+                return self._read_team(body.get("team") or "")[int(x.get("i", 0))], False
+            m = self._sets_meta().get(self._base(x.get("especie") or ""))
+            if not m:
+                raise ValueError("No encuentro ese Pokémon en los equipos de la regulación")
+            return m["set"], True
+        a, av = lado(body.get("atk") or {})
+        d, dv = lado(body.get("def") or {})
+        clima = body.get("clima") if body.get("clima") in ("auto", "none", "sun", "rain", "sand", "snow") else "auto"
+        with self.lock:
+            return self.pool.main.call("calc_rango", attacker=a, defender=d, atkVar=av, defVar=dv,
+                                       atkMega=bool(body.get("atkMega")), defMega=bool(body.get("defMega")),
+                                       weather=clima, intim=bool(body.get("intim")), helpingHand=bool(body.get("mano")),
+                                       spread=(False if body.get("spread") is False else None))
 
     # ------------------------------------------------------------------ cálculo del team preview
     @staticmethod
@@ -2732,6 +3382,10 @@ class App:
                       for n, r in enumerate(R)]
         resumen = self._resumen_preview(tone, mine, best, leadv, cover, R, Th, label(best), weak_m)
         self._log("preview", e["rival"], label(mine), label(best), pts, loss, secs)
+        if not e.get("review_id"):
+            self._tp_guardar(e, [O[i]["name"] for i in mL + [x for x in mS if x not in mL]],
+                             [O[i]["name"] for i in best["L"] + [x for x in best["S"] if x not in best["L"]]],
+                             mine["win"], best["win"], pts, tone)
         rating = None
         if not e.get("review_id") and not e.get("rated"):
             e["rated"] = True
@@ -2922,13 +3576,22 @@ def make_handler(app: App):
         def log_message(self, *a):
             pass
 
+        def handle(self):
+            try:
+                super().handle()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass                        # el navegador cortó la conexión (cambiaste de página): nada que hacer
+
         def _send(self, code: int, body: bytes, ctype: str, cache: bool = False):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "max-age=604800" if cache else "no-store")
             self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass                        # el navegador cerró antes (cambiaste de página): no es un fallo
 
         def _mismo_origen(self) -> bool:
             """Modo doble pantalla: sólo la propia app puede publicar el campo o mandar toques. Exigir JSON obliga a
@@ -2953,29 +3616,18 @@ def make_handler(app: App):
                     self._send(200, f.read_bytes(), "text/javascript; charset=utf-8")
                 else:
                     self._send(404, b"no encontrado", "text/plain")
-            elif u.path in ("/app.css", "/pantallas.js", "/pantallas.css"):   # estilo y modo doble pantalla
-                tipo = "text/javascript; charset=utf-8" if u.path.endswith(".js") else "text/css; charset=utf-8"
-                self._send(200, (WEB / u.path[1:]).read_bytes(), tipo)
-            elif u.path == "/api/pantallas/eventos":
-                q = parse_qs(u.query)
-                rol, cid = q.get("rol", [""])[0], (q.get("cid", [""])[0] or None)
-                if rol not in ("arriba", "abajo"):
-                    self._send(400, b"rol desconocido", "text/plain")
-                    return
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-
-                def escribir(datos: bytes):
-                    self.wfile.write(datos)
-                    self.wfile.flush()
-                # latido cada 2 s: una ventana cerrada se detecta al fallar la escritura (≤ 5 s)
-                servir_eventos(app.buzon, rol, escribir, lambda: True, latido=2.0, cid=cid)
+            elif u.path == "/fonts.css":
+                self._send(200, (WEB / "fonts" / "fonts.css").read_bytes(), "text/css; charset=utf-8", cache=True)
+            elif re.fullmatch(r"/fonts/[a-z0-9-]+\.woff2", u.path) and (WEB / u.path.lstrip("/")).is_file():
+                self._send(200, (WEB / u.path.lstrip("/")).read_bytes(), "font/woff2", cache=True)
+            elif u.path == "/app.css":
+                self._send(200, (WEB / "app.css").read_bytes(), "text/css; charset=utf-8")
             elif u.path == "/vendor/pdf-lib.min.js":
                 self._send(200, (WEB / "vendor" / "pdf-lib.min.js").read_bytes(), "text/javascript; charset=utf-8", cache=True)
             elif u.path == "/plantillas/team-list.pdf":
                 self._send(200, (WEB / "plantillas" / "team-list.pdf").read_bytes(), "application/pdf")
+            elif u.path in ("/especies.json", "/iconos.json"):   # nombres de especies y su icono de menú (hoja de Showdown)
+                self._send(200, (WEB / u.path[1:]).read_bytes(), "application/json", cache=True)
             elif u.path == "/manifest.webmanifest":      # RooBot instalable como app (Chrome en Android)
                 self._send(200, (WEB / "manifest.webmanifest").read_bytes(), "application/manifest+json")
             elif u.path == "/sw.js":
@@ -3023,10 +3675,16 @@ def make_handler(app: App):
                     self._json({"error": str(e)}, 400)
             elif u.path == "/api/ajustes":
                 self._json(app.ajustes())
+            elif u.path == "/api/dudas":
+                self._json(app.dudas_estado())
             elif u.path == "/api/logros":
                 self._json(logros.estado(app))
             elif u.path == "/api/semana":
                 self._json(logros.resumen_semana(app))
+            elif u.path == "/api/sync":
+                self._json(app.sync_estado())
+            elif u.path == "/api/sync/buscar":
+                self._json({"encontrados": sinc.buscar()})
             elif u.path == "/api/fondos":
                 self._json({"fondos": [{"id": k, "nombre": v} for k, v in sprites.FONDOS.items()]})
             elif u.path == "/api/mis_partidas":
@@ -3041,7 +3699,15 @@ def make_handler(app: App):
             elif u.path == "/api/ficha/progress":
                 self._json(app.ficha_progress(parse_qs(u.query).get("id", [""])[0]))
             elif u.path == "/api/weak":
-                self._json(app.debil.stats())
+                w = app.debil.stats()
+                w["consejo"] = consejos.del_dia(w.get("peor"))
+                self._json(w)
+            elif u.path == "/api/offline":
+                self._json(app.offline_estado())
+            elif u.path == "/api/consulta/velocidades":
+                self._json(app.consulta_velocidades(parse_qs(u.query).get("team", [""])[0]))
+            elif u.path == "/api/consulta/lista":
+                self._json(app.consulta_lista(parse_qs(u.query).get("team", [""])[0]))
             elif u.path == "/api/replay/progress":
                 self._json(app.replay_progress(parse_qs(u.query).get("id", [""])[0]))
             elif u.path == "/api/preview_progress":
@@ -3051,22 +3717,12 @@ def make_handler(app: App):
 
         def do_POST(self):
             u = urlparse(self.path)
-            if u.path.startswith("/api/pantallas/") and not self._mismo_origen():
-                self._send(403, b"solo desde RooBot", "text/plain")
-                return
             try:
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n) or b"{}")
                 if u.path == "/api/shutdown":
                     self._json({"ok": True})
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
-                    return
-                if u.path == "/api/pantallas/campo":
-                    self._json({"v": app.buzon.publicar_campo(body, body.get("cid"))})
-                    return
-                if u.path == "/api/pantallas/toque":
-                    app.buzon.publicar_toque({k: body[k] for k in ("ruta", "id", "clave") if k in body})
-                    self._json({"ok": True})
                     return
                 if u.path == "/api/team/add":
                     try:
@@ -3083,10 +3739,21 @@ def make_handler(app: App):
                     self._json(app.quieto(bool(body.get("on"))))
                 elif u.path == "/api/preparar":
                     self._json(app.preparar(body.get("team", ""), list(body.get("kinds") or ["mixto"]), body.get("rival") or ""))
+                elif u.path == "/api/sync/ajustes":
+                    self._json(app.sync_ajustes(body))
+                elif u.path == "/api/sync/ahora":
+                    try:
+                        self._json(app.sync_ahora())
+                    except ValueError as e:
+                        self._json({"error": str(e)}, 400)
                 elif u.path == "/api/mis_partidas/enlaces":
                     self._json(app.analizar_enlaces(body.get("team", ""), body.get("texto", "")))
                 elif u.path == "/api/mis_partidas/analizar":
-                    self._json(app.analizar_mis_partidas(body.get("team", ""), body.get("ids")))
+                    self._json(app.analizar_mis_partidas(body.get("team", ""), body.get("ids"), bool(body.get("informe"))))
+                elif u.path == "/api/offline/preparar":
+                    self._json(app.offline_preparar())
+                elif u.path == "/api/consulta/calc":
+                    self._json(app.consulta_calc(body))
                 elif u.path == "/api/ficha/start":
                     self._json(app.ficha_start(body.get("team", ""), bool(body.get("refresh")), bool(body.get("solo_cache"))))
                 elif u.path == "/api/ficha/notes":
@@ -3119,6 +3786,12 @@ def make_handler(app: App):
                     self._json(app.preview_hint(body.get("id", ""), [int(x) for x in body.get("sel") or []]))
                 elif u.path == "/api/preview_eval":
                     self._json(app.preview_eval(body["id"], [int(x) for x in body["pair"]]))
+                elif u.path == "/api/duda":
+                    self._json(app.duda_guardar(body["id"], body.get("nota") or ""))
+                elif u.path == "/api/dudas/next":
+                    self._json(app.duda_siguiente(body.get("id") or ""))
+                elif u.path == "/api/dudas/answer":
+                    self._json(app.duda_juzgar(body["id"], body.get("juicio", ""), body.get("nota") or "", body.get("pid") or ""))
                 elif u.path == "/api/evaluate":
                     self._json(app.evaluate(body["id"], body["choice"], body.get("label", ""), bool(body.get("otraVez"))))
                 else:

@@ -9,7 +9,7 @@ async function newPreview(){
     startPreview(await api('/api/preview_new', {team:$('#team').value, rival: rivalFor(), realistic: OPT.realistic}));
   } catch(e){
     overlay(`<div class="ball"></div><b>No se pudo preparar</b><p>${esc(e.message)}</p>`);
-    setStatus('⚠ '+esc(e.message)); BUSY=false;
+    setStatus(ic('alerta') + ' '+esc(e.message)); BUSY=false;
   }
   $('#newBtn').disabled = false;
 }
@@ -21,6 +21,12 @@ function startPreview(r){
   $('#teambar').className=''; $('#kindbadge').textContent='';
   $('#resultCard').style.display='none';
   drawTP(); overlay(null); BUSY = false; drawTPControls();
+  // v58: los leads de tu ficha (si ya está calculada) para tenerlos a mano mientras eliges
+  TP.ficha = null;
+  const tid = TP.id;
+  if (!TP.review) api('/api/ficha/start', {team: $('#team').value, solo_cache: true}).then(f => {
+    if (TP && TP.id === tid) { TP.ficha = f && f.ready ? f.ficha : false; if (!TP.result) drawTPControls(); }
+  }).catch(() => {});
   const b3 = TP.bo3;
   $('#log').innerHTML = `<p class="turn">Team preview${b3 ? ` · partida ${b3.juego} del Bo3` : ''} · vs ${esc(TP.rival)}</p>${flagsHTML(TP)}` + reviewIntro(TP.review) +
     (b3 ? b3.historial.map(x => `<p class="bo3h">Partida ${x.juego}: abrió con <b>${esc(x.lead.join(' + '))}</b>, atrás ${esc(x.atras.join(' y '))}.</p>`).join('') +
@@ -97,7 +103,46 @@ function drawTPControls(){
   const go = document.createElement('button'); go.className = 'btn primary'; go.textContent = 'Confirmar selección'; go.disabled = !ready || BUSY || !!TP.result; go.onclick = evaluateTP;
   const undo = document.createElement('button'); undo.className = 'btn'; undo.textContent = 'Deshacer'; undo.disabled = BUSY || !!TP.result; undo.onclick = () => { TP.sel = []; drawTP(); drawTPControls(); };
   bar.append(go, undo); sum.appendChild(bar); sum.insertAdjacentHTML('beforeend', TP.result ? '' : relojHTML()); c.appendChild(sum);
+  if (!TP.result) c.insertAdjacentHTML('beforeend', tpAyudas());
+  for (const b of c.querySelectorAll('[data-usar]')) b.onclick = () => usarSeleccion(JSON.parse(b.dataset.usar));
   updateProg();
+}
+/* v58: tus leads de «Mi equipo» y lo que elegiste la última vez contra un equipo parecido */
+const nombresLead = t => String(t || '').split(/\s*(?:\+| y |,)\s*/).filter(Boolean);
+function tpAyudas(){
+  if (!TP || TP.review) return '';
+  const idx = n => TP.ours.findIndex(m => m.name === n);
+  const fila = (lead, back, extra, usar) => `<div class="tpa-f">${lead.map(n => pkIcon(n)).join('')}<span class="tpa-sep">atrás</span>${back.map(n => pkIcon(n, 'pq')).join('')}${extra}
+      ${usar ? `<button class="btn sm tpa-usar" data-usar='${esc(JSON.stringify(usar))}'>Usar</button>` : ''}</div>`;
+  let h = '';
+  const f = TP.ficha;
+  if (f && (f.leads || []).length) {
+    h += `<section class="tpa"><h4>${ic('doc')} Tus leads <small>de «Mi equipo»</small></h4>` + f.leads.slice(0, 3).map(l => {
+      const lead = nombresLead(l.label), back = nombresLead(l.back), sel = [...lead, ...back].map(idx);
+      return fila(lead, back, `<span class="tpa-n" title="Equipos del metajuego con buen turno 1">${l.buenos}/${l.total}</span>`, sel.every(i => i >= 0) && sel.length === 4 ? sel : null);
+    }).join('') + (f.notes ? `<p class="tpa-nota" title="${esc(f.notes)}">${esc(f.notes.split('\n')[0])}</p>` : '') + '</section>';
+  } else if (TP.ficha === false) {
+    h += `<section class="tpa vacia"><h4>${ic('doc')} Tus leads</h4><p>Calcula la ficha en «Mi equipo» y tus mejores leads saldrán aquí.</p></section>`;
+  }
+  const u = TP.ultima;
+  if (u && u.sel) {
+    const cuando = new Date(u.fecha.replace(' ', 'T')).toLocaleDateString('es-ES', {day: 'numeric', month: 'short'});
+    const res = u.winMine != null ? `ganabas el <b>${Math.round(100 * u.winMine)} %</b>` : `<b>${u.pts}</b> puntos`;
+    const mej = u.best && u.best.join() !== u.sel.join() ? (u.winBest != null ? ` · la mejor, el ${Math.round(100 * u.winBest)} %` : ' · había una mejor') : ' · era de las mejores';
+    const sel = u.sel.map(idx);
+    h += `<section class="tpa"><h4>${ic('repetir')} La última vez <small>${esc(cuando)} · ${u.mismo ? 'este mismo equipo' : `equipo parecido (${u.iguales} de 6 iguales)`}</small></h4>
+      ${fila(u.sel.slice(0, 2), u.sel.slice(2), `<span class="tpa-t ${u.tone || ''}"></span>`, sel.every(i => i >= 0) ? sel : null)}
+      <p class="tpa-res">${res}${mej}</p>
+      ${u.best && u.best.join() !== u.sel.join() ? `<div class="tpa-mejor"><small>La mejor era</small>${fila(u.best.slice(0, 2), u.best.slice(2), '', u.best.map(idx).every(i => i >= 0) ? u.best.map(idx) : null)}</div>` : ''}
+    </section>`;
+  }
+  return h ? `<div class="tp-ayudas">${h}</div>` : '';
+}
+function usarSeleccion(sel){
+  if (!TP || TP.result || BUSY || !Array.isArray(sel) || sel.length !== 4) return;
+  TP.sel = sel.slice();
+  api('/api/preview_hint', {id: TP.id, sel: TP.sel}).catch(() => {});
+  drawTP(); drawTPControls();
 }
 function updateProg(){
   const i = $('#tpprog'); if (!i || !TP) return;
@@ -110,7 +155,7 @@ function tpTimeout(){
   if (!TP || TP.result || BUSY) return;
   for (let i = 0; i < TP.ours.length && TP.sel.length < 4; i++) if (!TP.sel.includes(i)) TP.sel.push(i);
   drawTP(); drawTPControls();
-  setStatus('⏱ Se acabó el tiempo: se completan tus 4 con los primeros de tu equipo.');
+  setStatus('Se acabó el tiempo: se completan tus 4 con los primeros de tu equipo.');
   evaluateTP();
 }
 async function evaluateTP(){
@@ -129,7 +174,7 @@ async function evaluateTP(){
               : `<p class="turn">Mejor lead</p><p><b>${esc(r.ranking.find(x=>x.best).label)}</b><br><span class="dim">Atrás: ${esc(r.bestBack.map(i=>TP.ours[i].name).join(' y '))}</span></p>`));
     L.scrollTop = L.scrollHeight;
     setStatus(`Pulsa <b>${esc($('#newBtn').textContent)}</b> para seguir.`); loadHistory();
-  } catch(e){ setStatus('⚠ ' + esc(e.message)); }
+  } catch(e){ setStatus(ic('alerta') + ' ' + esc(e.message)); }
   BUSY = false; drawTPControls();
 }
 function showTPResultFull(r){
@@ -159,7 +204,7 @@ async function siguientePartidaBo3(){
   if (!TP || BUSY) return;
   BUSY = true; setStatus('Preparando la siguiente partida del Bo3…', true);
   try { startPreview(await api('/api/preview_bo3', {id: TP.id})); }
-  catch(e){ setStatus('⚠ ' + esc(e.message)); BUSY = false; }
+  catch(e){ setStatus(ic('alerta') + ' ' + esc(e.message)); BUSY = false; }
 }
 function showTPResult(r){
   if (r.full) return showTPResultFull(r);
@@ -227,22 +272,36 @@ function fakeOutNote(){
     const targets = POS.view.sides[1-s].pokemon.filter(x => x.active);
     const safe = targets.filter(x => x.psyProtected || x.prioShield);
     if (safe.length && safe.length >= targets.length)
-      out.push(`<p>🛡 ${who} <b>${esc(m.name)}</b> acaba de entrar, pero su ${esc(fo.name)} <b>no funciona</b>: ${safe.map(x=>esc(x.name)).join(' y ')} ${safe.length>1?'están protegidos':'está protegido'} (${esc(safe[0].psyProtected ? 'Campo Psíquico' : safe[0].prioShield)}).</p>`);
+      out.push(`<p>${ic('escudo')} ${who} <b>${esc(m.name)}</b> acaba de entrar, pero su ${esc(fo.name)} <b>no funciona</b>: ${safe.map(x=>esc(x.name)).join(' y ')} ${safe.length>1?'están protegidos':'está protegido'} (${esc(safe[0].psyProtected ? 'Campo Psíquico' : safe[0].prioShield)}).</p>`);
     else if (safe.length)
-      out.push(`<p>⚡ ${who} <b>${esc(m.name)}</b> acaba de entrar: ${esc(fo.name)} funciona, pero no contra ${esc(safe[0].name)} (${esc(safe[0].psyProtected ? 'Campo Psíquico' : safe[0].prioShield)}).</p>`);
+      out.push(`<p>${it('kingsrock', 'p')} ${who} <b>${esc(m.name)}</b> acaba de entrar: ${esc(fo.name)} funciona, pero no contra ${esc(safe[0].name)} (${esc(safe[0].psyProtected ? 'Campo Psíquico' : safe[0].prioShield)}).</p>`);
     else
-      out.push(`<p>⚡ ${who} <b>${esc(m.name)}</b> acaba de entrar: <b>${esc(fo.name)} funciona</b> este turno.</p>`);
+      out.push(`<p>${it('kingsrock', 'p')} ${who} <b>${esc(m.name)}</b> acaba de entrar: <b>${esc(fo.name)} funciona</b> este turno.</p>`);
   }
   return out.join('');
 }
 
 /* v54: la hoja de un Pokémon del team preview, grande, en el panel de la derecha */
 const STAT_ES = {hp: 'PS', atk: 'Ataque', def: 'Defensa', spa: 'At. Esp.', spd: 'Def. Esp.', spe: 'Velocidad'};
+/* v63: las estadísticas como en la tarjeta de Champions: el valor y una barra naranja con los SP que lleva (de 32).
+   Del rival, el rango de 0 a 32 SP con la barra rayada. ▲ ▼: lo que sube y baja su naturaleza */
+const ST_CH = [['hp', 'PS', 'PS'], ['atk', 'Ataque', 'Ata'], ['def', 'Defensa', 'Def'], ['spa', 'At. Esp.', 'AtE'], ['spd', 'Def. Esp.', 'DfE'], ['spe', 'Velocidad', 'Vel']];
+function statsCampeon(m, mine, compacto){
+  const real = mine && m.stats, rango = !mine && m.statsMin && m.statsMax;
+  if (!real && !rango) return '';
+  const fila = ([k, l, c]) => {
+    const nat = m.natureUp === k ? '<em class="nu">▲</em>' : m.natureDown === k ? '<em class="nd">▼</em>' : '';
+    const sp = real && m.sp ? (m.sp[k] || 0) : null;           // (las fichas guardadas antes de la v63 no traen los SP)
+    const val = real ? `<b>${m.stats[k]}</b>` : `<b class="rg">${m.statsMin[k]}–${m.statsMax[k]}</b>`;
+    const bar = sp != null ? `<i style="width:${Math.round(100 * sp / 32)}%"></i>` : real ? '' : '<i class="rayas"></i>';
+    return `<div class="sc-r${k === 'spe' ? ' vel' : ''}"><span>${compacto ? c : l}${nat}</span>${val}<span class="sc-b">${bar}</span><small>${sp != null ? sp : ''}</small></div>`;
+  };
+  return `<div class="sc${compacto ? ' cmp' : ''}">${ST_CH.map(fila).join('')}</div>`;
+}
 function hojaTP(m, mine){
-  const pane = $('#paneLog'); if (!pane) return;
-  if (typeof showPane === 'function' && PANE !== 'log') showPane('log');
+  const panel = $('#sidepanel'); if (!panel) return;
   let box = $('#tpHoja');
-  if (!box) { box = document.createElement('div'); box.id = 'tpHoja'; pane.prepend(box); }
+  if (!box) { box = document.createElement('div'); box.id = 'tpHoja'; panel.prepend(box); }   // fuera del registro: se ve aunque esté plegado
   const bs = m.baseStats || null;
   const barra = (k, v) => {
     const mark = m.natureUp === k ? ' up' : m.natureDown === k ? ' down' : '';
@@ -255,9 +314,9 @@ function hojaTP(m, mine){
       <div class="hs-it">${itemIco(m.itemNum)}<span>${esc(m.item || 'Sin objeto')}</span></div><div class="hs-ab">✦ ${esc(m.ability || '?')}</div>
       ${m.nature ? `<div class="hs-na">${esc(m.nature)}</div>` : ''}</div></div>
     <div class="hs-mvs">${(m.moves || []).map(mv).join('')}</div>
-    ${bs ? `<div class="hs-sts">${['hp', 'spa', 'atk', 'spd', 'def', 'spe'].map(k => barra(k, bs[k])).join('')}</div>` : ''}
+    ${statsCampeon(m, mine) || (bs ? `<div class="hs-sts">${['hp', 'spa', 'atk', 'spd', 'def', 'spe'].map(k => barra(k, bs[k])).join('')}</div>` : '')}
     ${m.mega ? `<div class="hs-mega">✦ Mega: <b>${esc(m.mega.name)}</b> · ${(m.mega.types || []).map(t => esc(TYPE_ES[t] || t)).join('/')} · ${esc(m.mega.ability || '')} · Vel ${m.mega.baseSpe}</div>` : ''}
-    ${mine && m.stats ? `<div class="hs-real">Tus stats: ${m.stats.hp} PS · ${m.stats.atk} Atq · ${m.stats.def} Def · ${m.stats.spa} AtE · ${m.stats.spd} DfE · <b>${m.stats.spe} Vel</b></div>` : mine ? '' : '<div class="hs-real">Sus SP no se ven en la hoja: las barras son las stats base.</div>'}`;
+    ${mine ? '' : '<div class="hs-real">Sus SP no se ven en la hoja: cada estadística va de 0 a 32 SP.</div>'}`;
   box.querySelector('.hs-sp').appendChild(spriteImg(m, false));
   box.classList.toggle('mio', !!mine);
 }
