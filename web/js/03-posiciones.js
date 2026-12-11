@@ -288,18 +288,21 @@ function showResult(r){
   if (r.seconds !== undefined) sessionRecord({points: r.points, tone: r.tone});
   $('#resultCard').style.display='block';
   const box = $('#result'); box.style.display='block';
-  const best = r.options.find(o => o.best), mineO = r.options.find(o => o.mine);
+  const mineO = r.options.find(o => o.mine);
+  // v65: con riesgo, la recomendada es la más segura (no la de más valor)
+  const R = r.riesgo, best = R ? {label: R.segura.label, mine: false} : r.options.find(o => o.best);
   const mood = r.tone === 'good' ? 'good' : r.tone === 'ok' ? 'ok' : 'bad';
-  const said = {
+  const said = R ? (R.franja === 'arriesgada' ? 'Buena, pero te expones: había una casi igual de buena y más segura.' : 'Arriesgas demasiado: si el rival te lee, lo pagas caro.') : {
     good: pickOf(['¡Bien visto!', '¡Eso es!', 'Buena lectura.'], POS.id) + (best && !best.mine ? ' Había otra igual de buena.' : ''),
     ok: r.dudosa ? 'Dudosa: mirando dos turnos no está claro que sea un error.' : r.prudente ? 'Discutible: tu jugada prepara el turno siguiente. ¿Rinde de verdad?' : 'Casi: la diferencia es pequeña.',
     bad: pickOf(['Uy, esta costaba.', 'Aquí se escapaba algo.', 'Ésta tenía trampa.'], POS.id),
   }[mood];
   const play = lbl => esc(lbl || '').split(' | ').map(x => `<div>${x.replace(/^([^:]+):/, '<b>$1:</b>')}</div>`).join('');
   let h = rooHTML(said, mood, 60) +
-    `<div class="vrow"><span class="vbadge ${r.tone}">${esc(r.tone === 'bad' ? r.verdict : r.verdict.split(':')[0])}</span>
+    `<div class="vrow"><span class="vbadge ${r.tone}">${esc(r.tone === 'bad' && !R ? r.verdict : r.verdict.split(':')[0])}</span>
       <span class="muted"><b>${r.points}</b> puntos${flagsHTML({endgame:r.endgame})}</span></div>`;
-  if (best && !best.mine) h += `<div class="vplays"><div class="vp best"><span>Mejor jugada</span>${play(best.label)}</div><div class="vp"><span>Tu jugada</span>${play(mineO && mineO.label)}</div></div>`;
+  if (best && !best.mine) h += `<div class="vplays"><div class="vp best"><span>${R ? 'La más segura' : 'Mejor jugada'}</span>${play(best.label)}</div><div class="vp"><span>Tu jugada</span>${play(mineO && mineO.label)}</div></div>`;
+  h += riesgoHTML(r);
   const why = (r.why || []).filter(l => !/^La mejor jugada era/.test(l));
   // el resumen (3 líneas como mucho); la mejor jugada ya está en su recuadro, así que no se repite
   const res = (r.resumen || why.slice(0, 2)).filter((l, i) => !(i === 0 && best && !best.mine && /^(Mejor|Algo mejor):/.test(l)));
@@ -318,6 +321,25 @@ function showResult(r){
   wireResult(box);
   const nx = box.querySelector('[data-next]'); if (nx) nx.onclick = () => $('#newBtn').click();
   const ov = box.querySelector('[data-otra]'); if (ov) ov.onclick = otraVez;
+}
+/* v65: el peor caso de tu jugada frente al de la jugada segura (sólo si arriesgas de más) */
+function riesgoHTML(r){
+  const R = r.riesgo;
+  if (!R || !R.tuya) return '';
+  const lista = xs => xs.map(c => esc(c[0]) + (c[1] < 0.95 ? ` (${Math.round(100 * c[1])} %)` : '')).join(' y ');
+  const caen = b => {
+    const t = (b.caen || []).filter(c => c[2] === 'tuyo'), o = (b.caen || []).filter(c => c[2] === 'suyo');
+    const partes = [];
+    if (t.length) partes.push(`pierdes a <b>${lista(t)}</b>`);
+    if (o.length) partes.push(`${o.length > 1 ? 'caen sus' : 'cae su'} ${lista(o)}`);
+    return partes.length ? partes.join(' y ') : 'no cae nadie';
+  };
+  const fila = (t, b) => b ? `<div class="rg-f"><span>${t}</span><p>si el rival hace <i>${esc(b.respuesta)}</i> → ${caen(b)}</p></div>` : '';
+  const pts = Math.round(50 * R.valor);
+  return `<div class="rg ${R.franja}"><h4>${ic('alerta')} Peor caso <small>· si te leen, ${pts} puntos menos de opciones de ganar que con la segura</small></h4>
+    ${fila('Tu jugada', R.tuya)}${fila('La segura', R.segura)}
+    <p class="muted rg-n">${R.franja === 'arriesgada' ? 'Vale casi lo mismo de media, pero si el rival te lee pierdes más. No baja tu rating.'
+      : 'Había una jugada casi igual de buena que no te expone así.'}</p></div>`;
 }
 /* v64: «No me convence» en los ejercicios de verdad (no en «otra vez», ni al revisar, ni en las propias dudas) */
 function puedeDudar(r){ return !!(POS && POS.id && !POS.otraVez && !POS.rev && !POS.duda && r.seconds !== undefined); }

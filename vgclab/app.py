@@ -42,7 +42,7 @@ from . import sincronizar as sinc
 from . import consejos
 
 WEB = ROOT / "web"
-APP_VERSION = "64"
+APP_VERSION = "65"
 
 
 def toid(s: str) -> str:
@@ -373,12 +373,15 @@ class Rating:
         for a in self.AREAS:
             self.data.setdefault(a, {"r": 1500.0, "n": 0, "hist": []})
 
-    def update(self, area: str, difficulty: float, points: float) -> Dict[str, Any]:
+    def update(self, area: str, difficulty: float, points: float, sin_bajar: bool = False) -> Dict[str, Any]:
+        """sin_bajar (v65): «Correcta, pero arriesgada» puede subir el rating, pero no bajarlo."""
         with self.lock:
             d = self.data[area]
             expected = 1 / (1 + 10 ** ((difficulty - d["r"]) / 400))
             k = 40 if d["n"] < 30 else 24          # al principio se mueve más rápido
             delta = k * (points / 100 - expected)
+            if sin_bajar:
+                delta = max(0.0, delta)
             before = d["r"]
             d["r"] = round(d["r"] + delta, 1)
             d["n"] += 1
@@ -1188,6 +1191,27 @@ class App:
         best, loss = V.ajuste_experiencia(qm, mine, best, loss, eq_mine, lp, self._policy_cfg())
         verdict, tone, pts, prudent = V.veredicto(
             loss, eq_mine, lambda: self._plan_vs_attack(ours[mine]["choice"], ours[best]["choice"]), aceptable)
+        # v65: riesgo. Entre las jugadas que no pierden mucho valor, la más segura (peor caso menos malo frente a las
+        # respuestas plausibles del rival). En un final, sobre su tabla jugada hasta el final.
+        riesgo = None
+        try:
+            if la:
+                filas, cols = list(la["rows"]), list(la["cols"])
+                Rk = V.riesgo_tabla(la["sub"], [la["q2"].get(i, -9.0) for i in filas], list(range(len(filas))),
+                                    filas.index(mine) if mine in filas else -1, [la["col2"].get(c, 0.0) for c in cols])
+                R = {"segura": filas[Rk["segura"]] if 0 <= Rk["segura"] < len(filas) else mine,
+                     "peor": {filas[a]: cols[b] for a, b in Rk["peor"].items()},
+                     "peor_valor": {filas[a]: x for a, x in Rk["peor_valor"].items()}, "riesgo": Rk["riesgo"]}
+            else:
+                R = V.riesgo_tabla(M, q, valid, mine, col)
+            t = V.veredicto_riesgo(tone, prudent, R["riesgo"], pts)
+            if t:
+                if t[3] != "segura":
+                    verdict, tone, pts = t[0], t[1], t[2]
+                riesgo = {"segura": R["segura"], "peor": R["peor"], "peor_valor": R["peor_valor"],
+                          "valor": R["riesgo"], "franja": t[3]}
+        except Exception as e:      # si falla, se queda el veredicto por valor
+            print("riesgo:", e)
         options = sorted(({"label": ours[i]["label"], "q": round(q[i], 3), "eq": round(row[i], 3), "mine": i == mine,
                            "best": i == best,
                            **({"q2": round(la["q2"][i], 3), "eq2": round(la["row2"][i], 3)} if la and i in la["q2"] else {})}
@@ -1196,8 +1220,35 @@ class App:
                           key=lambda o: -o["p"])
         return {"q": q, "valid": valid, "bad": bad, "best": best, "best1": best1, "la": la, "loss": loss,
                 "eq_mine": eq_mine, "exp_res": exp_res, "q_exp": q_exp, "lp": lp, "verdict": verdict, "tone": tone,
-                "pts": pts, "prudent": prudent, "options": options, "expected": expected,
+                "pts": pts, "prudent": prudent, "options": options, "expected": expected, "riesgo": riesgo,
                 "experiencia": self._exp_summary(lp, valid, ours) if lp else None}
+
+    def _bloque_peor(self, worlds, res, i: int, R: Dict[str, Any]) -> Dict[str, Any]:
+        """v65: el peor caso de la jugada i: qué respuesta del rival y quién cae (probabilidad ≥ 0,3; vacío si el
+        motor no puede reproducirla en ese mundo posible)."""
+        j = R["peor"].get(i)
+        caen: List[list] = []
+        if j is not None:
+            try:
+                with self.lock:
+                    o = self.pool.main.call("outcome", state=worlds[0], ours=res["ours"][i]["choice"],
+                                            theirs=[{"choice": res["theirs"][j]["choice"], "w": 1}], seeds=6)
+                for lado, quien in ((0, "tuyo"), (1, "suyo")):
+                    for m in (o.get("mons") or [[], []])[lado]:
+                        if m.get("ko", 0) >= 0.3:
+                            caen.append([m["name"], round(m["ko"], 2), quien])
+            except Exception:
+                caen = []
+        return {"label": res["ours"][i]["label"], "respuesta": res["theirs"][j]["label"] if j is not None else "",
+                "peor": round(R["peor_valor"].get(i, 0.0), 3), "caen": caen}
+
+    def _riesgo_out(self, worlds, res, mine: int, riesgo: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        """v65: lo que ve la interfaz del riesgo (sólo si tu jugada es arriesgada o un fallo por riesgo)."""
+        if not riesgo or riesgo["franja"] not in ("arriesgada", "fallo"):
+            return None
+        return {"franja": riesgo["franja"], "valor": round(riesgo["valor"], 3),
+                "tuya": self._bloque_peor(worlds, res, mine, riesgo),
+                "segura": self._bloque_peor(worlds, res, riesgo["segura"], riesgo)}
 
     def _endgame_lines(self, state, res, la, mine, best) -> Dict[str, Any]:
         """Líneas esperadas (hasta el final) con la mejor jugada y con la tuya, contra su respuesta más probable."""
@@ -1342,10 +1393,15 @@ class App:
         v = self._valorar(state, worlds, extras, K, res, mine, V.ACEPTABLE, eg_cache)
         q, valid, best, la, loss = v["q"], v["valid"], v["best"], v["la"], v["loss"]
         verdict, tone, pts, prudent = v["verdict"], v["tone"], v["pts"], v["prudent"]
+        riesgo, mas_valor = v.get("riesgo"), None
+        if riesgo and riesgo["franja"] in ("arriesgada", "fallo") and riesgo["segura"] != best:
+            mas_valor, best = ours[best]["label"], riesgo["segura"]     # v65: se recomienda la segura
+        fallo_riesgo = bool(riesgo and riesgo["franja"] == "fallo")
         dudosa = False
         un_turno = {"verdict": verdict, "tone": tone, "best": ours[best]["label"], "loss": round(loss, 3)}
         dos_turnos = None
-        if (fondo or (tone == "bad" and not prudent)) and not la:   # antes de llamarlo error, se repite el cálculo
+        # (la comprobación a dos turnos es para los errores por valor: un fallo por riesgo no se rebaja a «Dudosa»)
+        if (fondo or (tone == "bad" and not prudent and not fallo_riesgo)) and not la:   # antes de llamarlo error, se repite el cálculo
             try:
                 previo = None
                 if pre and pre.get("event2"):
@@ -1356,7 +1412,7 @@ class App:
                 if v2:
                     dos_turnos = {"verdict": v2["verdict"], "tone": v2["tone"], "best": ours[v2["best"]]["label"],
                                   "loss": round(v2["loss"], 3)}
-                    if tone == "bad" and not prudent:
+                    if tone == "bad" and not prudent and not fallo_riesgo:
                         verdict, tone, pts, dudosa = V.confirmar((verdict, tone, pts, prudent),
                                                                  (v2["verdict"], v2["tone"], v2["pts"], v2["prudent"]))
             except Exception as e:
@@ -1402,7 +1458,7 @@ class App:
         if not entry.get("review_id") and not entry.get("rated") and not prudent and not dudosa and not otra_vez:
             entry["rated"] = True
             diff = entry.get("difficulty") or difficulty_from(q, [o.get("prior", 0) for o in ours], valid)
-            rating = self.rating.update("tactico", diff, pts)
+            rating = self.rating.update("tactico", diff, pts, sin_bajar=bool(riesgo and riesgo["franja"] == "arriesgada"))
         review = None if otra_vez else self._after_eval(entry, "good" if prudent or dudosa else tone, label, ours[best]["label"], loss,
                                                        {"tipo": entry["pos"]["kind"], "pos": entry["pos"]})
         core = self._core_matrix(v["exp_res"], mine, best)
@@ -1415,7 +1471,8 @@ class App:
                 "realistic": bool(entry.get("realistic")), "review": review, "experiencia": v["experiencia"],
                 "endgame": bool(la), "value2": round(la["value"], 3) if la else None,
                 "rating": rating, "critical": entry.get("critical"), "cats": cats, "focus": entry.get("focus"),
-                "prudente": prudent, "dudosa": dudosa, "un_turno": un_turno, "dos_turnos": dos_turnos}
+                "prudente": prudent, "dudosa": dudosa, "un_turno": un_turno, "dos_turnos": dos_turnos,
+                "riesgo": self._riesgo_out(worlds, res, mine, riesgo), "masValor": mas_valor}
 
     def _move_info(self, sim) -> Dict[str, Any]:
         """Tipo y categoría de los movimientos del turno simulado (para animarlos). Llamar con self.lock tomado."""
@@ -1815,8 +1872,12 @@ class App:
         v = self._valorar(state, worlds, extras, K, res, mine, V.IMPRECISION)
         best, best1, la, loss, lp = v["best"], v["best1"], v["la"], v["loss"], v["lp"]
         verdict, tone, pts, prudent = v["verdict"], v["tone"], v["pts"], v["prudent"]
+        riesgo, mas_valor = v.get("riesgo"), None
+        if riesgo and riesgo["franja"] in ("arriesgada", "fallo") and riesgo["segura"] != best:
+            mas_valor, best = ours[best]["label"], riesgo["segura"]
+        fallo_riesgo = bool(riesgo and riesgo["franja"] == "fallo")
         dudosa = False
-        if tone == "bad" and not prudent and not la and not os.environ.get("ROOBOT_SIN_COMPROBAR"):
+        if tone == "bad" and not prudent and not la and not fallo_riesgo and not os.environ.get("ROOBOT_SIN_COMPROBAR"):
             # antes de llamarlo error, otra opinión: otros mundos posibles (de su hoja) y otras tiradas
             try:
                 if os.environ.get("ROOBOT_COMPROBAR", "2t") == "2t":
@@ -1866,7 +1927,8 @@ class App:
         return {"_raw": raw, "experiencia": v["experiencia"], "turn": d["turn"], "skipped": False, "partial": partial, "verdict": verdict, "tone": tone, "points": pts,
                 "loss": round(loss, 3), "mine": ours[mine]["label"], "best": ours[best]["label"], "why": why, "resumen": resumen,
                 "options": v["options"], "expected": v["expected"], "value": round(res["value"], 3), "realistic": True,
-                "endgame": bool(la), "world": worlds[0], "cats": cats, "prudente": prudent, "dudosa": dudosa}
+                "endgame": bool(la), "world": worlds[0], "cats": cats, "prudente": prudent, "dudosa": dudosa,
+                "riesgo": self._riesgo_out(worlds, res, mine, riesgo), "masValor": mas_valor}
 
     def _analyze_replay(self, entry) -> None:
         parsed = entry["parsed"]
@@ -3203,9 +3265,17 @@ class App:
         D = duel_matrix(setup["table"])
         presence = [sum(r["p"] for r in R if j in r["order"]) for j in range(len(Th))]
         pw = sum(presence) or 1.0
-        # cobertura 1 contra 1: lo bien que responde tu mejor Pokémon a cada uno de los que suele traer
-        cover = {_k(b["set"]): sum(p * max(D[i][j]["v"] for i in b["set"]) for j, p in enumerate(presence)) / pw
-                 for b in setup["bring"]}
+        # cobertura 1 contra 1: lo bien que responde tu mejor Pokémon a cada uno de los que suele traer.
+        # v64: si en los 4 van dos con piedra, sólo uno megaevoluciona: se prueba cada opción y vale la mejor
+        tb = setup["table"]
+        holders = tb.get("holders") or []
+        Db = duel_matrix({**tb, **tb["base"]}) if tb.get("base") and any(holders) else None
+
+        def cubre(S):
+            opciones = [i for i in S if Db and holders[i]] or [-1]
+            return max(sum(p * max((Db if (Db and holders[i] and i != m) else D)[i][j]["v"] for i in S)
+                           for j, p in enumerate(presence)) / pw for m in opciones)
+        cover = {_k(b["set"]): cubre(b["set"]) for b in setup["bring"]}
         wl, wg, wc = cls.SEL_W
         options = []
         for b in setup["bring"]:

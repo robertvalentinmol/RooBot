@@ -76,6 +76,49 @@ def veredicto(loss: float, eq_mine: float, plan_vs_ataque: Callable[[], bool],
     return verdict, "bad", pts, False
 
 
+# ------------------------------------------------------------------ v65: veredicto por riesgo
+# La jugada recomendada es la más segura (peor caso menos malo frente a las respuestas plausibles del rival) entre
+# las que no pierden mucho valor (las que no serían error). Tu riesgo = peor caso de la segura − peor caso de la tuya.
+RIESGO_AVISO = 0.10        # 5 puntos de opciones de ganar
+RIESGO_FALLO = 0.30        # ya no da «Fallo por riesgo» (v65: el riesgo sólo avisa)
+RESPUESTA_PROBABLE = 0.20  # el peor caso sólo mira respuestas que el rival hace ≥ 1 de cada 5 veces
+ARRIESGADA = "Correcta, pero arriesgada: hay una jugada casi igual de buena con menos riesgo"
+FALLO_RIESGO = "Fallo por riesgo: arriesgas mucho más que con una jugada casi igual de buena"
+
+
+def riesgo_tabla(M: Sequence[Sequence[float]], q: Sequence[float], valid: Sequence[int], mine: int,
+                 col: Optional[Sequence[float]] = None) -> Dict:
+    """Sobre la tabla tus jugadas × respuestas del rival (valores −1…+1): la jugada segura entre las cercanas en
+    valor, el peor caso de cada jugada válida y el riesgo de más de la tuya (≥ 0). Con `col` (cuánto hace el rival
+    cada respuesta), el peor caso sólo mira las que hace al menos RESPUESTA_PROBABLE de las veces (o, si ninguna
+    llega, la más probable): medido en 100 partidas de 1300+, el mínimo de todas marcaba sobre todo a los que ganan."""
+    filas = [i for i in valid if 0 <= i < len(M) and len(M[i])]
+    if col:
+        js = [j for j in range(len(col)) if col[j] >= RESPUESTA_PROBABLE] or [max(range(len(col)), key=lambda j: col[j])]
+    else:
+        js = None
+    peor = {i: min((j for j in (js or range(len(M[i]))) if j < len(M[i])), key=lambda j: M[i][j]) for i in filas}
+    peor_valor = {i: M[i][peor[i]] for i in filas}
+    if not filas:
+        return {"segura": mine, "peor": {}, "peor_valor": {}, "riesgo": 0.0, "cerca": []}
+    mejor = max(filas, key=lambda i: q[i])
+    cerca = [i for i in filas if q[mejor] - q[i] < LOSS_ERROR]
+    segura = max(cerca, key=lambda i: (peor_valor[i], q[i]))
+    riesgo = max(0.0, peor_valor[segura] - peor_valor[mine]) if mine in peor_valor else 0.0
+    return {"segura": segura, "peor": peor, "peor_valor": peor_valor, "riesgo": riesgo, "cerca": cerca}
+
+
+def veredicto_riesgo(tone_valor: str, prudente: bool, riesgo: float, pts: int) -> Optional[Tuple[str, str, int, str]]:
+    """(texto, tono, puntos, franja) si el riesgo cambia el veredicto; franja «segura» si no hay riesgo de más.
+    None si no aplica: errores por valor, veredictos prudentes o ROOBOT_SIN_RIESGO."""
+    if tone_valor == "bad" or prudente or os.environ.get("ROOBOT_SIN_RIESGO"):
+        return None
+    if riesgo < RIESGO_AVISO:
+        return None if tone_valor not in ("good", "ok") else ("", tone_valor, pts, "segura")
+    # v65: sólo aviso, nunca fallo ni bajada de nota (en partidas reales arriesgar no se asoció a perder)
+    return ARRIESGADA, "ok", pts, "arriesgada"
+
+
 def tipos_por_ranura(choice: str, es_estado: Callable[[str], bool], plan_dmg: Sequence[str]) -> List[str]:
     """Por ranura: 'plan' (cambiar, movimiento de estado o de control de velocidad), 'ataque' o 'nada'."""
     out = []

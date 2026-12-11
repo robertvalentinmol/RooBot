@@ -1,7 +1,8 @@
 {
  "activo": true,
  "beta": 0.0,
- "fecha": "2026-10-25 11:39",
+ "fecha": "2026-12-11 07:21",
+ "regulacion": "md",
  "names": [
   "prior_heur",
   "mega",
@@ -54,73 +55,73 @@
   "turno1"
  ],
  "w": [
-  1.74173,
-  0.17417,
-  -0.80632,
-  0.27972,
-  -0.60051,
-  0.50367,
-  0.33195,
-  -0.50197,
-  0.53099,
-  -0.85556,
-  0.78556,
-  0.35142,
-  -0.61785,
-  0.79231,
-  -0.29525,
-  0.09128,
-  -0.37511,
-  0.87713,
-  -0.13855,
-  -1.01511,
-  0.50501,
-  -0.13374,
-  0.05379,
-  0.20097,
-  0.19639,
-  0.27379,
-  0.29381,
-  0.40665,
-  -0.07893,
-  0.60726,
-  0.51986,
-  0.19126,
-  -0.8596,
-  1.76193,
-  -1.77764,
-  0.67544,
-  0.56148,
-  0.4563,
-  -0.05009,
-  0.07383,
-  -0.12392,
-  0.00596,
-  0.46758,
-  -0.12277,
-  -0.09074,
+  2.1378,
+  0.62578,
+  -1.4583,
+  0.44489,
+  -0.95767,
+  0.66357,
+  0.79108,
+  -0.66316,
+  0.42096,
+  -1.29129,
+  1.05254,
+  0.80581,
+  -0.96115,
+  -0.11108,
+  -0.13083,
+  -0.62185,
+  0.66358,
+  0.86067,
+  -0.10964,
+  -0.41205,
+  0.07373,
+  -0.87582,
+  0.14115,
+  0.23349,
+  0.89448,
+  0.4741,
+  0.19364,
+  0.30189,
+  -0.60787,
+  -0.45374,
+  1.26499,
+  -0.1548,
+  -1.03883,
+  1.68632,
+  -2.71795,
+  -0.45009,
+  1.29439,
+  0.59911,
+  0.01832,
+  -0.2303,
+  0.24861,
+  -0.90341,
+  0.59473,
+  -0.53985,
+  -1.10773,
   0.0,
   0.0,
   0.0,
   0.0
  ],
- "l2": 3.0,
+ "l2": 0.3,
  "metricas": {
   "prueba": {
-   "acierto": 0.3408,
-   "logp": -1.7551348594832268,
-   "n": 2500
+   "acierto": 0.37583892617449666,
+   "logp": -1.651898547393361,
+   "n": 894
   },
   "heuristico": {
-   "acierto": 0.3092,
-   "logp": -1.899139624932966,
-   "n": 2500
+   "acierto": 0.3366890380313199,
+   "logp": -1.8432563618040854,
+   "n": 894
   },
   "azar": {
-   "acierto": 0.13851508164178442,
-   "logp": -2.0287119172863
+   "acierto": 0.1488522864781254,
+   "logp": -1.9576143695638586
   },
-  "decisiones": 46468
+  "decisiones": 27858
  },
  "rescate": {
   "perdida": 0.1,
@@ -132,595 +133,595 @@
     "beta": 0.0,
     "rescate": null,
     "acuerdo": {
-     "hoja": 64.4,
-     "todas": 64.0,
+     "hoja": 76.2,
+     "todas": 74.1,
+     "ladder": 72.1,
+     "eval": 74.1
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.0,
+    "rescate": {
+     "perdida": 0.06,
+     "p": 0.3
+    },
+    "acuerdo": {
+     "hoja": 76.4,
+     "todas": 74.4,
+     "ladder": 72.3,
+     "eval": 74.5
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.0,
+    "rescate": {
+     "perdida": 0.1,
+     "p": 0.3
+    },
+    "acuerdo": {
+     "hoja": 76.4,
+     "todas": 74.6,
+     "ladder": 72.5,
+     "eval": 74.7
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.0,
+    "rescate": {
+     "perdida": 0.1,
+     "p": 0.45
+    },
+    "acuerdo": {
+     "hoja": 76.4,
+     "todas": 74.2,
+     "ladder": 72.1,
+     "eval": 74.3
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.0,
+    "rescate": {
+     "perdida": 0.15,
+     "p": 0.45
+    },
+    "acuerdo": {
+     "hoja": 76.4,
+     "todas": 74.2,
+     "ladder": 72.1,
+     "eval": 74.3
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.0,
+    "rescate": {
+     "perdida": 0.2,
+     "p": 0.6
+    },
+    "acuerdo": {
+     "hoja": 76.2,
+     "todas": 74.1,
+     "ladder": 72.1,
+     "eval": 74.2
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.005,
+    "rescate": null,
+    "acuerdo": {
+     "hoja": 75.9,
+     "todas": 73.7,
+     "ladder": 72.1,
+     "eval": 73.6
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.005,
+    "rescate": {
+     "perdida": 0.06,
+     "p": 0.3
+    },
+    "acuerdo": {
+     "hoja": 76.2,
+     "todas": 74.0,
+     "ladder": 72.3,
+     "eval": 73.9
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.005,
+    "rescate": {
+     "perdida": 0.1,
+     "p": 0.3
+    },
+    "acuerdo": {
+     "hoja": 76.2,
+     "todas": 74.2,
+     "ladder": 72.5,
+     "eval": 74.1
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.005,
+    "rescate": {
+     "perdida": 0.1,
+     "p": 0.45
+    },
+    "acuerdo": {
+     "hoja": 76.2,
+     "todas": 73.8,
+     "ladder": 72.1,
+     "eval": 73.7
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.005,
+    "rescate": {
+     "perdida": 0.15,
+     "p": 0.45
+    },
+    "acuerdo": {
+     "hoja": 76.2,
+     "todas": 73.8,
+     "ladder": 72.1,
+     "eval": 73.7
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.005,
+    "rescate": {
+     "perdida": 0.2,
+     "p": 0.6
+    },
+    "acuerdo": {
+     "hoja": 75.9,
+     "todas": 73.8,
+     "ladder": 72.1,
+     "eval": 73.7
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 48.1,
+    "partidas": 154
+   },
+   {
+    "beta": 0.01,
+    "rescate": null,
+    "acuerdo": {
+     "hoja": 74.6,
+     "todas": 72.3,
+     "ladder": 70.3,
+     "eval": 72.2
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.01,
+    "rescate": {
+     "perdida": 0.06,
+     "p": 0.3
+    },
+    "acuerdo": {
+     "hoja": 74.9,
+     "todas": 72.4,
+     "ladder": 70.3,
+     "eval": 72.4
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.01,
+    "rescate": {
+     "perdida": 0.1,
+     "p": 0.3
+    },
+    "acuerdo": {
+     "hoja": 74.9,
+     "todas": 72.7,
+     "ladder": 70.8,
+     "eval": 72.7
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.01,
+    "rescate": {
+     "perdida": 0.1,
+     "p": 0.45
+    },
+    "acuerdo": {
+     "hoja": 74.9,
+     "todas": 72.4,
+     "ladder": 70.3,
+     "eval": 72.3
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.01,
+    "rescate": {
+     "perdida": 0.15,
+     "p": 0.45
+    },
+    "acuerdo": {
+     "hoja": 74.9,
+     "todas": 72.4,
+     "ladder": 70.3,
+     "eval": 72.3
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.01,
+    "rescate": {
+     "perdida": 0.2,
+     "p": 0.6
+    },
+    "acuerdo": {
+     "hoja": 74.6,
+     "todas": 72.3,
+     "ladder": 70.3,
+     "eval": 72.2
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.02,
+    "rescate": null,
+    "acuerdo": {
+     "hoja": 70.5,
+     "todas": 69.4,
+     "ladder": 66.9,
+     "eval": 69.9
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.02,
+    "rescate": {
+     "perdida": 0.06,
+     "p": 0.3
+    },
+    "acuerdo": {
+     "hoja": 70.8,
+     "todas": 69.7,
+     "ladder": 67.2,
+     "eval": 70.1
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.02,
+    "rescate": {
+     "perdida": 0.1,
+     "p": 0.3
+    },
+    "acuerdo": {
+     "hoja": 70.8,
+     "todas": 69.9,
+     "ladder": 67.4,
+     "eval": 70.4
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.02,
+    "rescate": {
+     "perdida": 0.1,
+     "p": 0.45
+    },
+    "acuerdo": {
+     "hoja": 70.8,
+     "todas": 69.5,
+     "ladder": 66.9,
+     "eval": 69.9
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.02,
+    "rescate": {
+     "perdida": 0.15,
+     "p": 0.45
+    },
+    "acuerdo": {
+     "hoja": 70.8,
+     "todas": 69.5,
+     "ladder": 66.9,
+     "eval": 69.9
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.02,
+    "rescate": {
+     "perdida": 0.2,
+     "p": 0.6
+    },
+    "acuerdo": {
+     "hoja": 70.5,
+     "todas": 69.4,
+     "ladder": 66.9,
+     "eval": 69.9
+    },
+    "n": {
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
+    },
+    "resultado": 46.8,
+    "partidas": 154
+   },
+   {
+    "beta": 0.03,
+    "rescate": null,
+    "acuerdo": {
+     "hoja": 69.5,
+     "todas": 67.8,
      "ladder": 65.0,
-     "eval": 63.5
+     "eval": 68.1
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 50.3,
-    "partidas": 159
+    "resultado": 48.7,
+    "partidas": 154
    },
    {
-    "beta": 0.0,
+    "beta": 0.03,
     "rescate": {
      "perdida": 0.06,
      "p": 0.3
     },
     "acuerdo": {
-     "hoja": 64.6,
-     "todas": 64.4,
-     "ladder": 65.5,
-     "eval": 63.8
+     "hoja": 69.7,
+     "todas": 68.0,
+     "ladder": 65.2,
+     "eval": 68.3
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 50.9,
-    "partidas": 159
+    "resultado": 48.1,
+    "partidas": 154
    },
    {
-    "beta": 0.0,
+    "beta": 0.03,
     "rescate": {
      "perdida": 0.1,
      "p": 0.3
     },
     "acuerdo": {
-     "hoja": 64.8,
-     "todas": 64.7,
-     "ladder": 66.3,
-     "eval": 63.9
+     "hoja": 69.7,
+     "todas": 68.2,
+     "ladder": 65.4,
+     "eval": 68.6
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 50.3,
-    "partidas": 159
+    "resultado": 48.1,
+    "partidas": 154
    },
    {
-    "beta": 0.0,
+    "beta": 0.03,
     "rescate": {
      "perdida": 0.1,
      "p": 0.45
     },
     "acuerdo": {
-     "hoja": 64.4,
-     "todas": 64.2,
-     "ladder": 65.3,
-     "eval": 63.7
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 50.3,
-    "partidas": 159
-   },
-   {
-    "beta": 0.0,
-    "rescate": {
-     "perdida": 0.15,
-     "p": 0.45
-    },
-    "acuerdo": {
-     "hoja": 64.4,
-     "todas": 64.3,
-     "ladder": 65.5,
-     "eval": 63.7
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 50.3,
-    "partidas": 159
-   },
-   {
-    "beta": 0.0,
-    "rescate": {
-     "perdida": 0.2,
-     "p": 0.6
-    },
-    "acuerdo": {
-     "hoja": 64.4,
-     "todas": 64.2,
+     "hoja": 69.7,
+     "todas": 67.9,
      "ladder": 65.0,
-     "eval": 63.8
+     "eval": 68.2
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 50.9,
-    "partidas": 159
+    "resultado": 48.7,
+    "partidas": 154
    },
    {
-    "beta": 0.005,
-    "rescate": null,
-    "acuerdo": {
-     "hoja": 64.2,
-     "todas": 63.8,
-     "ladder": 65.3,
-     "eval": 63.0
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 50.9,
-    "partidas": 159
-   },
-   {
-    "beta": 0.005,
-    "rescate": {
-     "perdida": 0.06,
-     "p": 0.3
-    },
-    "acuerdo": {
-     "hoja": 64.6,
-     "todas": 64.0,
-     "ladder": 65.5,
-     "eval": 63.2
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 51.6,
-    "partidas": 159
-   },
-   {
-    "beta": 0.005,
-    "rescate": {
-     "perdida": 0.1,
-     "p": 0.3
-    },
-    "acuerdo": {
-     "hoja": 64.6,
-     "todas": 64.3,
-     "ladder": 66.3,
-     "eval": 63.4
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 50.9,
-    "partidas": 159
-   },
-   {
-    "beta": 0.005,
-    "rescate": {
-     "perdida": 0.1,
-     "p": 0.45
-    },
-    "acuerdo": {
-     "hoja": 64.2,
-     "todas": 64.0,
-     "ladder": 65.7,
-     "eval": 63.1
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 50.9,
-    "partidas": 159
-   },
-   {
-    "beta": 0.005,
+    "beta": 0.03,
     "rescate": {
      "perdida": 0.15,
      "p": 0.45
     },
     "acuerdo": {
-     "hoja": 64.2,
-     "todas": 64.0,
-     "ladder": 65.9,
-     "eval": 63.1
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 50.9,
-    "partidas": 159
-   },
-   {
-    "beta": 0.005,
-    "rescate": {
-     "perdida": 0.2,
-     "p": 0.6
-    },
-    "acuerdo": {
-     "hoja": 64.2,
-     "todas": 63.9,
-     "ladder": 65.3,
-     "eval": 63.2
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 50.9,
-    "partidas": 159
-   },
-   {
-    "beta": 0.01,
-    "rescate": null,
-    "acuerdo": {
-     "hoja": 64.0,
-     "todas": 63.3,
-     "ladder": 64.6,
-     "eval": 62.6
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.01,
-    "rescate": {
-     "perdida": 0.06,
-     "p": 0.3
-    },
-    "acuerdo": {
-     "hoja": 64.2,
-     "todas": 63.5,
-     "ladder": 64.8,
-     "eval": 62.7
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.7,
-    "partidas": 159
-   },
-   {
-    "beta": 0.01,
-    "rescate": {
-     "perdida": 0.1,
-     "p": 0.3
-    },
-    "acuerdo": {
-     "hoja": 64.2,
-     "todas": 63.7,
-     "ladder": 65.3,
-     "eval": 62.8
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.01,
-    "rescate": {
-     "perdida": 0.1,
-     "p": 0.45
-    },
-    "acuerdo": {
-     "hoja": 64.0,
-     "todas": 63.4,
-     "ladder": 64.8,
-     "eval": 62.7
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.01,
-    "rescate": {
-     "perdida": 0.15,
-     "p": 0.45
-    },
-    "acuerdo": {
-     "hoja": 64.0,
-     "todas": 63.5,
+     "hoja": 69.7,
+     "todas": 67.9,
      "ladder": 65.0,
-     "eval": 62.7
+     "eval": 68.2
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.01,
-    "rescate": {
-     "perdida": 0.2,
-     "p": 0.6
-    },
-    "acuerdo": {
-     "hoja": 64.0,
-     "todas": 63.5,
-     "ladder": 64.6,
-     "eval": 62.8
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.02,
-    "rescate": null,
-    "acuerdo": {
-     "hoja": 62.6,
-     "todas": 61.6,
-     "ladder": 62.5,
-     "eval": 60.9
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.02,
-    "rescate": {
-     "perdida": 0.06,
-     "p": 0.3
-    },
-    "acuerdo": {
-     "hoja": 62.9,
-     "todas": 61.9,
-     "ladder": 63.0,
-     "eval": 61.1
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.02,
-    "rescate": {
-     "perdida": 0.1,
-     "p": 0.3
-    },
-    "acuerdo": {
-     "hoja": 62.9,
-     "todas": 62.0,
-     "ladder": 63.2,
-     "eval": 61.2
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.02,
-    "rescate": {
-     "perdida": 0.1,
-     "p": 0.45
-    },
-    "acuerdo": {
-     "hoja": 62.6,
-     "todas": 61.7,
-     "ladder": 62.7,
-     "eval": 61.0
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.02,
-    "rescate": {
-     "perdida": 0.15,
-     "p": 0.45
-    },
-    "acuerdo": {
-     "hoja": 62.6,
-     "todas": 61.9,
-     "ladder": 62.9,
-     "eval": 61.3
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.02,
-    "rescate": {
-     "perdida": 0.2,
-     "p": 0.6
-    },
-    "acuerdo": {
-     "hoja": 62.6,
-     "todas": 61.8,
-     "ladder": 62.5,
-     "eval": 61.2
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.03,
-    "rescate": null,
-    "acuerdo": {
-     "hoja": 62.0,
-     "todas": 60.7,
-     "ladder": 61.5,
-     "eval": 60.0
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.03,
-    "rescate": {
-     "perdida": 0.06,
-     "p": 0.3
-    },
-    "acuerdo": {
-     "hoja": 62.2,
-     "todas": 60.9,
-     "ladder": 61.9,
-     "eval": 60.0
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.03,
-    "rescate": {
-     "perdida": 0.1,
-     "p": 0.3
-    },
-    "acuerdo": {
-     "hoja": 62.2,
-     "todas": 61.1,
-     "ladder": 62.1,
-     "eval": 60.2
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.03,
-    "rescate": {
-     "perdida": 0.1,
-     "p": 0.45
-    },
-    "acuerdo": {
-     "hoja": 62.0,
-     "todas": 60.8,
-     "ladder": 61.7,
-     "eval": 60.0
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
-   },
-   {
-    "beta": 0.03,
-    "rescate": {
-     "perdida": 0.15,
-     "p": 0.45
-    },
-    "acuerdo": {
-     "hoja": 62.0,
-     "todas": 61.0,
-     "ladder": 61.9,
-     "eval": 60.3
-    },
-    "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
-    },
-    "resultado": 49.1,
-    "partidas": 159
+    "resultado": 48.7,
+    "partidas": 154
    },
    {
     "beta": 0.03,
@@ -729,37 +730,37 @@
      "p": 0.6
     },
     "acuerdo": {
-     "hoja": 62.0,
-     "todas": 60.9,
-     "ladder": 61.5,
-     "eval": 60.2
+     "hoja": 69.5,
+     "todas": 67.8,
+     "ladder": 65.0,
+     "eval": 68.1
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 49.1,
-    "partidas": 159
+    "resultado": 48.7,
+    "partidas": 154
    },
    {
     "beta": 0.05,
     "rescate": null,
     "acuerdo": {
-     "hoja": 62.0,
-     "todas": 60.0,
-     "ladder": 61.1,
-     "eval": 58.8
+     "hoja": 67.9,
+     "todas": 65.9,
+     "ladder": 63.7,
+     "eval": 66.0
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 48.4,
-    "partidas": 159
+    "resultado": 48.7,
+    "partidas": 154
    },
    {
     "beta": 0.05,
@@ -768,19 +769,19 @@
      "p": 0.3
     },
     "acuerdo": {
-     "hoja": 62.0,
-     "todas": 60.0,
-     "ladder": 61.1,
-     "eval": 58.9
+     "hoja": 67.9,
+     "todas": 66.1,
+     "ladder": 63.7,
+     "eval": 66.3
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 48.4,
-    "partidas": 159
+    "resultado": 48.7,
+    "partidas": 154
    },
    {
     "beta": 0.05,
@@ -789,19 +790,19 @@
      "p": 0.3
     },
     "acuerdo": {
-     "hoja": 62.0,
-     "todas": 60.4,
-     "ladder": 61.3,
-     "eval": 59.4
+     "hoja": 67.9,
+     "todas": 66.3,
+     "ladder": 64.0,
+     "eval": 66.5
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 48.4,
-    "partidas": 159
+    "resultado": 48.7,
+    "partidas": 154
    },
    {
     "beta": 0.05,
@@ -810,19 +811,19 @@
      "p": 0.45
     },
     "acuerdo": {
-     "hoja": 62.0,
-     "todas": 60.2,
-     "ladder": 61.1,
-     "eval": 59.1
+     "hoja": 67.9,
+     "todas": 65.9,
+     "ladder": 63.7,
+     "eval": 66.0
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 48.4,
-    "partidas": 159
+    "resultado": 48.7,
+    "partidas": 154
    },
    {
     "beta": 0.05,
@@ -831,19 +832,19 @@
      "p": 0.45
     },
     "acuerdo": {
-     "hoja": 62.0,
-     "todas": 60.2,
-     "ladder": 61.3,
-     "eval": 59.1
+     "hoja": 67.9,
+     "todas": 66.0,
+     "ladder": 63.7,
+     "eval": 66.1
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 48.4,
-    "partidas": 159
+    "resultado": 48.7,
+    "partidas": 154
    },
    {
     "beta": 0.05,
@@ -852,37 +853,37 @@
      "p": 0.6
     },
     "acuerdo": {
-     "hoja": 62.0,
-     "todas": 60.2,
-     "ladder": 61.1,
-     "eval": 59.1
+     "hoja": 67.9,
+     "todas": 65.9,
+     "ladder": 63.7,
+     "eval": 66.0
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 49.1,
-    "partidas": 159
+    "resultado": 48.7,
+    "partidas": 154
    },
    {
     "beta": 0.08,
     "rescate": null,
     "acuerdo": {
-     "hoja": 61.5,
-     "todas": 59.3,
-     "ladder": 59.8,
-     "eval": 58.2
+     "hoja": 65.9,
+     "todas": 65.1,
+     "ladder": 63.7,
+     "eval": 65.3
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 52.2,
-    "partidas": 159
+    "resultado": 45.5,
+    "partidas": 154
    },
    {
     "beta": 0.08,
@@ -891,19 +892,19 @@
      "p": 0.3
     },
     "acuerdo": {
-     "hoja": 61.5,
-     "todas": 59.5,
-     "ladder": 60.0,
-     "eval": 58.5
+     "hoja": 65.9,
+     "todas": 65.4,
+     "ladder": 64.0,
+     "eval": 65.6
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 52.2,
-    "partidas": 159
+    "resultado": 45.5,
+    "partidas": 154
    },
    {
     "beta": 0.08,
@@ -912,19 +913,19 @@
      "p": 0.3
     },
     "acuerdo": {
-     "hoja": 61.5,
-     "todas": 59.6,
-     "ladder": 60.2,
-     "eval": 58.7
+     "hoja": 65.9,
+     "todas": 65.5,
+     "ladder": 64.2,
+     "eval": 65.7
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 52.2,
-    "partidas": 159
+    "resultado": 45.5,
+    "partidas": 154
    },
    {
     "beta": 0.08,
@@ -933,19 +934,19 @@
      "p": 0.45
     },
     "acuerdo": {
-     "hoja": 61.5,
-     "todas": 59.4,
-     "ladder": 60.0,
-     "eval": 58.4
+     "hoja": 65.9,
+     "todas": 65.2,
+     "ladder": 63.7,
+     "eval": 65.4
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 52.2,
-    "partidas": 159
+    "resultado": 45.5,
+    "partidas": 154
    },
    {
     "beta": 0.08,
@@ -954,19 +955,19 @@
      "p": 0.45
     },
     "acuerdo": {
-     "hoja": 61.5,
-     "todas": 59.4,
-     "ladder": 60.0,
-     "eval": 58.5
+     "hoja": 65.9,
+     "todas": 65.2,
+     "ladder": 63.7,
+     "eval": 65.4
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 52.2,
-    "partidas": 159
+    "resultado": 45.5,
+    "partidas": 154
    },
    {
     "beta": 0.08,
@@ -975,19 +976,19 @@
      "p": 0.6
     },
     "acuerdo": {
-     "hoja": 61.5,
-     "todas": 59.4,
-     "ladder": 59.8,
-     "eval": 58.4
+     "hoja": 65.9,
+     "todas": 65.1,
+     "ladder": 63.7,
+     "eval": 65.3
     },
     "n": {
-     "hoja": 455,
-     "todas": 2239,
-     "ladder": 525,
-     "eval": 1259
+     "hoja": 390,
+     "todas": 2301,
+     "ladder": 408,
+     "eval": 1503
     },
-    "resultado": 52.2,
-    "partidas": 159
+    "resultado": 45.5,
+    "partidas": 154
    }
   ],
   "elegido": {
@@ -997,19 +998,19 @@
     "p": 0.3
    },
    "acuerdo": {
-    "hoja": 64.8,
-    "todas": 64.7,
-    "ladder": 66.3,
-    "eval": 63.9
+    "hoja": 76.4,
+    "todas": 74.6,
+    "ladder": 72.5,
+    "eval": 74.7
    },
    "n": {
-    "hoja": 455,
-    "todas": 2239,
-    "ladder": 525,
-    "eval": 1259
+    "hoja": 390,
+    "todas": 2301,
+    "ladder": 408,
+    "eval": 1503
    },
-   "resultado": 50.3,
-   "partidas": 159
+   "resultado": 48.1,
+   "partidas": 154
   }
  }
 }

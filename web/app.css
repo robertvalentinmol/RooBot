@@ -2853,3 +2853,15 @@ html.ac-daltonico #stage .stat.pv .hpr.pv-baja .pct{color:#ffb35c}
 .pg.libre .lib-dudas b{color:var(--gold);margin:0 3px}
 .rv-f button{white-space:nowrap}
 @media (max-height:600px){ .rv-f button{padding:5px 9px;font-size:11.5px;gap:4px} }
+
+/* ===== v65: peor caso (veredicto por riesgo) ===== */
+.rg{margin:10px 0 4px;padding:9px 12px 8px;border-radius:12px;background:#ffb84a12;border:1px solid #ffb84a40}
+.rg.fallo{background:#ff6b6b12;border-color:#ff6b6b50}
+.rg h4{margin:0 0 6px;font-size:13px;display:flex;align-items:center;gap:6px;color:var(--gold)}
+.rg.fallo h4{color:var(--bad)}
+.rg h4 small{font-weight:500;color:var(--muted);font-size:11.5px}
+.rg-f{display:grid;grid-template-columns:78px 1fr;gap:8px;align-items:baseline;font-size:12.5px;margin:2px 0}
+.rg-f span{color:var(--muted);font-weight:700;font-size:11.5px;text-transform:uppercase;letter-spacing:.03em}
+.rg-f p{margin:0}.rg-f i{font-style:normal;color:#d8dcf5}
+.rg-n{margin:5px 0 0;font-size:11.5px}
+@media (max-height:600px){ .rg{padding:6px 9px} .rg-f{grid-template-columns:64px 1fr;font-size:11.5px} .rg h4 small{display:none} }

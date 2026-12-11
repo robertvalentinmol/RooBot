@@ -36,6 +36,27 @@ const TABLE_FORMAT = 'gen9championsdoublescustomgame';
 const DUMMY_SET = { species: 'Audino', ability: 'Klutz', item: '', moves: ['splash'], nature: 'Serious', level: 50 };
 
 function matchupTable(ours, theirs, format) {
+	// v64: además de la tabla con todos los que llevan piedra ya megaevolucionados, la de cada bando en su forma
+	// normal: en un combate sólo uno megaevoluciona, así que una selección con dos piedras no puede contar a los dos
+	// en forma Mega (ver conMega / opcionesMega)
+	const T = tablaFormas(ours, theirs, true, true);
+	const dex = dexFor(format);
+	const piedra = s => !!dex.items.get(s.item).megaStone;
+	T.holders = ours.map(piedra);
+	T.holdersTheirs = theirs.map(piedra);
+	const sin = { off: T.off, thr: T.thr, spd: T.spd, moves: T.moves, tmoves: T.tmoves };
+	if (T.holders.some(Boolean)) {
+		const b = tablaFormas(ours, theirs, false, true);
+		T.base = { off: b.off, thr: b.thr, spd: b.spd, moves: b.moves, tmoves: b.tmoves };
+	} else T.base = sin;
+	if (T.holdersTheirs.some(Boolean)) {
+		const b = tablaFormas(ours, theirs, true, false);
+		T.baseTheirs = { off: b.off, thr: b.thr, spd: b.spd, moves: b.moves, tmoves: b.tmoves };
+	} else T.baseTheirs = sin;
+	return T;
+}
+
+function tablaFormas(ours, theirs, megaOurs, megaTheirs) {
 	const { PS } = require('./sim');
 	const pad = t => t.concat(Array(Math.max(0, 1 - t.length)).fill(DUMMY_SET));
 	const b = new PS.Battle({ formatid: TABLE_FORMAT, seed: '1,2,3,4' });
@@ -47,7 +68,8 @@ function matchupTable(ours, theirs, format) {
 	const order = side => side.pokemon.slice().sort((x, y) => x.position - y.position);
 	const A = order(b.sides[0]), B = order(b.sides[1]);
 	for (const p of A.concat(B)) {
-		if (p.canMegaEvo) p.formeChange(b.dex.species.get(p.canMegaEvo), p.getItem(), true);
+		const mega = A.includes(p) ? megaOurs : megaTheirs;
+		if (mega && p.canMegaEvo) p.formeChange(b.dex.species.get(p.canMegaEvo), p.getItem(), true);
 		p.isActive = true; p.isStarted = true;
 	}
 	// después de megaevolucionar (Sequía, Intimidación... se activan al cambiar de forma): estado neutro
@@ -81,7 +103,26 @@ function matchupTable(ours, theirs, format) {
 /** La misma tabla vista desde el otro lado (evita recalcularla). */
 function transposeTable(T) {
 	const tr = M => M[0] ? M[0].map((_, j) => M.map(r => r[j])) : [];
-	return { off: tr(T.thr), thr: tr(T.off), spd: tr(T.spd).map(r => r.map(x => -x)), moves: null };
+	const vuelta = X => ({ off: tr(X.thr), thr: tr(X.off), spd: tr(X.spd).map(r => r.map(x => -x)), moves: null });
+	const R = vuelta(T);
+	if (T.baseTheirs) R.base = vuelta(T.baseTheirs);     // su bando en forma normal (el nuestro, Mega)
+	if (T.base) R.baseTheirs = vuelta(T.base);
+	R.holders = T.holdersTheirs; R.holdersTheirs = T.holders;
+	return R;
+}
+
+/** v64: qué Pokémon de la selección S megaevoluciona: -1 si nadie lleva piedra; si no, cada uno de los que la llevan
+ *  (con uno solo, ése). Se prueba cada opción y se queda la mejor, como harías en la partida. */
+function opcionesMega(T, S) {
+	const h = (T.holders || []).length ? S.filter(i => T.holders[i]) : [];
+	return h.length ? h : [-1];
+}
+
+/** v64: la tabla con sólo el Pokémon m en forma Mega: el resto de los que llevan piedra, en su forma normal. */
+function conMega(T, m) {
+	if (!T.base || !T.holders || !T.holders.some(Boolean)) return T;
+	const fila = k => T[k].map((r, i) => (T.holders[i] && i !== m) ? T.base[k][i] : r);
+	return { off: fila('off'), thr: fila('thr'), spd: fila('spd'), moves: T.moves, tmoves: T.tmoves };
 }
 
 function combos(n, k) {
@@ -114,24 +155,34 @@ function teamPreview(req) {
 	const bringKey = req.bring ? req.bring.slice().sort((x, y) => x - y).join('-') : null;
 	for (const S of combos(ours.length, Math.min(4, ours.length))) {
 		if (bringKey && S.join('-') !== bringKey) continue;
-		let cover = 0, risk = 0;
-		for (let j = 0; j < nT; j++) {
-			cover += Math.min(1, Math.max(...S.map(i => T.off[i][j])));
-			risk += S.reduce((a, i) => a + Math.min(1, T.thr[i][j]), 0) / S.length;
-		}
 		const megas = S.filter(i => megaHolder[i]).length;
-		let teamScore = cover / nT - 0.45 * risk / nT + S.reduce((a, i) => a + supportBonus(ours[i]), 0) / 4;
-		if (megas > 2) teamScore -= 0.15;
-		if (megas === 0 && megaHolder.some(Boolean)) teamScore -= 0.1;
+		// v64: con dos (o más) piedras en la selección, sólo uno megaevoluciona: se prueba cada uno y vale el mejor
+		const porMega = opcionesMega(T, S).map(m => {
+			const U = conMega(T, m);
+			let cover = 0, risk = 0;
+			for (let j = 0; j < nT; j++) {
+				cover += Math.min(1, Math.max(...S.map(i => U.off[i][j])));
+				risk += S.reduce((a, i) => a + Math.min(1, U.thr[i][j]), 0) / S.length;
+			}
+			let teamScore = cover / nT - 0.45 * risk / nT + S.reduce((a, i) => a + supportBonus(ours[i]), 0) / 4;
+			if (megas > 2) teamScore -= 0.15;
+			if (megas === 0 && megaHolder.some(Boolean)) teamScore -= 0.1;
+			return { m, U, teamScore };
+		});
 		for (const L of combos(S.length, 2)) {
 			const leads = L.map(k => S[k]);
-			let lead = 0;
-			for (let j = 0; j < nT; j++) lead += Math.min(1, Math.max(...leads.map(i => T.off[i][j]))) - 0.3 * leads.reduce((a, i) => a + T.thr[i][j], 0) / 2 + 0.05 * leads.reduce((a, i) => a + T.spd[i][j], 0) / 2;
-			lead /= nT;
-			lead += leads.reduce((a, i) => a + supportBonus(ours[i]), 0) * 0.6;
-			const back = S.filter(i => !leads.includes(i));
 			if (req.leads && !(leads.length === 2 && req.leads.includes(leads[0]) && req.leads.includes(leads[1]))) continue;
-			options.push({ order: [...leads, ...back], score: teamScore + 0.6 * lead });
+			let best = null;
+			for (const { m, U, teamScore } of porMega) {
+				let lead = 0;
+				for (let j = 0; j < nT; j++) lead += Math.min(1, Math.max(...leads.map(i => U.off[i][j]))) - 0.3 * leads.reduce((a, i) => a + U.thr[i][j], 0) / 2 + 0.05 * leads.reduce((a, i) => a + U.spd[i][j], 0) / 2;
+				lead /= nT;
+				lead += leads.reduce((a, i) => a + supportBonus(ours[i]), 0) * 0.6;
+				const score = teamScore + 0.6 * lead;
+				if (!best || score > best.score) best = { score, m };
+			}
+			const back = S.filter(i => !leads.includes(i));
+			options.push({ order: [...leads, ...back], score: best.score, mega: best.m });
 		}
 	}
 	options.sort((a, b) => b.score - a.score);
@@ -153,4 +204,4 @@ function teamPreview(req) {
 	};
 }
 
-module.exports = { teamPreview, matchupTable, transposeTable, combos, supportBonus };
+module.exports = { teamPreview, matchupTable, transposeTable, combos, supportBonus, opcionesMega, conMega };

@@ -10,7 +10,7 @@
 const { PS, State, dexFor, normSet, toID, guessSpread, completeOpponentSet } = require('./sim');
 const { buildBattle } = require('./inject');
 const { search, finishTurn } = require('./search');
-const { matchupTable, transposeTable, teamPreview, combos, supportBonus } = require('./teampreview');
+const { matchupTable, transposeTable, teamPreview, combos, supportBonus, opcionesMega, conMega } = require('./teampreview');
 const { stateFromBattle } = require('./positions');
 
 const PROTECT_RE = /Protect|Detect|Spiky Shield|King's Shield|Baneful Bunker|Silk Trap|Burning Bulwark|Obstruct|Max Guard|Wide Guard|Quick Guard/;
@@ -336,6 +336,11 @@ function card(set, dex, mine) {
 	return c;
 }
 
+/** v64: el lead con dos piedras: sólo uno megaevoluciona (se toma la mejor opción). */
+function leadScoreMega(T, L, nOpp) {
+	return Math.max(...opcionesMega(T, L).map(m => leadScore(conMega(T, m), L, nOpp)));
+}
+
 function leadScore(T, L, nOpp) {
 	let s = 0;
 	for (let j = 0; j < nOpp; j++) {
@@ -356,7 +361,7 @@ function previewSetup(req) {
 	// leads probables del rival: lo bien que encaja la pareja contra tu equipo + su sinergia
 	const rivalPairs = combos(theirs.length, 2).map(L => {
 		const syn = pairSynergy(ft[L[0]], ft[L[1]]);
-		const sc = leadScore(TR, L, ours.length) + syn.score + 0.3 * L.reduce((a, i) => a + supportBonus(theirs[i]), 0);
+		const sc = leadScoreMega(TR, L, ours.length) + syn.score + 0.3 * L.reduce((a, i) => a + supportBonus(theirs[i]), 0);
 		return { pair: L, score: sc, tags: syn.tags, syn: syn.score };
 	}).sort((x, y) => y.score - x.score);
 	const temp = req.temperature || 0.1;
@@ -386,7 +391,9 @@ function previewSetup(req) {
 	return {
 		ours: ours.map(s => card(s, dex, true)), theirs: theirs.map(s => card(s, dex, false)), bring,
 		rivalLeads: likely.map(r => ({ pair: r.pair, p: +r.p.toFixed(3), tags: r.tags, order: r.order })),
-		myPairs, table: { off: T.off, thr: T.thr, spd: T.spd, moves: T.moves, tmoves: T.tmoves },
+		myPairs, table: { off: T.off, thr: T.thr, spd: T.spd, moves: T.moves, tmoves: T.tmoves,
+			// v64: tus Pokémon con piedra en su forma normal (para no contar dos Megas en la misma selección)
+			holders: T.holders, base: { off: T.base.off, thr: T.base.thr, spd: T.base.spd } },
 		sets: { ours, theirs },
 	};
 }
