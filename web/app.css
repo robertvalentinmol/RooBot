@@ -2888,3 +2888,6 @@ html.ac-daltonico #stage .stat.pv .hpr.pv-baja .pct{color:#ffb35c}
 .probable span{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700}
 .probable em{font-style:normal;color:var(--muted);margin-left:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media (max-height:600px){ .probable{font-size:12px;margin:4px 0 0} }
+/* v70: «Estado de la app» es largo: se desplaza dentro de su recuadro, no la página entera */
+#progCard:not(.sin-h) #prog{max-height:calc(100vh - 215px);overflow:auto;overscroll-behavior:contain}
+@media (max-height:600px){ #progCard:not(.sin-h) #prog{max-height:calc(100vh - 150px)} }
