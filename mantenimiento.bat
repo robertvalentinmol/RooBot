@@ -19,6 +19,7 @@ echo.
 echo     2   Importar equipos nuevos y sus sprites   (5-10 min, internet)
 echo         de la hoja de VGCPastes de la regulacion (y de equipos_nuevos.txt)
 echo     3   Actualizar el juez con repeticiones nuevas (15-25 min, internet)
+echo         y lo que suele traer cada rival al team preview
 echo     4   Comprobar el juez frente al de siempre  (25-35 min)
 echo     5   Medir la app (calibracion rapida)       (~12 min)
 echo.
@@ -61,6 +62,7 @@ call :hacer_importar
 echo.
 echo [2/5] Descargando repeticiones nuevas y actualizando el juez...
 python -m vgclab.calibrar --aprender --replays 500 --rating 1500
+python -m vgclab.uso_rival
 echo.
 echo [3/5] Midiendo con el juez de siempre (referencia)...
 python -m vgclab.calibrar --juez manual
@@ -80,6 +82,7 @@ goto fin
 
 :juez
 python -m vgclab.calibrar --aprender --replays 500 --rating 1500
+python -m vgclab.uso_rival
 goto fin
 
 :comprobar
@@ -175,11 +178,11 @@ goto fin
 :subir
 echo.
 echo Cambios del mantenimiento que se van a guardar y subir:
-git status --short -- teams engine/juez.json engine/experiencia.json regulacion.json
+git status --short -- teams engine/juez.json engine/experiencia.json engine/rival_uso.json regulacion.json
 set "HOY="
 for /f "delims=" %%d in ('python -c "import datetime; print(datetime.date.today().isoformat())"') do set "HOY=%%d"
 REM Solo lo que cambia el mantenimiento: equipos, juez, experiencia y regulacion (nada de lo que dejes suelto en la carpeta)
-for %%p in (teams engine\juez.json engine\experiencia.json regulacion.json) do if exist "%%p" git add -A -- "%%p"
+for %%p in (teams engine\juez.json engine\experiencia.json engine\rival_uso.json regulacion.json) do if exist "%%p" git add -A -- "%%p"
 git commit -q -m "Mantenimiento %HOY% (%REGACTUAL%)" || echo   No habia cambios nuevos que guardar.
 REM -u origin HEAD: sube la rama actual y la enlaza con GitHub aunque sea la primera vez
 git push -u origin HEAD || (echo [ERROR] No pude subir a GitHub. Copia el mensaje de arriba para ver que paso. & goto fin)

@@ -12,6 +12,7 @@ const { buildBattle } = require('./inject');
 const { search, finishTurn } = require('./search');
 const { matchupTable, transposeTable, teamPreview, combos, supportBonus, opcionesMega, conMega } = require('./teampreview');
 const { stateFromBattle } = require('./positions');
+const RIVAL = require('./rival');
 
 const PROTECT_RE = /Protect|Detect|Spiky Shield|King's Shield|Baneful Bunker|Silk Trap|Burning Bulwark|Obstruct|Max Guard|Wide Guard|Quick Guard/;
 
@@ -368,6 +369,14 @@ function previewSetup(req) {
 	const ws = rivalPairs.map(r => Math.exp((r.score - rivalPairs[0].score) / temp));
 	const wt = ws.reduce((a, c) => a + c, 0);
 	rivalPairs.forEach((r, i) => { r.p = ws[i] / wt; });
+	// v67: si hay frecuencias de partidas reales, mandan ellas (la fórmula sólo aporta el encaje, con peso gamma)
+	const gamma = req.gammaRival != null ? req.gammaRival : RIVAL.GAMMA;
+	const aprendido = req.sinUsoRival ? null : RIVAL.leadsRival(theirs.map(t => t.species), rivalPairs.map(r => r.pair), rivalPairs.map(r => r.score), gamma);
+	if (aprendido) {
+		aprendido.forEach((a, i) => { rivalPairs[i].p = a.p; rivalPairs[i].order = a.order; });
+		rivalPairs.sort((x, y) => y.p - x.p);
+	}
+	const todas = req.debugRival ? rivalPairs.map(r => ({ pair: r.pair, p: +r.p.toFixed(4), h: +r.score.toFixed(4) })) : undefined;
 	const likely = [];
 	let cum = 0;
 	for (const r of rivalPairs) {
@@ -376,6 +385,7 @@ function previewSetup(req) {
 	}
 	likely.forEach(r => { r.p = r.p / cum; });
 	for (const r of likely) {
+		if (r.order) continue;                       // v67: el orden aprendido (los dos de atrás que más se traen)
 		const tp = teamPreview({ format, ours: theirs, theirs: ours, table: TR, temperature: 0, leads: r.pair });
 		r.order = tp.order;
 	}
@@ -390,7 +400,8 @@ function previewSetup(req) {
 	})) : [];
 	return {
 		ours: ours.map(s => card(s, dex, true)), theirs: theirs.map(s => card(s, dex, false)), bring,
-		rivalLeads: likely.map(r => ({ pair: r.pair, p: +r.p.toFixed(3), tags: r.tags, order: r.order })),
+		rivalLeads: likely.map(r => ({ pair: r.pair, p: +r.p.toFixed(3), tags: r.tags, order: r.order })), rivalTodas: todas,
+		rivalModelo: aprendido ? 'aprendido' : 'formula',
 		myPairs, table: { off: T.off, thr: T.thr, spd: T.spd, moves: T.moves, tmoves: T.tmoves,
 			// v64: tus Pokémon con piedra en su forma normal (para no contar dos Megas en la misma selección)
 			holders: T.holders, base: { off: T.base.off, thr: T.base.thr, spd: T.base.spd } },

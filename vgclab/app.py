@@ -42,7 +42,7 @@ from . import sincronizar as sinc
 from . import consejos
 
 WEB = ROOT / "web"
-APP_VERSION = "66"
+APP_VERSION = "67"
 
 
 def toid(s: str) -> str:

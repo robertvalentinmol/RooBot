@@ -277,6 +277,17 @@ Por eso, desde la v66:
 - **Agujeros, para pensar y sin nota**: debajo del veredicto, los rivales que suelen venir (1 de cada 5 veces o más) a los que nadie de tus 4 gana 1 contra 1, los que pueden con 3 de tus 4 y los que son más rápidos que 3 de tus 4 (con una sola Mega). Si la recomendada es otra selección, salen también los suyos.
 - **Recomendada**: entre las selecciones a menos de 2 victorias reales de la mejor, la que menos agujeros deja.
 
+**Lo que trae el rival, aprendido de partidas reales (v67).** Toda la nota del team preview se calcula contra los leads y los 4 que la app espera del rival. Hasta la v66 los adivinaba con una fórmula escrita a mano (encaje contra tu equipo, sinergia y apoyo) que acertaba muy poco. Ahora usa lo que hacen los jugadores de verdad: cuánto sale cada Pokémon de lead, cuánto lo traen y qué parejas abren juntas, contado de las repeticiones guardadas en tu PC (más de 10.000; la regulación actual cuenta el triple). La fórmula de antes sólo aporta un poco el encaje contra tu equipo. Medido en 659 partidas que no se usaron para aprender (de cada 100):
+
+| | Al azar | Antes | Ahora |
+|---|---|---|---|
+| Acierta su lead a la primera | 7 | 10 | 25 |
+| Su lead está entre los 3 que más espera | 20 | ~30 | 50 |
+| De sus 4, cuántos acierta | 2,7 | 2,8 | 3,0 |
+| Acierta los 4 exactos | 7 | 12 | 19 |
+
+Además, sus porcentajes ahora son honestos: cuando dice que un lead sale el 20–40 % de las veces, sale el 29 %, y cuando dice 40–60 %, el 51 % (antes, cuando decía 60–80 %, salía el 7 %). Las frecuencias se recalculan solas con la opción 3 del mantenimiento y con la rutina mensual (`python -m vgclab.uso_rival` a mano), y la opción G las sube a GitHub con lo demás.
+
 ## 5. Experimentos automáticos
 
 `mantenimiento.bat`, opción 6 (déjalo de noche: tarda varias horas) prueba variantes del criterio de la app —cuánto vale dormir o paralizar al rival, subir stats, la vida que queda, Viento Afín, las pantallas— y **sólo se queda con las que mejoran el acuerdo con jugadores de 1500+ en los dos bancos de prueba** (primero el de hojas abiertas, jugada a jugada frente a la versión actual; luego se confirma con el de ladder, que son partidas distintas). Si varias mejoran, prueba también su combinación. Lo que pasa las dos pruebas se guarda en `engine\parametros.json` (la app lo usa al arrancar; bórralo para volver a lo de antes), el juez aprendido vuelve a aprender con la nueva valoración y se hace una calibración final. El informe queda en `logs\calibracion\experimentos\` y el resumen en «Mi progreso». `python -m vgclab.experimentos --solo dormir,vida` prueba sólo esas variantes.
