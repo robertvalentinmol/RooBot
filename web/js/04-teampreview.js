@@ -127,13 +127,13 @@ function tpAyudas(){
   const u = TP.ultima;
   if (u && u.sel) {
     const cuando = new Date(u.fecha.replace(' ', 'T')).toLocaleDateString('es-ES', {day: 'numeric', month: 'short'});
-    const res = u.winMine != null ? `ganabas el <b>${Math.round(100 * u.winMine)} %</b>` : `<b>${u.pts}</b> puntos`;
-    const mej = u.best && u.best.join() !== u.sel.join() ? (u.winBest != null ? ` · la mejor, el ${Math.round(100 * u.winBest)} %` : ' · había una mejor') : ' · era de las mejores';
+    const res = u.riesgoMine != null ? `<b>${u.pts}</b> puntos · riesgo ${numES(u.riesgoMine)}` : u.winMine != null ? `ganabas el <b>${Math.round(100 * u.winMine)} %</b>` : `<b>${u.pts}</b> puntos`;
+    const mej = u.best && u.best.join() !== u.sel.join() ? (u.riesgoBest != null ? ` · la recomendada, ${numES(u.riesgoBest)}` : u.winBest != null ? ` · la mejor, el ${Math.round(100 * u.winBest)} %` : ' · había una mejor') : ' · era de las mejores';
     const sel = u.sel.map(idx);
     h += `<section class="tpa"><h4>${ic('repetir')} La última vez <small>${esc(cuando)} · ${u.mismo ? 'este mismo equipo' : `equipo parecido (${u.iguales} de 6 iguales)`}</small></h4>
       ${fila(u.sel.slice(0, 2), u.sel.slice(2), `<span class="tpa-t ${u.tone || ''}"></span>`, sel.every(i => i >= 0) ? sel : null)}
       <p class="tpa-res">${res}${mej}</p>
-      ${u.best && u.best.join() !== u.sel.join() ? `<div class="tpa-mejor"><small>La mejor era</small>${fila(u.best.slice(0, 2), u.best.slice(2), '', u.best.map(idx).every(i => i >= 0) ? u.best.map(idx) : null)}</div>` : ''}
+      ${u.best && u.best.join() !== u.sel.join() ? `<div class="tpa-mejor"><small>${u.riesgoBest != null ? "La recomendada era" : "La mejor era"}</small>${fila(u.best.slice(0, 2), u.best.slice(2), '', u.best.map(idx).every(i => i >= 0) ? u.best.map(idx) : null)}</div>` : ''}
     </section>`;
   }
   return h ? `<div class="tp-ayudas">${h}</div>` : '';
@@ -181,43 +181,50 @@ function showTPResultFull(r){
   sessionRecord({points: r.points, tone: r.tone});
   $('#resultCard').style.display = 'block';
   const box = $('#result'); box.style.display = 'block';
-  const pc = x => Math.round(x * 100);
-  const sub = `Ganas el ${pc(r.mine.win)} % de las partidas simuladas` + (r.bestStats && pc(r.bestStats.win) !== pc(r.mine.win) && r.bestLabel ? ` · con la mejor, el ${pc(r.bestStats.win)} %` : '') +
-    (r.tandas > 1 ? ` (media de ${r.tandas} tandas, con tu lead)` : '') +
-    (r.real >= 0.5 ? ` · en partidas reales, unas ${Math.max(1, Math.round(r.real))} de cada 100 menos` : '');
+  const bo = r.ranking.find(o => o.best), mo = r.ranking.find(o => o.mine), otra = !!(bo && mo && !mo.best);
+  // v68: la nota sale sólo del riesgo de la selección (tus 4 y tu lead)
+  const sub = r.mine.riesgo != null ? `Riesgo ${numES(r.mine.riesgo)}` + (otra ? ` · el mínimo posible, ${numES(r.bestStats.riesgo)}` : ' · el mínimo posible') : `${r.points} puntos`;
   let h = verdictHTML(r, sub);
-  const bo = r.ranking.find(o => o.best), mo = r.ranking.find(o => o.mine);
-  if (bo && mo && !mo.best) h += `<div class="vplays"><div class="vp best"><span>${r.masValor ? 'Recomendada' : 'Mejor selección'}</span>${esc(bo.label)}</div><div class="vp"><span>La tuya</span>${esc(mo.label)}</div></div>`;
-  h += agujerosHTML(r, bo && mo && !mo.best);
+  if (otra) h += `<div class="vplays"><div class="vp best"><span>Recomendada</span>${esc(bo.label)}</div><div class="vp"><span>La tuya</span>${esc(mo.label)}</div></div>`;
+  h += riesgoTPHTML(r, otra);
   h += reviewHTML(r.review);
   const juego = (TP.bo3 || {}).juego || 1;
-  if (juego < 3 && !(SESSION && SESSION.active)) h += `<div class="row bo3"><button class="btn primary" data-bo3>Partida ${juego + 1} del Bo3 ▸</button><span class="muted">mismo rival: te digo qué trajo y eliges otra vez</span></div>`;
-  const res = (r.resumen || []).filter((l, i) => !(i === 0 && bo && mo && !mo.best && /^(Mejor|Algo mejor):/.test(l)));
-  h += `<h4 class="whyhead">Por qué</h4><div class="resumen">${res.map(l => `<p>${md(l)}</p>`).join('')}</div>` +
+  const bo3 = juego < 3 && !(SESSION && SESSION.active) ? `<button class="btn primary" data-bo3>Partida ${juego + 1} del Bo3 ▸</button><span class="muted">mismo rival: te digo qué trajo y eliges otra vez</span>` : '';
+  const duda = r.puedeDudar ? `<button class="btn ghost duda-b" data-dudatp title="Guárdala para ajustar los criterios del team preview">${ic('duda')} No me convence</button>` : '';
+  if (bo3 || duda) h += `<div class="row bo3 vnext">${bo3}${duda}</div>`;
+  const res = (r.resumen || []).filter((l, i) => !(i === 0 && otra && /^(Menos arriesgada|Algo menos arriesgada):/.test(l)));
+  const si = r.simInfo;
+  const sim = si ? `<p class="siminfo">Partidas simuladas, sólo información: ganas el ${Math.round(100 * si.mine)} %` +
+    (otra && si.comparable ? ` · con la recomendada, el ${Math.round(100 * si.best)} %` : '') + (si.tandas > 1 ? ` (media de ${si.tandas} tandas)` : '') + '.</p>' : '';
+  h += `<h4 class="whyhead">Por qué</h4><div class="resumen">${res.map(l => `<p>${md(l)}</p>`).join('')}${sim}</div>` +
     `<details class="detalle"><summary>Ver detalle</summary><div class="tabs2"><button class="on">Tu selección</button><button>El lead</button></div>` +
     `<div class="tabp">${whyBody(r.why)}</div><div class="tabp" hidden>${whyBody(r.whyLead)}</div></details>`;
   box.innerHTML = h;
   wireResult(box);
   const b3 = box.querySelector('[data-bo3]');
   if (b3) b3.onclick = siguientePartidaBo3;
-}
-/* v66: agujeros de la selección (sólo información: en partidas reales no predicen quién gana) */
-function agujerosHTML(r, otra){
-  const A = r.agujeros;
-  if (!A || !A.mine) return '';
-  const yo = i => esc(TP.ours[i].name), el = j => `<b>${esc(TP.theirs[j].name)}</b>`;
-  const y = xs => xs.length > 1 ? xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1] : xs.join('');
-  const max = otra ? 2 : 3;
-  const lineas = a => {
-    const l = [...a.sin.map(j => `Nadie de tus 4 gana a ${el(j)}`),
-               ...a.puede.map(x => `${el(x.j)} puede con ${y(x.beats.map(yo))}`),
-               ...a.rapidos.map(x => `${el(x.j)} es más rápido que ${y(x.lentos.map(yo))}`)];
-    return l.length ? l.slice(0, max).map(t => `<li>${t}</li>`).join('') + (l.length > max ? `<li class="muted">y ${l.length - max} más</li>` : '')
-                    : '<li class="muted">Sin agujeros claros</li>';
+  const db = box.querySelector('[data-dudatp]');
+  if (db) db.onclick = async () => {
+    db.disabled = true;
+    try {
+      await api('/api/duda_tp', {id: TP.id});
+      db.outerHTML = `<span class="duda-ok">${ic('dos')} Guardado para ajustar los criterios</span>`;
+      setStatus('Guardado. Con estos casos se ajustan los criterios del team preview.');
+    } catch(e){ db.disabled = false; setStatus(ic('alerta') + ' ' + esc(e.message)); }
   };
-  const col = (t, a) => `<div class="ag-c"><span>${t}</span><ul>${lineas(a)}</ul></div>`;
-  return `<div class="ag"><h4>${ic('alerta')} Agujeros <small>· para pensar, no cuentan en la nota</small></h4>
-    <div class="ag-g${otra ? ' dos' : ''}">${col('La tuya', A.mine)}${otra && A.best ? col(r.masValor ? 'Recomendada' : 'La mejor', A.best) : ''}</div></div>`;
+}
+const numES = x => (Math.round(10 * x) / 10).toFixed(1).replace('.', ',');
+/* v68: el riesgo de la selección, lo único que cuenta en la nota: cada agujero con lo que suma */
+function riesgoTPHTML(r, otra){
+  const R = r.riesgo;
+  if (!R || !R.mine) return '';
+  const max = otra ? 3 : 4;
+  const lineas = a => a.lineas.length
+    ? a.lineas.slice(0, max).map(l => `<li><span>${md(l.t)}</span><b class="ag-w">+${numES(l.peso)}</b></li>`).join('') + (a.lineas.length > max ? `<li class="muted">y ${a.lineas.length - max} más</li>` : '')
+    : '<li class="muted">Sin agujeros</li>';
+  const col = (t, a) => `<div class="ag-c"><span>${t} · ${numES(a.total)}</span><ul>${lineas(a)}</ul></div>`;
+  return `<div class="ag rg"><h4>${ic('alerta')} Riesgo <small>· sus 4 y su lead: lo que cuenta en la nota</small></h4>
+    <div class="ag-g${otra ? ' dos' : ''}">${col('La tuya', R.mine)}${otra && R.best ? col('Recomendada', R.best) : ''}</div></div>`;
 }
 /* Bo3: la siguiente partida contra el mismo rival, sabiendo qué trajo en la anterior */
 async function siguientePartidaBo3(){

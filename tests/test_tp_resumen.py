@@ -1,12 +1,18 @@
+"""v68: el resumen del team preview habla de agujeros (riesgo), no de partidas simuladas."""
 import vgclab.app as A
 
 
-def test_resumen_sin_turno1_secundario():
+def _rr(sin=(), suma=0.0):
+    return {"total": suma, "w_lead": 2.0, "cuatro": {"sin": [{"j": j, "p": 1.0} for j in sin], "puede": [], "rapidos": [], "suma": suma},
+            "lead": {"sin": [], "puede": [], "rapidos": [], "suma": 0.0}}
+
+
+def test_resumen_con_la_recomendada_y_sin_partidas():
     app = A.App.__new__(A.App)
+    O = [{"name": f"M{i}"} for i in range(6)]
     Th = [{"name": f"R{i}"} for i in range(6)]
-    R = [{"pair": [0, 1], "p": 0.5}]
-    mine = {"lk": "a", "sk": "s1", "game": 0.0, "win": 0.4, "total": 0.0}
-    best = {"lk": "b", "sk": "s2", "game": 0.4, "win": 0.7, "total": 0.4 + 0.05 * 0.8}
-    out = app._resumen_preview("bad", mine, best, {"a": 0.0, "b": 0.8}, {"s1": 0, "s2": 0}, R, Th, "X", [])
-    assert len(out) == 2 and "turno 1" not in " ".join(out)
-    assert "unas 3 de cada 100" in out[1]          # (0,44 × 50 / 7) ≈ 3
+    mine, best = {"rr": _rr([2], 1.0)}, {"rr": _rr()}
+    out = app._resumen_preview("bad", mine, best, O, Th, "X")
+    assert out[0] == "Menos arriesgada: **X**." and "R2" in out[1] and len(out) <= 3
+    assert "partidas" not in " ".join(out)
+    assert app._resumen_preview("good", mine, mine, O, Th, "X")[0].startswith("**Buena selección**")

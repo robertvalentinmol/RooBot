@@ -1,17 +1,6 @@
-"""v66: la nota del team preview sale de las partidas simuladas, en victorias reales estimadas."""
+"""Pesos de las partidas simuladas del team preview (v66). Desde la v68 no entran en la nota: sólo ordenan la
+información de las partidas y el afinado en segundo plano. Las franjas de la nota están en test_tp_riesgo."""
 import vgclab.app as A
-
-L = lambda real: real * 7 / 50          # pérdida en la escala de la nota para N puntos reales de cada 100
-
-
-def test_franjas_tp():
-    v, tono, pts, real = A.App._franja_tp(0.0)
-    assert tono == "good" and pts == 100 and real == 0
-    assert A.App._franja_tp(L(1.9))[1] == "good" and A.App._franja_tp(L(1.9))[2] >= 90
-    assert A.App._franja_tp(L(2.5))[1] == "ok"
-    v, tono, pts, real = A.App._franja_tp(L(4.2))
-    assert tono == "bad" and abs(real - 4.2) < 1e-9 and pts == 58
-    assert A.App._franja_tp(L(15))[2] == 0
 
 
 def test_turno1_solo_desempata():

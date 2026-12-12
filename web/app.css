@@ -2874,3 +2874,12 @@ html.ac-daltonico #stage .stat.pv .hpr.pv-baja .pct{color:#ffb35c}
 .ag-c span{color:var(--muted);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.03em}
 .ag-c ul{margin:3px 0 0;padding-left:16px;font-size:12.5px}.ag-c li{margin:1px 0}
 @media (max-height:600px){ .ag{padding:6px 9px} .ag-c ul{font-size:11.5px} .ag h4 small{display:none} }
+/* v68: el recuadro «Riesgo» del team preview (lo que cuenta en la nota) */
+.ag.rg{background:#ffcb3d0d;border-color:#ffcb3d40}
+.ag.rg h4{color:var(--gold)}
+.ag-c li{display:flex;gap:8px;align-items:baseline}
+.ag-w{margin-left:auto;font-size:11.5px;color:#ffcb3dcc;font-variant-numeric:tabular-nums;white-space:nowrap}
+.resumen .siminfo{margin-top:4px;font-size:12.5px;color:var(--muted)}
+@media (max-height:600px){ .resumen .siminfo{font-size:11.5px} }
+.ag-c li span{color:inherit;font-weight:inherit;font-size:inherit;text-transform:none;letter-spacing:normal}
+.ag.rg .ag-g.dos{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}

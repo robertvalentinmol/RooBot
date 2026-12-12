@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, quote, urlparse
 
 from .engine_client import EnginePool
-from .explicar import explain_endgame, duel_matrix, explain_selection, selection_weaknesses, agujeros, explain_position, explain_preview, explain_best, classify, CATEGORIAS, _k, resumen_posicion
+from .explicar import explain_endgame, duel_matrix, explain_selection, selection_weaknesses, agujeros, riesgo as riesgo_tp, explicar_riesgo, explicar_riesgo_detalle, lineas_riesgo, explain_position, explain_preview, explain_best, classify, CATEGORIAS, _k, resumen_posicion
 from .rutas import ROOT
 from .regulacion import REG, carpetas_de_otras
 from .nombres import Nombres, guardar_meta, nombre_por_pokemon
@@ -42,7 +42,7 @@ from . import sincronizar as sinc
 from . import consejos
 
 WEB = ROOT / "web"
-APP_VERSION = "67"
+APP_VERSION = "68"
 
 
 def toid(s: str) -> str:
@@ -2869,7 +2869,7 @@ class App:
     def _base(n: str) -> str:
         return re.sub(r"-Mega(-[XYZ])?$", "", n or "")
 
-    def _tp_guardar(self, e, sel, best, win_mine, win_best, pts, tone) -> None:
+    def _tp_guardar(self, e, sel, best, win_mine, win_best, pts, tone, r_mine=None, r_best=None) -> None:
         f = self.logs / "tp_historial.json"
         with self._tp_lock:
             try:
@@ -2880,7 +2880,8 @@ class App:
                       "rivalNombre": self.nombre_equipo(e["rival_file"]),
                       "rival6": [self._base(x["name"]) for x in e["setup"]["theirs"]],
                       "sel": sel, "best": best, "winMine": round(win_mine, 3), "winBest": round(win_best, 3),
-                      "pts": pts, "tone": tone})
+                      "pts": pts, "tone": tone,
+                      **({"riesgoMine": round(r_mine, 2), "riesgoBest": round(r_best, 2)} if r_mine is not None else {})})
             tmp = f.with_suffix(".tmp")
             tmp.write_text(json.dumps(h[-400:], ensure_ascii=False), encoding="utf-8")
             tmp.replace(f)
@@ -2908,6 +2909,7 @@ class App:
             return {"fecha": mejor["fecha"], "iguales": clave[0], "mismo": mejor.get("rival") == stem,
                     "rivalNombre": mejor.get("rivalNombre"), "sel": mejor["sel"], "best": mejor.get("best"),
                     "winMine": mejor.get("winMine"), "winBest": mejor.get("winBest"), "pts": mejor.get("pts"),
+                    "riesgoMine": mejor.get("riesgoMine"), "riesgoBest": mejor.get("riesgoBest"),
                     "tone": mejor.get("tone")}
         # de antes de la v58: en ejercicios.csv sólo está el mismo equipo rival (y lo que elegiste, en texto)
         f = self.logs / "ejercicios.csv"
@@ -3257,16 +3259,39 @@ class App:
     SEL_W = (0.05, 1.0, 0.0)
     REAL_POR_SIM = 1 / 7      # 35 puntos de victorias simuladas ≈ 5 de victorias reales
 
+    # v68: la nota del team preview sale sólo del riesgo de la selección (explicar.riesgo). Las partidas simuladas
+    # quedan como una línea de información. 1 punto de riesgo ≈ un rival sin respuesta más que con la mejor opción.
+    TP_CORRECTA, TP_ACEPTABLE, TP_ESCALA = 0.5, 1.0, 2.5
+
     @classmethod
     def _franja_tp(cls, loss: float) -> tuple:
-        """(veredicto, tono, puntos, victorias reales perdidas de cada 100) para una pérdida en la escala de la nota."""
-        real = max(0.0, loss) * 50 * cls.REAL_POR_SIM
-        pts = round(100 * max(0.0, 1 - real / 10))
-        if real < 2:
-            return "Selección correcta: de las mejores contra este rival", "good", max(pts, 90), real
-        if real < 4:
-            return "Selección aceptable: algo peor que la mejor", "ok", pts, real
-        return "Selección mejorable", "bad", pts, real
+        """(veredicto, tono, puntos, pérdida) para una pérdida de riesgo frente a la opción de menos riesgo."""
+        loss = max(0.0, loss)
+        pts = round(100 * max(0.0, 1 - loss / cls.TP_ESCALA))
+        if loss < cls.TP_CORRECTA:
+            return "Selección correcta: de las de menos riesgo contra este rival", "good", max(pts, 90), loss
+        if loss < cls.TP_ACEPTABLE:
+            return "Selección aceptable: algo más arriesgada que la mejor", "ok", pts, loss
+        return "Selección mejorable: bastante más arriesgada que la mejor", "bad", pts, loss
+
+    @staticmethod
+    def _clave_riesgo(cover, leadv):
+        """Orden de las opciones: menos riesgo → mejor cobertura 1 contra 1 → mejor turno 1."""
+        return lambda o: (round(o["riesgo"], 6), -cover[o["sk"]], -leadv[o["lk"]])
+
+    @classmethod
+    def _dificultad_tp(cls, losses) -> int:
+        """Lo difícil que es acertar: cuántas de las 90 opciones son correctas (1 → 2000; 21 o más → 1000)."""
+        n = sum(1 for x in losses if x < cls.TP_CORRECTA)
+        return round(2000 - 1000 * min(1.0, max(0, n - 1) / 20))
+
+    @staticmethod
+    def _riesgos(setup, options, presence) -> None:
+        """Deja en cada opción su riesgo («riesgo») y el detalle («rr»)."""
+        tb, R = setup["table"], setup["rivalLeads"]
+        for o in options:
+            o["rr"] = riesgo_tp(tb, o["S"], o["L"], presence, R)
+            o["riesgo"] = o["rr"]["total"]
 
     @classmethod
     def _selection_scores(cls, setup, vals, rolls) -> Dict[str, Any]:
@@ -3329,15 +3354,6 @@ class App:
         finos = [o for o in options if o.get("fino") and o is not mine]
         return finos + [mine] if mine.get("fino") and finos else options
 
-    @classmethod
-    def _recomendada(cls, cands, top, peso):
-        """v66: entre las candidatas a menos de 2 victorias reales de cada 100 de la de más valor, la de menos
-        agujeros (peso); empate → la de más valor."""
-        cerca = [o for o in cands if (top["total"] - o["total"]) * 50 * cls.REAL_POR_SIM < 2]
-        if top not in cerca:
-            cerca.append(top)
-        return min(cerca, key=lambda o: (round(peso(o), 6), -o["total"]))
-
     def _afinar_la_tuya(self, e, mine) -> None:
         """Las tandas que falten de tu selección, con tu lead. Se piden en cuanto eliges tus 4 (preview_hint), así
         que al confirmar normalmente ya están; si no, se terminan entonces (unos segundos)."""
@@ -3385,43 +3401,26 @@ class App:
             if not o:
                 return
             self._afinar_la_tuya(e, o)
-            e["ref_event"].wait(300)
-            sc = self._selection_scores(e["setup"], e["vals"], e["rolls"])      # la mejor, ya afinada
-            o = next(x for x in sc["options"] if x["sk"] == _k(mS) and x["lk"] == _k(mL))
-            best, _, _ = self._afinar(sc["options"], sc["leadv"], sc["cover"], sc["winp"], sc["game"],
-                                      e["setup"]["rivalLeads"], e.get("ref") or {}, o)
-            with self._primer_plano():
-                self._detalles_lead(e, [best["lk"], o["lk"]])
+            with self._primer_plano():         # v68: el detalle de «El lead» (turno 1, información)
+                self._detalles_lead(e, [self._t1_mejor(sc["leadv"], mS), o["lk"]])
         threading.Thread(target=run, daemon=True).start()
         return {"ok": True}
 
-    def _resumen_preview(self, tone, mine, best, leadv, cover, R, Th, best_label, weak_m) -> List[str]:
-        """Como mucho 3 líneas: la mejor selección y en qué falla la tuya (turno 1, partidas o cobertura)."""
-        pc = lambda x: round(100 * x)
+    def _resumen_preview(self, tone, mine, best, O, Th, best_label) -> List[str]:
+        """v68: como mucho 3 líneas: la recomendada y los agujeros que más riesgo te añaden frente a ella."""
+        lineas = explicar_riesgo(mine["rr"], best["rr"], O, Th, tone)
         if tone == "good" or mine is best:
-            return ["**Buena selección**, de las mejores contra este rival.",
-                    f"Ganas el **{pc(mine['win'])} %** de las partidas simuladas."]
-        wl, wg, wc = self.SEL_W
-        partes = {"partidas": wg * (best["game"] - mine["game"]), "lead": wl * (leadv[best["lk"]] - leadv[mine["lk"]]),
-                  "cobertura": wc * (cover[best["sk"]] - cover[mine["sk"]])}
-        top = R[0]
-        frases = {
-            "partidas": f"Con esos 4 ganas el **{pc(best['win'])} %** de las partidas simuladas; con los tuyos, el {pc(mine['win'])} %"
-                        f" (en partidas reales, unas {max(1, round(50 * self.REAL_POR_SIM * max(0.0, best['total'] - mine['total'])))} de cada 100).",
-            "lead": f"Tu lead sale peor en el turno 1 contra su lead más probable (**{' + '.join(Th[i]['name'] for i in top['pair'])}**, "
-                    f"el {pc(top['p'])} % de las veces).",
-            "cobertura": ("Con los tuyos no respondes bien a " + " ni a ".join(f"**{Th[w['j']]['name']}**" for w in weak_m[:2]) + "."
-                          if weak_m else "Los tuyos cubren peor lo que suele traer el rival."),
-        }
-        orden = sorted(partes, key=lambda k: -partes[k])
-        out = [f"{'Algo mejor' if tone == 'ok' else 'Mejor'}: **{best_label}**.", frases[orden[0]]]
-        # v66: el turno 1 y la cobertura no predicen quién gana: sólo salen si son la razón principal
-        if orden[1] == "partidas" and partes[orden[1]] >= 0.03:
-            out.append(frases[orden[1]])
-        return out
+            return lineas
+        return [f"{'Algo menos arriesgada' if tone == 'ok' else 'Menos arriesgada'}: **{best_label}**."] + lineas
+
+    @staticmethod
+    def _t1_mejor(leadv, S) -> str:
+        """El lead de tus 4 que mejor sale en el turno 1 simulado (sólo información, pestaña «El lead»)."""
+        return max((_k([S[a], S[c]]) for a in range(4) for c in range(a + 1, 4)), key=lambda k: leadv[k])
 
     def _preview_eval_full(self, e, sel: List[int]) -> Dict[str, Any]:
-        """Team preview completo: tus 4 y tu lead contra lo que suele traer el rival."""
+        """Team preview completo: tus 4 y tu lead contra lo que suele traer el rival.
+        v68: la nota sale sólo del riesgo (explicar.riesgo); las partidas simuladas son información."""
         secs = time.time() - e["t0"]
         e["event"].wait(900)
         if e["error"]:
@@ -3430,56 +3429,45 @@ class App:
         R, O, Th = setup["rivalLeads"], setup["ours"], setup["theirs"]
         sc = self._selection_scores(setup, vals, rolls)
         options, leadv, winp, game, cover, D, presence = (sc[k] for k in ("options", "leadv", "winp", "game", "cover", "D", "presence"))
-        tots = sorted((o["total"] for o in options), reverse=True)     # para la dificultad: con la criba, como siempre
-        W_LEAD, W_GAME, W_COVER = self.SEL_W
         mS, mL = sorted(sel), sel[:2]
         mine = next(o for o in options if o["sk"] == _k(mS) and o["lk"] == _k(mL))
-        e.get("ref_event", e["event"]).wait(300)       # lo que se afinaba mientras pensabas
+        e.get("ref_event", e["event"]).wait(300)       # lo que se afinaba mientras pensabas (partidas, información)
         self._afinar_la_tuya(e, mine)
-        best, mine, loss = self._afinar(options, leadv, cover, winp, game, R, e.get("ref") or {}, mine)
-        winp = dict(winp, **{mine["sk"]: mine["win"]})
-        winp[best["sk"]] = best["win"]
-        verdict, tone, pts, real = self._franja_tp(loss)
-        mas_valor = None
-        try:
-            tb = setup["table"]
-            hueco = {}
-            peso = lambda o: hueco.setdefault(o["sk"], agujeros(tb, o["S"], presence))["peso"]
-            rec = self._recomendada(self._candidatas(options, mine), best, peso)
-            if rec is not best:
-                mas_valor, best = best, rec
-                winp[best["sk"]] = best["win"]
-        except Exception as ex:          # si falla, se queda la de más valor
-            print("agujeros:", ex)
-        try:
-            why = explain_selection(setup, D, presence, mS, mL, best["S"], best["L"], leadv, winp, cover,
-                                    {o["sk"] + "|" + o["lk"]: o["total"] for o in options})
-        except Exception as ex:
-            why = [f"(No pude generar la explicación: {ex})"]
-        # el detalle de los leads (turno 1) con las explicaciones de siempre
-        severe = {k: sum(r["p"] * sum(1 for f in r["pair"] for m in [int(x) for x in k.split("-")]
-                                      if setup["table"]["thr"][m][f] >= 0.5) for r in R) for k in leadv}
-        self._detalles_lead(e, [best["lk"], mine["lk"]])
-        try:
-            why_lead = explain_best(setup, leadv, severe, mine["lk"], best["lk"], e["details"].get(best["lk"]),
-                                    e["details"].get(mine["lk"])) if mine["lk"] != best["lk"] else \
-                explain_preview(setup, vals, leadv, mine["lk"], best["lk"], severe)
-        except Exception as ex:
-            why_lead = [f"(No pude generar la explicación del lead: {ex})"]
+        self._afinar(options, leadv, cover, winp, game, R, e.get("ref") or {}, mine)
+        # la nota: el riesgo de cada una de las 90 opciones
+        self._riesgos(setup, options, presence)
+        options.sort(key=self._clave_riesgo(cover, leadv))
+        best = options[0]
+        if round(mine["riesgo"], 6) <= round(best["riesgo"], 6):
+            best = mine                          # empatas en riesgo con la de menos: la tuya es la recomendada
+        misma = best is mine
+        loss = max(0.0, mine["riesgo"] - best["riesgo"])
+        verdict, tone, pts, _ = self._franja_tp(loss)
         names = lambda idx: " + ".join(O[i]["name"] for i in idx)
         label = lambda o: f"{names(o['L'])} · atrás {', '.join(O[i]['name'] for i in o['S'] if i not in o['L'])}"
+        try:
+            why = explicar_riesgo_detalle(mine["rr"], best["rr"], O, Th, misma, label(best))
+        except Exception as ex:
+            why = [f"(No pude generar la explicación: {ex})"]
+        # «El lead»: el turno 1 simulado de tu lead frente al mejor de tus 4 en el turno 1 (información)
+        t1 = self._t1_mejor(leadv, mS)
+        severe = {k: sum(r["p"] * sum(1 for f in r["pair"] for m in [int(x) for x in k.split("-")]
+                                      if setup["table"]["thr"][m][f] >= 0.5) for r in R) for k in leadv}
+        self._detalles_lead(e, [t1, mine["lk"]])
+        try:
+            why_lead = ["_Información del turno 1 simulado: no cuenta en la nota._"] + (
+                explain_best(setup, leadv, severe, mine["lk"], t1, e["details"].get(t1), e["details"].get(mine["lk"]))
+                if mine["lk"] != t1 else explain_preview(setup, vals, leadv, mine["lk"], t1, severe))
+        except Exception as ex:
+            why_lead = [f"(No pude generar la explicación del lead: {ex})"]
         ranking = []
         for i, o in enumerate(options):
-            if i < 10 or o is mine:
-                ranking.append({"rank": i + 1, "label": label(o), "lead": round(leadv[o["lk"]], 3), "win": round(o["win"], 3),
-                                "game": round(o["game"], 3), "cover": round(cover[o["sk"]], 3), "q": round(o["total"], 3), "mine": o is mine, "best": o is best,
-                                "sel": o["L"] + [x for x in o["S"] if x not in o["L"]]})
+            if i < 10 or o is mine or o is best:
+                ranking.append({"rank": i + 1, "label": label(o), "riesgo": round(o["riesgo"], 2), "lead": round(leadv[o["lk"]], 3),
+                                "win": round(o["win"], 3), "cover": round(cover[o["sk"]], 3), "q": round(-o["riesgo"], 3),
+                                "mine": o is mine, "best": o is best, "sel": o["L"] + [x for x in o["S"] if x not in o["L"]]})
         weak_m = selection_weaknesses(D, mS, presence)
         weak_b = selection_weaknesses(D, best["S"], presence)
-        try:
-            huecos = {"mine": agujeros(setup["table"], mS, presence), "best": agujeros(setup["table"], best["S"], presence)}
-        except Exception:
-            huecos = None
         def win_rival(o, n, r):          # contra ese lead del rival: la media de las tandas afinadas, si las hay
             res = (e.get("ref") or {}).get(f"{o['sk']}|{o['lk']}") or {}
             if o.get("fino") and res:
@@ -3490,39 +3478,69 @@ class App:
                        "mine": round(vals[mine["lk"]][_k(r["pair"])], 3), "best": round(vals[best["lk"]][_k(r["pair"])], 3),
                        "winMine": round(win_rival(mine, n, r), 3), "winBest": round(win_rival(best, n, r), 3)}
                       for n, r in enumerate(R)]
-        resumen = self._resumen_preview(tone, mine, best, leadv, cover, R, Th, label(best), weak_m)
+        resumen = self._resumen_preview(tone, mine, best, O, Th, label(best))
         self._log("preview", e["rival"], label(mine), label(best), pts, loss, secs)
+        sel_n = [O[i]["name"] for i in mL + [x for x in mS if x not in mL]]
+        best_n = [O[i]["name"] for i in best["L"] + [x for x in best["S"] if x not in best["L"]]]
         if not e.get("review_id"):
-            self._tp_guardar(e, [O[i]["name"] for i in mL + [x for x in mS if x not in mL]],
-                             [O[i]["name"] for i in best["L"] + [x for x in best["S"] if x not in best["L"]]],
-                             mine["win"], best["win"], pts, tone)
+            self._tp_guardar(e, sel_n, best_n, mine["win"], best["win"], pts, tone, mine["riesgo"], best["riesgo"])
         rating = None
         if not e.get("review_id") and not e.get("rated"):
             e["rated"] = True
-            # v66: la nota es ahora casi toda partidas (antes pesaban 0,4): ×0,4 para que la dificultad no cambie
-            spread = 0.4 * (tots[0] - tots[len(tots) // 4])  # lo que se pierde ya en el primer cuartil
-            near = sum(1 for t in tots if tots[0] - t < 0.10)
-            diff = 1000 + 1000 * max(0.0, min(1.0, spread / 0.3 - 0.05 * max(0, near - 2)))
-            rating = self.rating.update("preview", diff, pts)
+            rating = self.rating.update("preview", self._dificultad_tp([o["riesgo"] - options[0]["riesgo"] for o in options]), pts)
         review = self._after_eval({**e, "ours": e["orig_ours"], "theirs": e["orig_theirs"]}, tone, label(mine), label(best), loss,
                                   {"tipo": "preview", "setup": setup, "vals": vals, "rolls": rolls, "ref": e.get("ref")})
         if e.get("review_id") and review is not None:
             e["review_done"] = True
+        riesgo_out = {"mine": lineas_riesgo(mine["rr"], Th), "best": lineas_riesgo(best["rr"], Th)}
+        # para «No me convence»: lo justo para recalcular el caso con otros criterios
+        e["tp_ultima"] = {"sel": sel_n, "best": best_n, "loss": round(loss, 3), "tone": tone, "pts": pts, "riesgo": riesgo_out}
         return {"full": True, "rating": rating, "review": review, "realistic": e.get("realistic", False),
                 "verdict": verdict, "tone": tone, "points": pts,
-                "loss": round(loss, 3), "real": round(real, 1), "seconds": round(secs), "value": round(mine["total"], 3),
+                "loss": round(loss, 3), "seconds": round(secs), "value": round(-mine["riesgo"], 3),
                 "why": why, "whyLead": why_lead, "resumen": resumen, "ranking": ranking, "rivalLeads": rival_rows,
                 "best": best["L"] + [x for x in best["S"] if x not in best["L"]], "bestLabel": label(best),
-                "agujeros": huecos, "masValor": label(mas_valor) if mas_valor else None,
-                "mine": {"lead": round(leadv[mine["lk"]], 3), "win": round(mine["win"], 3), "cover": round(cover[mine["sk"]], 3)},
-                "bestStats": {"lead": round(leadv[best["lk"]], 3), "win": round(best["win"], 3), "cover": round(cover[best["sk"]], 3)},
+                "riesgo": riesgo_out, "puedeDudar": not e.get("review_id"),
+                "simInfo": {"mine": round(mine["win"], 3), "best": round(best["win"], 3),
+                            "comparable": bool(best.get("fino")) == bool(mine.get("fino")),
+                            "tandas": len(self.REF_SEMILLAS) if mine.get("fino") else 1},
+                "mine": {"lead": round(leadv[mine["lk"]], 3), "win": round(mine["win"], 3), "cover": round(cover[mine["sk"]], 3),
+                         "riesgo": round(mine["riesgo"], 2)},
+                "bestStats": {"lead": round(leadv[best["lk"]], 3), "win": round(best["win"], 3), "cover": round(cover[best["sk"]], 3),
+                              "riesgo": round(best["riesgo"], 2)},
                 "tandas": len(self.REF_SEMILLAS) if mine.get("fino") else 1,
-                "weights": {"lead": W_LEAD, "game": W_GAME, "cover": W_COVER},
                 "matrix": {"d": [[{"v": c["v"], "hu": c["hu"], "ht": c["ht"], "spd": c["spd"], "off": c["off"], "thr": c["thr"]}
                                   for c in row] for row in D], "presence": [round(p, 3) for p in presence],
                            "moves": setup["table"].get("moves"), "tmoves": setup["table"].get("tmoves")},
                 "weak": {"mine": [{"j": w["j"], "p": round(w["p"], 3), "beats": w["beats"]} for w in weak_m],
                          "best": [{"j": w["j"], "p": round(w["p"], 3), "beats": w["beats"]} for w in weak_b]}}
+
+    # ------------------------------------------------------------------ «No me convence» en el team preview (v68)
+    def duda_tp(self, pid: str, nota: str = "") -> Dict[str, Any]:
+        """Guarda un team preview cuya nota no te convenció, con el setup para recalcularlo con otros criterios."""
+        e = self.positions.get(pid)
+        if not e or e.get("kind") != "preview":
+            raise ValueError("Ejercicio caducado")
+        u = e.get("tp_ultima")
+        if not u:
+            raise ValueError("Primero confirma tu selección")
+        f = self.logs / "dudas_tp.json"
+        with self._tp_lock:
+            try:
+                h = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                h = []
+            if not e.get("duda_tp"):
+                h.append({"fecha": time.strftime("%Y-%m-%d %H:%M"), "reg": REG.id, "team": e.get("my_team"),
+                          "rival_file": e.get("rival_file"), "rival": e.get("rival"), **u, "nota": (nota or "")[:500],
+                          "setup": e["setup"]})
+                e["duda_tp"] = True
+            elif nota:
+                h[-1]["nota"] = (nota or "")[:500]
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(h[-200:], ensure_ascii=False), encoding="utf-8")
+            tmp.replace(f)
+        return {"ok": True, "n": len(h)}
 
     def session_save(self, body: Dict[str, Any]) -> Dict[str, Any]:
         with open(self.logs / "sesiones.csv", "a", newline="", encoding="utf-8") as f:
@@ -3898,6 +3916,8 @@ def make_handler(app: App):
                     self._json(app.preview_hint(body.get("id", ""), [int(x) for x in body.get("sel") or []]))
                 elif u.path == "/api/preview_eval":
                     self._json(app.preview_eval(body["id"], [int(x) for x in body["pair"]]))
+                elif u.path == "/api/duda_tp":
+                    self._json(app.duda_tp(body["id"], body.get("nota") or ""))
                 elif u.path == "/api/duda":
                     self._json(app.duda_guardar(body["id"], body.get("nota") or ""))
                 elif u.path == "/api/dudas/next":

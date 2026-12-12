@@ -555,6 +555,158 @@ def agujeros(tb: Dict[str, Any], S: List[int], presence: List[float], min_p: flo
     return mejor
 
 
+RIESGO_VEL = 0.5          # v68: un rival más rápido que 3 de tus 4 (o que tus dos de lead) cuenta la mitad
+
+
+def _tablas_mega(tb: Dict[str, Any], S: List[int]):
+    """Con dos piedras Mega sólo megaevoluciona una: una tabla por cada opción (la Mega elegida, -1 si no hay)."""
+    D = duel_matrix(tb)
+    holders = tb.get("holders") or []
+    Db = duel_matrix({**tb, **tb["base"]}) if tb.get("base") and any(holders) else None
+    opciones = [i for i in S if Db and i < len(holders) and holders[i]] or [-1]
+    for m in opciones:
+        yield m, (lambda i, m=m: Db if (Db and i < len(holders) and holders[i] and i != m) else D)
+
+
+def riesgo(tb: Dict[str, Any], S: List[int], L: List[int], presence: List[float],
+           leads: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """v68: el riesgo de tu selección, en «Pokémon rivales contra los que tienes un agujero».
+
+    Contra sus 4 (cada rival pesa lo que suele traerlo, presence):
+      sin respuesta = ninguno de tus 4 le gana 1 contra 1; debilidad compartida = gana a 3 o más de tus 4;
+      velocidad = más rápido que 3 o más de tus 4 (cuenta RIESGO_VEL).
+    Contra sus leads probables (cada lead pesa su p): lo mismo, pero tu lead contra su lead (ninguno de tus dos le
+      gana, gana a los dos, más rápido que los dos). El lead pesa en total lo mismo que los 4 juntos.
+    Con dos Mega se usa la que deja menos riesgo. Devuelve total, las dos partes y el detalle por rival."""
+    masa4 = sum(presence) or 1.0
+    masaL = sum(r["p"] * len(r["pair"]) for r in leads) or 1.0
+    w_lead = masa4 / masaL
+    mejor = None
+    for m, tab in _tablas_mega(tb, S):
+        c4 = {"sin": [], "puede": [], "rapidos": []}
+        for j, p in enumerate(presence):
+            if p <= 0:
+                continue
+            if max(tab(i)[i][j]["v"] for i in S) <= 0:
+                c4["sin"].append({"j": j, "p": p})
+            beats = [i for i in S if tab(i)[i][j]["v"] < 0]
+            if len(beats) >= 3:
+                c4["puede"].append({"j": j, "p": p, "beats": beats})
+            lentos = [i for i in S if tab(i)[i][j]["spd"] < 0]
+            if len(lentos) >= 3:
+                c4["rapidos"].append({"j": j, "p": p, "lentos": lentos})
+        cl: Dict[str, Dict[int, float]] = {"sin": {}, "puede": {}, "rapidos": {}}
+        for r in leads:
+            for f in r["pair"]:
+                if max(tab(i)[i][f]["v"] for i in L) <= 0:
+                    cl["sin"][f] = cl["sin"].get(f, 0.0) + r["p"]
+                if all(tab(i)[i][f]["v"] < 0 for i in L):
+                    cl["puede"][f] = cl["puede"].get(f, 0.0) + r["p"]
+                if all(tab(i)[i][f]["spd"] < 0 for i in L):
+                    cl["rapidos"][f] = cl["rapidos"].get(f, 0.0) + r["p"]
+        suma = lambda d: sum(x["p"] for x in d["sin"]) + sum(x["p"] for x in d["puede"]) + RIESGO_VEL * sum(x["p"] for x in d["rapidos"])
+        lead = {k: [{"j": j, "p": p} for j, p in sorted(v.items(), key=lambda t: -t[1])] for k, v in cl.items()}
+        r4, rl = suma(c4), w_lead * suma(lead)
+        a = {"total": r4 + rl, "cuatro": dict(c4, suma=r4), "lead": dict(lead, suma=rl), "mega": m, "w_lead": w_lead}
+        if mejor is None or a["total"] < mejor["total"] - 1e-9:
+            mejor = a
+    return mejor
+
+
+def _num(x: float) -> str:
+    return f"{x:.1f}".replace(".", ",")
+
+
+def _huecos(rr: Dict[str, Any]) -> Dict[tuple, Dict[str, Any]]:
+    """Los agujeros de un riesgo agrupados por (parte, rival): peso en la nota, presencia y qué falla."""
+    out: Dict[tuple, Dict[str, Any]] = {}
+    for parte, w in (("cuatro", 1.0), ("lead", rr.get("w_lead", 1.0))):
+        for tipo, f in (("sin", 1.0), ("puede", 1.0), ("rapidos", RIESGO_VEL)):
+            for x in rr[parte][tipo]:
+                h = out.setdefault((parte, x["j"]), {"parte": parte, "j": x["j"], "p": x["p"], "peso": 0.0, "tipos": {}})
+                h["peso"] += w * f * x["p"]
+                h["p"] = max(h["p"], x["p"])
+                h["tipos"][tipo] = len(x.get("beats") or x.get("lentos") or [])
+    return out
+
+
+def frase_hueco(h: Dict[str, Any], Th) -> str:
+    """Una línea por agujero: «Su X (lo trae el 75 %): nadie de tus 4 le gana 1 contra 1 y puede con 3 de tus 4.»"""
+    pc = round(100 * h["p"])
+    t = h["tipos"]
+    if h["parte"] == "cuatro":
+        cuando = "lo trae siempre" if pc >= 95 else f"lo trae el {pc} %"
+        de = lambda n: "tus 4" if n >= 4 else f"{n} de tus 4"
+        bits = (["nadie de tus 4 le gana 1 contra 1"] if "sin" in t else []) + \
+               ([f"puede con {de(t['puede'])}"] if "puede" in t else []) + \
+               ([f"es más rápido que {de(t['rapidos'])}"] if "rapidos" in t else [])
+        sujeto = f"Su **{Th[h['j']]['name']}** ({cuando})"
+    else:
+        cuando = "sale siempre de lead" if pc >= 95 else f"de lead el {pc} % de las veces"
+        bits = (["tu lead no le gana"] if "sin" in t else []) + (["puede con tus dos"] if "puede" in t else []) + \
+               (["es más rápido que tus dos"] if "rapidos" in t else [])
+        sujeto = f"Su **{Th[h['j']]['name']}** ({cuando})"
+    y = bits[0] if len(bits) == 1 else ", ".join(bits[:-1]) + " y " + bits[-1]
+    return f"{sujeto}: {y}."
+
+
+def lineas_riesgo(rr: Dict[str, Any], Th) -> Dict[str, Any]:
+    """v68, para el recuadro «Riesgo»: el total, las dos partes y una línea corta por agujero (de más a menos peso)."""
+    out = []
+    for h in sorted(_huecos(rr).values(), key=lambda h: -h["peso"]):
+        t = h["tipos"]
+        if h["parte"] == "cuatro":
+            de = lambda n: "tus 4" if n >= 4 else f"{n} de 4"
+            bits = (["sin respuesta"] if "sin" in t else []) + ([f"puede con {de(t['puede'])}"] if "puede" in t else []) + \
+                   ([f"más rápido que {de(t['rapidos'])}"] if "rapidos" in t else [])
+            txt = f"**{Th[h['j']]['name']}**: " + ", ".join(bits)
+        else:
+            bits = (["tu lead no le gana"] if "sin" in t else []) + (["puede con tus dos"] if "puede" in t else []) + \
+                   (["más rápido que tus dos"] if "rapidos" in t else [])
+            txt = f"**{Th[h['j']]['name']}** de lead: " + ", ".join(bits)
+        out.append({"t": txt, "peso": round(h["peso"], 2), "parte": h["parte"]})
+    return {"total": round(rr["total"], 2), "cuatro": round(rr["cuatro"]["suma"], 2), "lead": round(rr["lead"]["suma"], 2),
+            "mega": rr.get("mega", -1), "lineas": out}
+
+
+def explicar_riesgo(mine: Dict[str, Any], best: Dict[str, Any], O, Th, tone: str) -> List[str]:
+    """v68, para el «Por qué» corto: como mucho 2 líneas con lo que más riesgo te añade frente a la recomendada."""
+    hm, hb = _huecos(mine), _huecos(best)
+    if tone == "good":
+        out = ["**Buena selección**: " + ("la de menos riesgo contra este rival." if mine["total"] <= best["total"] + 1e-9
+                                         else "casi tan segura como la de menos riesgo.")]
+        graves = sorted((h for h in hm.values() if h["parte"] == "cuatro" and "sin" in h["tipos"] and h["p"] >= 0.2),
+                        key=lambda h: -h["peso"])
+        if graves:
+            out.append(f"Ojo: nadie de tus 4 gana 1 contra 1 a su **{Th[graves[0]['j']]['name']}**; ahí cuenta jugarlo "
+                       "en pareja (foco, control de velocidad, Protect).")
+        return out
+    dif = sorted(((h["peso"] - hb.get(k, {}).get("peso", 0.0), h) for k, h in hm.items()), key=lambda t: -t[0])
+    out = [frase_hueco(h, Th) for d, h in dif if d > 0.05][:2]
+    return out or ["Tienes más agujeros pequeños repartidos que con la recomendada."]
+
+
+def explicar_riesgo_detalle(mine: Dict[str, Any], best: Dict[str, Any], O, Th, misma: bool, rec_label: str) -> List[str]:
+    """v68, para «Ver detalle → Tu selección»: el riesgo por partes y todos los agujeros."""
+    parte = lambda rr: f"**{_num(rr['total'])}** (sus 4: {_num(rr['cuatro']['suma'])} · su lead: {_num(rr['lead']['suma'])})"
+    lines = [f"Riesgo de la tuya: {parte(mine)}." + ("" if misma else f" La recomendada, **{rec_label}**: {parte(best)}.")]
+    hm, hb = _huecos(mine), _huecos(best)
+    for h in sorted(hm.values(), key=lambda h: -h["peso"])[:6]:
+        lines.append(frase_hueco(h, Th) + f" Suma {_num(h['peso'])}.")
+    if not hm:
+        lines.append("Sin agujeros: todo lo que suele traer el rival tiene respuesta y nadie es más rápido que 3 de tus 4.")
+    if not misma:
+        evita = [Th[j]["name"] for (p, j), h in hm.items() if (p, j) not in hb]
+        tiene = sorted({Th[j]["name"] for (p, j) in hb})
+        if evita:
+            lines.append("La recomendada no tiene agujero contra " + ", ".join(dict.fromkeys(evita)) + ".")
+        if tiene:
+            lines.append("La recomendada también tiene alguno: " + ", ".join(tiene) + ".")
+    lines.append("Cómo se cuenta: cada rival pesa lo a menudo que lo trae (o sale de lead); sin respuesta y "
+                 "debilidad compartida cuentan 1, la velocidad 0,5, y el lead pesa en total lo mismo que los 4.")
+    return lines
+
+
 def selection_weaknesses(D, S: List[int], presence: List[float], min_p: float = 0.2) -> List[Dict[str, Any]]:
     """Rivales que suelen venir y a los que ninguno de tus 4 gana 1 contra 1 (ordenados por gravedad)."""
     out = []

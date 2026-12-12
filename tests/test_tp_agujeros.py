@@ -1,4 +1,4 @@
-"""v66: agujeros de la selección (informativos) y la recomendada (la de menos agujeros entre las cercanas)."""
+"""v66: agujeros de la selección (explicar.agujeros). Desde la v68 la recomendada sale del riesgo (test_tp_riesgo)."""
 import vgclab.app as A
 from vgclab.explicar import agujeros
 
@@ -45,12 +45,3 @@ def test_dos_megas_usa_la_que_menos_deja():
     a = agujeros(tb, [0, 1, 2, 3], [1.0])
     assert a["sin"] == [] and a["puede"][0]["beats"] == [1, 2, 3]       # Mega de 0: 1 pierde en su forma base
 
-
-def test_recomendada_la_de_menos_agujeros_entre_las_cercanas():
-    top = {"total": 0.50, "id": "top"}
-    cerca = {"total": 0.50 - 0.2, "id": "cerca"}            # 0,2 → 1,4 puntos reales: cercana
-    lejos = {"total": 0.50 - 0.4, "id": "lejos"}            # 2,9 puntos reales: no cuenta
-    peso = {"top": 1.0, "cerca": 0.2, "lejos": 0.0}
-    assert A.App._recomendada([top, cerca, lejos], top, lambda o: peso[o["id"]]) is cerca
-    assert A.App._recomendada([top, lejos], top, lambda o: peso[o["id"]]) is top
-    assert A.App._recomendada([top, cerca], top, lambda o: {"top": 0.2, "cerca": 0.2}[o["id"]]) is top
