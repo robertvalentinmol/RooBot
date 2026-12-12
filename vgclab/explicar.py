@@ -525,6 +525,36 @@ def duel_matrix(T: Dict[str, Any]) -> List[List[Dict[str, Any]]]:
     return out
 
 
+def agujeros(tb: Dict[str, Any], S: List[int], presence: List[float], min_p: float = 0.2) -> Dict[str, Any]:
+    """v66, sólo informativo: los agujeros de tus 4 frente a los rivales que suelen venir (presencia ≥ min_p).
+    sin: rivales a los que ninguno de tus 4 gana 1 contra 1; puede: rivales que ganan a 3 o más de tus 4;
+    rapidos: rivales más rápidos que 3 o más de tus 4; peso: suma de presencias de sin y puede.
+    Con dos piedras Mega sólo megaevoluciona una: se usa la que menos agujeros deja (empate: la primera)."""
+    D = duel_matrix(tb)
+    holders = tb.get("holders") or []
+    Db = duel_matrix({**tb, **tb["base"]}) if tb.get("base") and any(holders) else None
+    opciones = [i for i in S if Db and i < len(holders) and holders[i]] or [-1]
+    mejor = None
+    for m in opciones:
+        tab = lambda i: Db if (Db and i < len(holders) and holders[i] and i != m) else D
+        sin, puede, rapidos, peso = [], [], [], 0.0
+        for j, p in enumerate(presence):
+            if p < min_p:
+                continue
+            if max(tab(i)[i][j]["v"] for i in S) <= 0:
+                sin.append(j); peso += p
+            beats = [i for i in S if tab(i)[i][j]["v"] < 0]
+            if len(beats) >= 3:
+                puede.append({"j": j, "beats": beats}); peso += p
+            lentos = [i for i in S if tab(i)[i][j]["spd"] < 0]
+            if len(lentos) >= 3:
+                rapidos.append({"j": j, "lentos": lentos})
+        a = {"sin": sin, "puede": puede, "rapidos": rapidos, "peso": peso, "mega": m}
+        if mejor is None or (a["peso"], len(a["rapidos"])) < (mejor["peso"], len(mejor["rapidos"])):
+            mejor = a
+    return mejor
+
+
 def selection_weaknesses(D, S: List[int], presence: List[float], min_p: float = 0.2) -> List[Dict[str, Any]]:
     """Rivales que suelen venir y a los que ninguno de tus 4 gana 1 contra 1 (ordenados por gravedad)."""
     out = []

@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, quote, urlparse
 
 from .engine_client import EnginePool
-from .explicar import explain_endgame, duel_matrix, explain_selection, selection_weaknesses, explain_position, explain_preview, explain_best, classify, CATEGORIAS, _k, resumen_posicion
+from .explicar import explain_endgame, duel_matrix, explain_selection, selection_weaknesses, agujeros, explain_position, explain_preview, explain_best, classify, CATEGORIAS, _k, resumen_posicion
 from .rutas import ROOT
 from .regulacion import REG, carpetas_de_otras
 from .nombres import Nombres, guardar_meta, nombre_por_pokemon
@@ -42,7 +42,7 @@ from . import sincronizar as sinc
 from . import consejos
 
 WEB = ROOT / "web"
-APP_VERSION = "65"
+APP_VERSION = "66"
 
 
 def toid(s: str) -> str:
@@ -3251,7 +3251,22 @@ class App:
                 "bestLabel": nm(best), "best": [int(i) for i in best.split("-")],
                 "bestBack": best_order[2:], "value": round(scores[mine], 3)}
 
-    SEL_W = (0.4, 0.4, 0.2)   # pesos de la selección de 4: turno 1, partidas simuladas, cobertura 1 contra 1
+    # pesos de la selección de 4: turno 1, partidas simuladas, cobertura 1 contra 1.
+    # v66: en 659 partidas reales sólo las simuladas se separan algo del azar (55 de cada 100; turno 1, 52;
+    # cobertura, 54). El turno 1 queda sólo para desempatar el lead entre opciones con los mismos 4.
+    SEL_W = (0.05, 1.0, 0.0)
+    REAL_POR_SIM = 1 / 7      # 35 puntos de victorias simuladas ≈ 5 de victorias reales
+
+    @classmethod
+    def _franja_tp(cls, loss: float) -> tuple:
+        """(veredicto, tono, puntos, victorias reales perdidas de cada 100) para una pérdida en la escala de la nota."""
+        real = max(0.0, loss) * 50 * cls.REAL_POR_SIM
+        pts = round(100 * max(0.0, 1 - real / 10))
+        if real < 2:
+            return "Selección correcta: de las mejores contra este rival", "good", max(pts, 90), real
+        if real < 4:
+            return "Selección aceptable: algo peor que la mejor", "ok", pts, real
+        return "Selección mejorable", "bad", pts, real
 
     @classmethod
     def _selection_scores(cls, setup, vals, rolls) -> Dict[str, Any]:
@@ -3304,10 +3319,24 @@ class App:
             else:
                 o["win"], o["game"] = winp[o["sk"]], game[o["sk"]]
         options.sort(key=lambda o: -o["total"])
-        finos = [o for o in options if o.get("fino") and o is not mine]
-        cands = finos + [mine] if mine.get("fino") and finos else options
+        cands = cls._candidatas(options, mine)
         best = max(cands, key=lambda o: o["total"])
         return best, mine, max(0.0, best["total"] - mine["total"])
+
+    @staticmethod
+    def _candidatas(options, mine):
+        """Las opciones que compiten por la mejor: las afinadas (más la tuya) si las hay; si no, todas."""
+        finos = [o for o in options if o.get("fino") and o is not mine]
+        return finos + [mine] if mine.get("fino") and finos else options
+
+    @classmethod
+    def _recomendada(cls, cands, top, peso):
+        """v66: entre las candidatas a menos de 2 victorias reales de cada 100 de la de más valor, la de menos
+        agujeros (peso); empate → la de más valor."""
+        cerca = [o for o in cands if (top["total"] - o["total"]) * 50 * cls.REAL_POR_SIM < 2]
+        if top not in cerca:
+            cerca.append(top)
+        return min(cerca, key=lambda o: (round(peso(o), 6), -o["total"]))
 
     def _afinar_la_tuya(self, e, mine) -> None:
         """Las tandas que falten de tu selección, con tu lead. Se piden en cuanto eliges tus 4 (preview_hint), así
@@ -3377,7 +3406,8 @@ class App:
                   "cobertura": wc * (cover[best["sk"]] - cover[mine["sk"]])}
         top = R[0]
         frases = {
-            "partidas": f"Con esos 4 ganas el **{pc(best['win'])} %** de las partidas simuladas; con los tuyos, el {pc(mine['win'])} %.",
+            "partidas": f"Con esos 4 ganas el **{pc(best['win'])} %** de las partidas simuladas; con los tuyos, el {pc(mine['win'])} %"
+                        f" (en partidas reales, unas {max(1, round(50 * self.REAL_POR_SIM * max(0.0, best['total'] - mine['total'])))} de cada 100).",
             "lead": f"Tu lead sale peor en el turno 1 contra su lead más probable (**{' + '.join(Th[i]['name'] for i in top['pair'])}**, "
                     f"el {pc(top['p'])} % de las veces).",
             "cobertura": ("Con los tuyos no respondes bien a " + " ni a ".join(f"**{Th[w['j']]['name']}**" for w in weak_m[:2]) + "."
@@ -3385,7 +3415,8 @@ class App:
         }
         orden = sorted(partes, key=lambda k: -partes[k])
         out = [f"{'Algo mejor' if tone == 'ok' else 'Mejor'}: **{best_label}**.", frases[orden[0]]]
-        if partes[orden[1]] >= 0.03:
+        # v66: el turno 1 y la cobertura no predicen quién gana: sólo salen si son la razón principal
+        if orden[1] == "partidas" and partes[orden[1]] >= 0.03:
             out.append(frases[orden[1]])
         return out
 
@@ -3408,13 +3439,18 @@ class App:
         best, mine, loss = self._afinar(options, leadv, cover, winp, game, R, e.get("ref") or {}, mine)
         winp = dict(winp, **{mine["sk"]: mine["win"]})
         winp[best["sk"]] = best["win"]
-        pts = round(100 * max(0.0, 1 - loss / 0.4))
-        if loss < 0.04:
-            verdict, pts, tone = "Selección correcta: de las mejores contra este rival", max(pts, 90), "good"
-        elif loss < 0.10:
-            verdict, tone = "Selección aceptable: algo peor que la mejor", "ok"
-        else:
-            verdict, tone = "Selección mejorable", "bad"
+        verdict, tone, pts, real = self._franja_tp(loss)
+        mas_valor = None
+        try:
+            tb = setup["table"]
+            hueco = {}
+            peso = lambda o: hueco.setdefault(o["sk"], agujeros(tb, o["S"], presence))["peso"]
+            rec = self._recomendada(self._candidatas(options, mine), best, peso)
+            if rec is not best:
+                mas_valor, best = best, rec
+                winp[best["sk"]] = best["win"]
+        except Exception as ex:          # si falla, se queda la de más valor
+            print("agujeros:", ex)
         try:
             why = explain_selection(setup, D, presence, mS, mL, best["S"], best["L"], leadv, winp, cover,
                                     {o["sk"] + "|" + o["lk"]: o["total"] for o in options})
@@ -3440,6 +3476,10 @@ class App:
                                 "sel": o["L"] + [x for x in o["S"] if x not in o["L"]]})
         weak_m = selection_weaknesses(D, mS, presence)
         weak_b = selection_weaknesses(D, best["S"], presence)
+        try:
+            huecos = {"mine": agujeros(setup["table"], mS, presence), "best": agujeros(setup["table"], best["S"], presence)}
+        except Exception:
+            huecos = None
         def win_rival(o, n, r):          # contra ese lead del rival: la media de las tandas afinadas, si las hay
             res = (e.get("ref") or {}).get(f"{o['sk']}|{o['lk']}") or {}
             if o.get("fino") and res:
@@ -3459,8 +3499,9 @@ class App:
         rating = None
         if not e.get("review_id") and not e.get("rated"):
             e["rated"] = True
-            spread = tots[0] - tots[len(tots) // 4]          # lo que se pierde ya en el primer cuartil
-            near = sum(1 for t in tots if tots[0] - t < 0.04)
+            # v66: la nota es ahora casi toda partidas (antes pesaban 0,4): ×0,4 para que la dificultad no cambie
+            spread = 0.4 * (tots[0] - tots[len(tots) // 4])  # lo que se pierde ya en el primer cuartil
+            near = sum(1 for t in tots if tots[0] - t < 0.10)
             diff = 1000 + 1000 * max(0.0, min(1.0, spread / 0.3 - 0.05 * max(0, near - 2)))
             rating = self.rating.update("preview", diff, pts)
         review = self._after_eval({**e, "ours": e["orig_ours"], "theirs": e["orig_theirs"]}, tone, label(mine), label(best), loss,
@@ -3469,9 +3510,10 @@ class App:
             e["review_done"] = True
         return {"full": True, "rating": rating, "review": review, "realistic": e.get("realistic", False),
                 "verdict": verdict, "tone": tone, "points": pts,
-                "loss": round(loss, 3), "seconds": round(secs), "value": round(mine["total"], 3),
+                "loss": round(loss, 3), "real": round(real, 1), "seconds": round(secs), "value": round(mine["total"], 3),
                 "why": why, "whyLead": why_lead, "resumen": resumen, "ranking": ranking, "rivalLeads": rival_rows,
                 "best": best["L"] + [x for x in best["S"] if x not in best["L"]], "bestLabel": label(best),
+                "agujeros": huecos, "masValor": label(mas_valor) if mas_valor else None,
                 "mine": {"lead": round(leadv[mine["lk"]], 3), "win": round(mine["win"], 3), "cover": round(cover[mine["sk"]], 3)},
                 "bestStats": {"lead": round(leadv[best["lk"]], 3), "win": round(best["win"], 3), "cover": round(cover[best["sk"]], 3)},
                 "tandas": len(self.REF_SEMILLAS) if mine.get("fino") else 1,

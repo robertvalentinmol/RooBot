@@ -261,6 +261,22 @@ Lo que revisas cuenta al momento en «Mi progreso → Estado de la app»; la pru
 - Con tus 55 revisiones, poner nota por riesgo subía los errores falsos de 10 a 14 de 52. Como aviso no cambia ninguno.
 - Con esta medida, en partidas de jugadores fuertes sale «arriesgada» en 1 de cada 6 jugadas.
 
+**Team preview: nota en victorias reales y agujeros (v66).** Se midió con 659 partidas reales con las hojas abiertas qué parte de la nota predice quién gana (de cada 100 partidas, cuántas acierta; al azar serían 50, y el margen de error es de unas ±4):
+
+| Medida | Acierta |
+|---|---|
+| Partidas simuladas | 55 |
+| Turno 1 (antes, el 40 % de la nota) | 52 |
+| Cobertura 1 contra 1 (antes, el 20 %) | 54 |
+| Rivales a los que ninguno de tus 4 gana | 52 |
+| Rivales que pueden con 2 o 3 de tus 4 | 51 |
+| Rivales más rápidos que 3 de tus 4 | 53 |
+
+Por eso, desde la v66:
+- **La nota sale de las partidas simuladas, pasada a victorias reales**: cada 7 puntos de victorias simuladas son más o menos 1 real. Si pierdes menos de 2 victorias reales de cada 100 frente a la mejor, la selección es **correcta**; de 2 a 4, **aceptable**; 4 o más, **mejorable**. El turno 1 sólo desempata qué lead llevar con los mismos 4. Con tu registro, «mejorable» baja de un 73 % a cerca de un 45 % (aproximado, con 11 team previews).
+- **Agujeros, para pensar y sin nota**: debajo del veredicto, los rivales que suelen venir (1 de cada 5 veces o más) a los que nadie de tus 4 gana 1 contra 1, los que pueden con 3 de tus 4 y los que son más rápidos que 3 de tus 4 (con una sola Mega). Si la recomendada es otra selección, salen también los suyos.
+- **Recomendada**: entre las selecciones a menos de 2 victorias reales de la mejor, la que menos agujeros deja.
+
 ## 5. Experimentos automáticos
 
 `mantenimiento.bat`, opción 6 (déjalo de noche: tarda varias horas) prueba variantes del criterio de la app —cuánto vale dormir o paralizar al rival, subir stats, la vida que queda, Viento Afín, las pantallas— y **sólo se queda con las que mejoran el acuerdo con jugadores de 1500+ en los dos bancos de prueba** (primero el de hojas abiertas, jugada a jugada frente a la versión actual; luego se confirma con el de ladder, que son partidas distintas). Si varias mejoran, prueba también su combinación. Lo que pasa las dos pruebas se guarda en `engine\parametros.json` (la app lo usa al arrancar; bórralo para volver a lo de antes), el juez aprendido vuelve a aprender con la nueva valoración y se hace una calibración final. El informe queda en `logs\calibracion\experimentos\` y el resumen en «Mi progreso». `python -m vgclab.experimentos --solo dormir,vida` prueba sólo esas variantes.

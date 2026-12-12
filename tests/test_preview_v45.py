@@ -42,8 +42,9 @@ def test_la_nota_usa_las_tandas_afinadas():
     best, mine, loss = A.App._afinar(ops, leadv, cover, winp, game, R, ref, ops[1])
     assert best is ops[0] and mine is ops[1]
     assert abs(mine["win"] - 0.60) < 1e-9 and abs(best["win"] - 0.80) < 1e-9
-    assert abs(loss - 0.4 * 0.2) < 1e-9                         # sin afinar era 0.4 · 0.555 = 0.222
-    assert loss < 0.4 * (0.571 - 0.016)
+    wg = A.App.SEL_W[1]
+    assert abs(loss - wg * 0.2) < 1e-9                          # sin afinar era wg · 0.555
+    assert loss < wg * (0.571 - 0.016)
 
 
 def test_sin_tandas_afinadas_queda_como_antes():

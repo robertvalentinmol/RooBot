@@ -183,10 +183,12 @@ function showTPResultFull(r){
   const box = $('#result'); box.style.display = 'block';
   const pc = x => Math.round(x * 100);
   const sub = `Ganas el ${pc(r.mine.win)} % de las partidas simuladas` + (r.bestStats && pc(r.bestStats.win) !== pc(r.mine.win) && r.bestLabel ? ` · con la mejor, el ${pc(r.bestStats.win)} %` : '') +
-    (r.tandas > 1 ? ` (media de ${r.tandas} tandas, con tu lead)` : '');
+    (r.tandas > 1 ? ` (media de ${r.tandas} tandas, con tu lead)` : '') +
+    (r.real >= 0.5 ? ` · en partidas reales, unas ${Math.max(1, Math.round(r.real))} de cada 100 menos` : '');
   let h = verdictHTML(r, sub);
   const bo = r.ranking.find(o => o.best), mo = r.ranking.find(o => o.mine);
-  if (bo && mo && !mo.best) h += `<div class="vplays"><div class="vp best"><span>Mejor selección</span>${esc(bo.label)}</div><div class="vp"><span>La tuya</span>${esc(mo.label)}</div></div>`;
+  if (bo && mo && !mo.best) h += `<div class="vplays"><div class="vp best"><span>${r.masValor ? 'Recomendada' : 'Mejor selección'}</span>${esc(bo.label)}</div><div class="vp"><span>La tuya</span>${esc(mo.label)}</div></div>`;
+  h += agujerosHTML(r, bo && mo && !mo.best);
   h += reviewHTML(r.review);
   const juego = (TP.bo3 || {}).juego || 1;
   if (juego < 3 && !(SESSION && SESSION.active)) h += `<div class="row bo3"><button class="btn primary" data-bo3>Partida ${juego + 1} del Bo3 ▸</button><span class="muted">mismo rival: te digo qué trajo y eliges otra vez</span></div>`;
@@ -198,6 +200,24 @@ function showTPResultFull(r){
   wireResult(box);
   const b3 = box.querySelector('[data-bo3]');
   if (b3) b3.onclick = siguientePartidaBo3;
+}
+/* v66: agujeros de la selección (sólo información: en partidas reales no predicen quién gana) */
+function agujerosHTML(r, otra){
+  const A = r.agujeros;
+  if (!A || !A.mine) return '';
+  const yo = i => esc(TP.ours[i].name), el = j => `<b>${esc(TP.theirs[j].name)}</b>`;
+  const y = xs => xs.length > 1 ? xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1] : xs.join('');
+  const max = otra ? 2 : 3;
+  const lineas = a => {
+    const l = [...a.sin.map(j => `Nadie de tus 4 gana a ${el(j)}`),
+               ...a.puede.map(x => `${el(x.j)} puede con ${y(x.beats.map(yo))}`),
+               ...a.rapidos.map(x => `${el(x.j)} es más rápido que ${y(x.lentos.map(yo))}`)];
+    return l.length ? l.slice(0, max).map(t => `<li>${t}</li>`).join('') + (l.length > max ? `<li class="muted">y ${l.length - max} más</li>` : '')
+                    : '<li class="muted">Sin agujeros claros</li>';
+  };
+  const col = (t, a) => `<div class="ag-c"><span>${t}</span><ul>${lineas(a)}</ul></div>`;
+  return `<div class="ag"><h4>${ic('alerta')} Agujeros <small>· para pensar, no cuentan en la nota</small></h4>
+    <div class="ag-g${otra ? ' dos' : ''}">${col('La tuya', A.mine)}${otra && A.best ? col(r.masValor ? 'Recomendada' : 'La mejor', A.best) : ''}</div></div>`;
 }
 /* Bo3: la siguiente partida contra el mismo rival, sabiendo qué trajo en la anterior */
 async function siguientePartidaBo3(){
