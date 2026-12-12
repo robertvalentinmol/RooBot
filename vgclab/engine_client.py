@@ -12,13 +12,44 @@ import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE_JS = ROOT / "engine" / "engine.js"
 from .regulacion import REG
 
 DEFAULT_FORMAT = REG.formato   # regulación activa (regulacion.json); VGCLAB_FORMAT sigue mandando
+
+
+# v69: el rival en las posiciones. RIVAL_COBERTURA: entre sus respuestas siempre hay un Protect y un cambio por
+# Pokémon (si puede). La nota se calcula contra un rival que juega bien (equilibrio de la tabla): mezclar ahí «lo que
+# suelen hacer los jugadores» (MEZCLA_RIVAL) subía los errores falsos de tu revisión de 10 a 13-14 de 52, así que
+# por defecto es 0. «Lo más probable que haga el rival» (información) sale de la mezcla mitad y mitad
+# (MEZCLA_PROBABLE): en 25 partidas del banco limpio era la que más acertaba.
+RIVAL_COBERTURA = os.environ.get("ROOBOT_RIVAL_COBERTURA", "1") != "0"
+
+
+def _peso(var: str, defecto: str) -> float:
+    try:
+        return min(1.0, max(0.0, float(os.environ.get(var, defecto))))
+    except ValueError:
+        return float(defecto)
+
+
+MEZCLA_RIVAL = _peso("ROOBOT_MEZCLA_RIVAL", "0")
+MEZCLA_PROBABLE = _peso("ROOBOT_MEZCLA_PROBABLE", "0.5")
+
+
+def mezclar_col(col: List[float], lp: Optional[List[float]], w: float) -> Tuple[List[float], Optional[List[float]]]:
+    """(estrategia del rival mezclada, probabilidad «humana» de cada respuesta). Sin experiencia, la de siempre."""
+    if not lp or w <= 0 or len(lp) != len(col):
+        return list(col), None
+    import math
+    mx = max(lp)
+    e = [math.exp(x - mx) for x in lp]
+    z = sum(e) or 1.0
+    h = [x / z for x in e]
+    return [(1 - w) * c + w * x for c, x in zip(col, h)], h
 
 
 class EngineError(RuntimeError):
@@ -111,7 +142,7 @@ class EnginePool:
         n = len(engs)
         futs = [
             self.exec.submit(e.call, "search", worlds=worlds, K=K, Kopp=Kopp, seeds=seeds,
-                             megaPolicy=mega_policy, partial=True, shard=i, nShards=n,
+                             megaPolicy=mega_policy, partial=True, shard=i, nShards=n, rivalCover=RIVAL_COBERTURA,
                              extraOurs=extra_ours or [], extraTheirs=extra_theirs or [],
                              **({"lookahead": lookahead} if lookahead else {}),
                              **({"endgame": endgame} if endgame else {}),
@@ -133,13 +164,12 @@ class EnginePool:
                 for j in range(C):
                     S[i][j] += p["sum"][i][j]
                     N[i][j] += p["counts"][i][j]
-        return {"ours": ours, "theirs": theirs, "S": S, "N": N,
+        return {"state0": worlds[0] if worlds else None, "ours": ours, "theirs": theirs, "S": S, "N": N,
                 "bad_rows": {i for p in parts for i in p.get("badRows", [])},
                 "bad_cols": {j for p in parts for j in p.get("badCols", [])},
                 "ms": max(p["ms"] for p in parts)}
 
-    @staticmethod
-    def resolve(raw: Dict[str, Any]) -> Dict[str, Any]:
+    def resolve(self, raw: Dict[str, Any]) -> Dict[str, Any]:
         """Matriz de pagos (media de cada celda) y su equilibrio. Celda sin simulaciones válidas: jugada nuestra
         ilegal = muy mala (−1); suya ilegal = descartada (+1)."""
         S, N, bad_rows, bad_cols = raw["S"], raw["N"], raw["bad_rows"], raw["bad_cols"]
@@ -148,7 +178,17 @@ class EnginePool:
               for j in range(C)] for i in range(R)]
         from .solver import regret_matching
         row, col, value = regret_matching(M)
+        col_nash, col_h, col_p = col, None, None
+        if (MEZCLA_RIVAL > 0 or MEZCLA_PROBABLE > 0) and raw.get("state0") is not None:
+            try:
+                lp = self.main.call("policy_logp", state=raw["state0"], choices=[o["choice"] for o in raw["theirs"]], side=1).get("lp")
+                col, col_h = mezclar_col(col_nash, lp, MEZCLA_RIVAL)
+                if MEZCLA_PROBABLE > 0:
+                    col_p, col_h = mezclar_col(col_nash, lp, MEZCLA_PROBABLE)
+            except Exception:
+                pass
         return {"ours": raw["ours"], "theirs": raw["theirs"], "matrix": M, "row": row, "col": col, "value": value,
+                "col_nash": col_nash, "col_humano": col_h, "col_probable": col_p if col_h else None,
                 "ms": raw.get("ms", 0), "cells": sum(sum(r) for r in N),
                 "bad_rows": sorted(bad_rows), "bad_cols": sorted(bad_cols)}
 
@@ -167,7 +207,7 @@ class EnginePool:
             for j in range(C):
                 S[i][j] += extra["S"][i][j]
                 N[i][j] += extra["N"][i][j]
-        return {"ours": extra["ours"], "theirs": extra["theirs"], "S": S, "N": N,
+        return {"state0": base.get("state0"), "ours": extra["ours"], "theirs": extra["theirs"], "S": S, "N": N,
                 "bad_rows": base["bad_rows"] | extra["bad_rows"], "bad_cols": base["bad_cols"] | extra["bad_cols"],
                 "ms": base.get("ms", 0) + extra.get("ms", 0)}
 

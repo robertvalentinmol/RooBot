@@ -261,7 +261,7 @@ function priorSlot(b, s, slot, o, ctx) {
 	return score;
 }
 
-function jointCandidates(b, s, K, megaPolicy = 'asap') {
+function jointCandidates(b, s, K, megaPolicy = 'asap', cover = false) {
 	const side = b.sides[s];
 	const ctx = { threat: [0, 0], foeThreatLevel: [0, 0] };
 	for (let i = 0; i < 2; i++) if (alive(side.active[i])) ctx.threat[i] = threatTo(b, s, side.active[i]);
@@ -316,12 +316,33 @@ function jointCandidates(b, s, K, megaPolicy = 'asap') {
 		top.push(pick);
 		for (let k = 0; k < 2; k++) used[k].set(pick.slots[k].choice, (used[k].get(pick.slots[k].choice) || 0) + 1);
 	}
+	if (cover) return coverJoints(top, joints, K);
 	// asegurar al menos una opción con Protección si existe
 	if (!top.some(j => j.slots.some(o => o.kind === 'move' && PROTECT_MOVES.has(o.move)))) {
 		const p = joints.find(j => j.slots.some(o => o.kind === 'move' && PROTECT_MOVES.has(o.move)));
 		if (p && top.length >= K) top[K - 1] = p; else if (p) top.push(p);
 	}
 	return top;
+}
+
+/**
+ * v69 (respuestas del rival): entre las K siempre hay, para cada Pokémon suyo que pueda, un Protect y un cambio
+ * (la mejor jugada conjunta con eso según el prior). En 40 partidas de M-D el rival cambiaba 13 de cada 100 veces y
+ * la app casi nunca lo contaba. Las obligatorias van primero; el resto, las K mejores del orden diverso de siempre.
+ */
+function coverJoints(top, joints, K) {
+	const isProt = o => o.kind === 'move' && PROTECT_MOVES.has(o.move);
+	const isSw = o => o.kind === 'switch';
+	const req = [];
+	for (let slot = 0; slot < 2; slot++) {
+		for (const f of [isProt, isSw]) {
+			const j = top.find(x => f(x.slots[slot])) || joints.find(x => f(x.slots[slot]));
+			if (j && !req.includes(j)) req.push(j);
+		}
+	}
+	const out = req.slice(0, K);
+	for (const j of top) { if (out.length >= K) break; if (!out.includes(j)) out.push(j); }
+	return out;
 }
 
 // ---------------------------------------------------------------- valor heurístico
@@ -852,7 +873,7 @@ function searchInner(req, encodeLeaf = null) {
 	const base0 = buildBattle(worlds[0]);
 	if (base0.ended) return { error: 'battle_ended' };
 	const ours = jointCandidates(base0.b, 0, K, req.megaPolicy || 'asap');
-	const theirs = jointCandidates(base0.b, 1, Kopp, req.megaPolicy || 'asap');
+	const theirs = jointCandidates(base0.b, 1, Kopp, req.megaPolicy || 'asap', !!req.rivalCover);
 	// jugadas concretas añadidas a mano (p. ej. lo que hizo el humano, o la que elige en un ejercicio)
 	const addExtra = (list, s, specs) => {
 		for (const spec of specs || []) {
@@ -974,4 +995,4 @@ function staticValue(state) {
 	return evaluate(built.b, 0);
 }
 
-module.exports = { bestDamage, statusOk, badStatus, priorSlot, foesOf, sideSpeed, actionSpeed, SETUP, REDIRECT, SPEED_CONTROL_DMG, HAND, judgeFeatures, judgePhase, handZ, loadJudge, JUDGE_FEATURES, setEvalVariant, tacticalTerms, endgameValue, endgameLine, finishTurn, forcedSwitches, lookValue, priorityBlock, flinchIssue, search, choiceFromSpec, regretMatching, evaluate, jointCandidates, slotOptions, estDamage, threatTo, staticValue, PROTECT_MOVES };
+module.exports = { coverJoints, bestDamage, statusOk, badStatus, priorSlot, foesOf, sideSpeed, actionSpeed, SETUP, REDIRECT, SPEED_CONTROL_DMG, HAND, judgeFeatures, judgePhase, handZ, loadJudge, JUDGE_FEATURES, setEvalVariant, tacticalTerms, endgameValue, endgameLine, finishTurn, forcedSwitches, lookValue, priorityBlock, flinchIssue, search, choiceFromSpec, regretMatching, evaluate, jointCandidates, slotOptions, estDamage, threatTo, staticValue, PROTECT_MOVES };

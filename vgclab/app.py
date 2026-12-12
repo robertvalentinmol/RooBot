@@ -42,7 +42,7 @@ from . import sincronizar as sinc
 from . import consejos
 
 WEB = ROOT / "web"
-APP_VERSION = "68"
+APP_VERSION = "69"
 
 
 def toid(s: str) -> str:
@@ -1218,7 +1218,13 @@ class App:
                           for i in valid), key=lambda o: (-o.get("q2", -9), -o["q"]))
         expected = sorted(({"label": res["theirs"][j]["label"], "p": round(col[j], 3)} for j in range(len(col)) if col[j] >= 0.03),
                           key=lambda o: -o["p"])
-        return {"q": q, "valid": valid, "bad": bad, "best": best, "best1": best1, "la": la, "loss": loss,
+        # v69: lo más probable que haga el rival (mitad «juega bien», mitad experiencia; sólo información)
+        ch = res.get("col_probable")
+        probable = None
+        if ch:
+            jh = max(range(len(ch)), key=lambda j: ch[j])
+            probable = {"label": res["theirs"][jh]["label"], "p": round(ch[jh], 3)}
+        return {"probable": probable, "q": q, "valid": valid, "bad": bad, "best": best, "best1": best1, "la": la, "loss": loss,
                 "eq_mine": eq_mine, "exp_res": exp_res, "q_exp": q_exp, "lp": lp, "verdict": verdict, "tone": tone,
                 "pts": pts, "prudent": prudent, "options": options, "expected": expected, "riesgo": riesgo,
                 "experiencia": self._exp_summary(lp, valid, ours) if lp else None}
@@ -1466,7 +1472,7 @@ class App:
             entry["ultima"] = {"choice": choice, "label": label, "best_choice": ours[best]["choice"], "best": ours[best]["label"],
                                "verdict": verdict, "tone": tone, "loss": round(loss, 3), "cats": cats}
         return {"core": core, "verdict": verdict, "tone": tone, "points": pts, "loss": round(loss, 3), "seconds": round(secs),
-                "options": v["options"], "expected": v["expected"], "reply": res["theirs"][jbest]["label"],
+                "options": v["options"], "expected": v["expected"], "probable": v.get("probable"), "reply": res["theirs"][jbest]["label"],
                 "events": (sim or {}).get("events", []), "moveInfo": move_info, "value": round(res["value"], 3), "why": why, "resumen": resumen,
                 "realistic": bool(entry.get("realistic")), "review": review, "experiencia": v["experiencia"],
                 "endgame": bool(la), "value2": round(la["value"], 3) if la else None,
@@ -1926,7 +1932,7 @@ class App:
                            "sub2": [[round(x, 4) for x in r] for r in la["sub"]]} if la else None)}
         return {"_raw": raw, "experiencia": v["experiencia"], "turn": d["turn"], "skipped": False, "partial": partial, "verdict": verdict, "tone": tone, "points": pts,
                 "loss": round(loss, 3), "mine": ours[mine]["label"], "best": ours[best]["label"], "why": why, "resumen": resumen,
-                "options": v["options"], "expected": v["expected"], "value": round(res["value"], 3), "realistic": True,
+                "options": v["options"], "expected": v["expected"], "probable": v.get("probable"), "value": round(res["value"], 3), "realistic": True,
                 "endgame": bool(la), "world": worlds[0], "cats": cats, "prudente": prudent, "dudosa": dudosa,
                 "riesgo": self._riesgo_out(worlds, res, mine, riesgo), "masValor": mas_valor}
 

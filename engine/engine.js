@@ -131,7 +131,7 @@ const handlers = {
 		const P = require('./policy');
 		if (!P.model()) return { lp: null };
 		const built = buildBattle(r.state);
-		return { lp: P.jointLogp(built.b, 0, r.choices || []) };
+		return { lp: P.jointLogp(built.b, r.side ? 1 : 0, r.choices || []) };   // side 1: el rival (v69)
 	},
 	policy_reload: () => require('./policy').loadModel(),
 	endgame_line: (r) => require('./search').endgameLine(r),

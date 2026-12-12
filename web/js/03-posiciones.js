@@ -284,6 +284,13 @@ function ratingHTML(rt){
   const up = rt.delta >= 0;
   return `<div class="rate"><span>Dificultad <b>${rt.difficulty}</b></span><span>${rt.area === 'preview' ? 'Rating de team preview' : 'Rating táctico'} <b>${rt.rating}</b> <em class="${up ? 'up' : 'down'}">${up ? '+' : ''}${rt.delta.toFixed(0)}</em></span><span class="muted">esperado ${rt.expected} puntos</span></div>`;
 }
+/* v69: lo más probable que haga un jugador real (la experiencia), como información */
+function probableHTML(r){
+  const p = r.probable;
+  if (!p || !p.label) return '';
+  const lab = esc(p.label).split(' | ').filter(x => x.trim() && x.trim() !== 'pass').map(x => x.replace(/^([^:]+):/, '<b>$1:</b>')).join(' · ');
+  return `<p class="probable"><span>Lo más probable que haga el rival</span> ${lab} <em>${Math.round(100 * p.p)} %</em></p>`;
+}
 function showResult(r){
   if (r.seconds !== undefined) sessionRecord({points: r.points, tone: r.tone});
   $('#resultCard').style.display='block';
@@ -302,7 +309,7 @@ function showResult(r){
     `<div class="vrow"><span class="vbadge ${r.tone}">${esc(r.tone === 'bad' && !R ? r.verdict : r.verdict.split(':')[0])}</span>
       <span class="muted"><b>${r.points}</b> puntos${flagsHTML({endgame:r.endgame})}</span></div>`;
   if (best && !best.mine) h += `<div class="vplays"><div class="vp best"><span>${R ? 'La más segura' : 'Mejor jugada'}</span>${play(best.label)}</div><div class="vp"><span>Tu jugada</span>${play(mineO && mineO.label)}</div></div>`;
-  h += riesgoHTML(r);
+  h += riesgoHTML(r) + probableHTML(r);
   const why = (r.why || []).filter(l => !/^La mejor jugada era/.test(l));
   // el resumen (3 líneas como mucho); la mejor jugada ya está en su recuadro, así que no se repite
   const res = (r.resumen || why.slice(0, 2)).filter((l, i) => !(i === 0 && best && !best.mine && /^(Mejor|Algo mejor):/.test(l)));
