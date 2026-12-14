@@ -534,26 +534,28 @@ async function verSemana(forzar){
   if (!forzar && (visto === S.semana || !S.ejercicios)) return;
   try { localStorage.setItem('roobot.semanaVista', S.semana); } catch(e){}
   const f = d => new Date(d + 'T12:00').toLocaleDateString('es-ES', {day: 'numeric', month: 'short'});
-  const flecha = (a, b) => a == null || b == null || a === b ? '' : `<em class="${a > b ? 'up' : 'down'}">${a > b ? '▲' : '▼'} ${Math.abs(a - b)}</em>`;
+  // v71: sin semana anterior (0 ejercicios) no hay con qué comparar
+  const flecha = (a, b, hay = true) => !hay || a == null || b == null || a === b ? '' : `<em class="${a > b ? 'up' : 'down'}" title="frente a la semana anterior">${a > b ? '▲' : '▼'} ${Math.abs(a - b)}</em>`;
   const dr = S.ratingIni != null && S.ratingFin != null ? S.ratingFin - S.ratingIni : null;
   const m = document.createElement('div'); m.className = 'sem-modal';
   m.innerHTML = `<div class="sem-card" role="dialog" aria-label="Resumen de la semana">
     <button class="sem-x" aria-label="Cerrar">✕</button>
     <small>Tu semana · ${f(S.desde)} – ${f(S.hasta)}</small><h3>${S.ejercicios ? (dr > 0 ? '¡Buena semana!' : 'Resumen de la semana') : 'Semana sin entrenar'}</h3>
     ${S.ejercicios ? `<div class="sem-cifras">
-      <div><b>${S.ejercicios}</b><span>ejercicios ${flecha(S.ejercicios, S.antes)}</span></div>
+      <div><b>${S.ejercicios}</b><span>ejercicios ${flecha(S.ejercicios, S.antes, S.antes > 0)}</span></div>
       <div><b>${S.dias}</b><span>${S.dias === 1 ? 'día' : 'días'} entrenando</span></div>
-      <div><b>${S.acierto ?? '–'}${S.acierto != null ? ' %' : ''}</b><span>aciertos ${flecha(S.acierto, S.aciertoAntes)}</span></div>
+      <div><b>${S.acierto ?? '–'}${S.acierto != null ? ' %' : ''}</b><span>aciertos ${flecha(S.acierto, S.aciertoAntes, S.antes > 0)}</span></div>
       <div><b class="${dr > 0 ? 'up' : dr < 0 ? 'down' : ''}">${dr == null ? '–' : (dr > 0 ? '+' : '') + dr}</b><span>rating${S.ratingFin ? ` · ${S.ratingFin}` : ''}</span></div></div>
-      ${S.mejor ? `<p class="sem-l bien">${ic('sube')} Lo mejor: <b>${esc(S.mejor.nombre.toLowerCase())}</b>, ${S.mejor.pct} % de aciertos${S.mejor.antes != null ? ` (antes ${S.mejor.antes} %)` : ''}.</p>` : ''}
-      ${S.peor ? `<p class="sem-l mal">${ic('diana')} A mejorar: <b>${esc(S.peor.nombre.toLowerCase())}</b>, ${S.peor.pct} % de aciertos. Esta semana la sesión te pondrá más de eso.</p>` : ''}
+      ${S.mejor ? `<p class="sem-l bien">${ic('sube')}<span>Lo mejor: <b>${esc(S.mejor.nombre)}</b>, ${S.mejor.pct} % de aciertos${S.mejor.antes != null ? ` (la semana anterior, ${S.mejor.antes} %)` : ''}.</span></p>` : ''}
+      ${S.peor ? `<p class="sem-l mal">${ic('diana')}<span>A mejorar: <b>${esc(S.peor.nombre)}</b>, ${S.peor.pct} % de aciertos. Esta semana la sesión te pondrá más de eso.</span></p>` : ''}
       ${S.medallas.length ? `<div class="sem-med">${S.medallas.map(x => `<span><img src="${MED_IMG(x.medalla)}" alt="" onerror="this.remove()">${esc(x.titulo)}</span>`).join('')}</div>` : ''}`
       : '<p>La semana pasada no hiciste ejercicios. Una sesión corta al día rinde más que una larga de vez en cuando.</p>'}
     <div class="sem-pie"><button class="btn primary">Vamos ▸</button></div></div>`;
-  const cerrar = () => m.remove();
+  const esc_ = e => { if (e.key === 'Escape') cerrar(); };
+  const cerrar = () => { m.remove(); removeEventListener('keydown', esc_); };
   m.onclick = e => { if (e.target === m) cerrar(); };
   m.querySelector('.sem-x').onclick = cerrar; m.querySelector('.sem-pie .btn').onclick = cerrar;
-  addEventListener('keydown', function esc_(e){ if (e.key === 'Escape') { cerrar(); removeEventListener('keydown', esc_); } });
+  addEventListener('keydown', esc_);
   document.body.appendChild(m);
 }
 

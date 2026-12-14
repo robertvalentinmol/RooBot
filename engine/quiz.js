@@ -330,7 +330,7 @@ function speedTiers(req) {
 	// porque la Mega tiene otra habilidad
 	const add = (set, mine, idx, cond) => {
 		const forms = [dex.species.get(set.species)];
-		const mega = cond ? null : megaForm(set, dex);
+		const mega = cond && !cond.mega ? null : megaForm(set, dex);      // cond.mega: también la Mega (Viento Afín)
 		if (mega) forms.push(mega);
 		const scarf = toID(set.item) === 'choicescarf';
 		const k = cond && cond.mult ? cond.mult : 1;

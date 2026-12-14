@@ -42,7 +42,7 @@ from . import sincronizar as sinc
 from . import consejos
 
 WEB = ROOT / "web"
-APP_VERSION = "70"
+APP_VERSION = "71"
 
 
 def toid(s: str) -> str:
@@ -708,7 +708,10 @@ class App:
                 except ValueError:
                     rel = str(f.resolve())
                 nombre, grupo = self.nombres.de(f, mio=f.parent == ROOT / "teams")
-                out.append({"path": rel.replace("\\", "/"), "name": nombre, "grupo": grupo, "info": self.nombres.detalle(f)})
+                t = {"path": rel.replace("\\", "/"), "name": nombre, "grupo": grupo, "info": self.nombres.detalle(f)}
+                if grupo == "mios":
+                    t.update(App._portada(f, nombre))
+                out.append(t)
         seen, uniq = set(), []
         for t in out:
             if t["path"] not in seen:
@@ -726,6 +729,134 @@ class App:
                 visto[t["name"]] = visto.get(t["name"], 0) + 1
                 t["name"] = f'{t["name"]} ({visto[t["name"]]})'
         return uniq
+
+    @staticmethod
+    def _especies(text: str) -> List[str]:
+        """Las especies de un equipo en texto de Showdown («Mote (Especie) @ Objeto» o «Especie @ Objeto»)."""
+        out = []
+        for blk in re.split(r"\n\s*\n", text.strip()):
+            linea = blk.strip().splitlines()[0] if blk.strip() else ""
+            if not linea:
+                continue
+            nom = linea.split("@")[0].strip()
+            nom = re.sub(r"\s*\((?:M|F)\)\s*$", "", nom)
+            m = re.search(r"\(([^()]+)\)\s*$", nom)
+            out.append((m.group(1) if m else nom).strip())
+        return out[:6]
+
+    @staticmethod
+    def _portada(f: Path, nombre: str) -> Dict[str, Any]:
+        """v71: para la portada de tus equipos, sus 6 especies y las 2 del nombre («Froslass + Latios»); si el nombre
+        no las dice, las 2 primeras con piedra Mega o, si no, las 2 primeras."""
+        try:
+            text = f.read_text(encoding="utf-8")
+        except Exception:
+            return {"pokemon": [], "portada": []}
+        esp = App._especies(text)
+        norm = lambda x: re.sub(r"[^a-z0-9]", "", x.lower())
+        partes = [norm(x) for x in re.split(r"\s*\+\s*|\s+y\s+", nombre or "") if x.strip()]
+        portada = []
+        for pt in partes:
+            for e in esp:
+                ne = norm(e)
+                if e not in portada and (ne == pt or ne.startswith(pt) or pt.startswith(ne) or
+                                         norm(re.sub(r"-Mega.*$", "", e)) == norm(re.sub(r"-?(mega)?[xyz]?$", "", pt))):
+                    portada.append(e)
+                    break
+        if len(portada) < 2:
+            megas = [e for blk, e in zip(re.split(r"\n\s*\n", text.strip()), esp) if re.search(r"@\s*\S+ite(\s+[XYZ])?\s*$", blk.strip().splitlines()[0])]
+            for e in megas + esp:
+                if e not in portada and len(portada) < 2:
+                    portada.append(e)
+        # con su piedra Mega, la portada enseña la Mega («Raichu-Y» → Raichu-Mega-Y)
+        bloques = dict(zip(esp, re.split(r"\n\s*\n", text.strip())))
+        def con_mega(e):
+            m = re.search(r"@\s*(\S+?)ite(?:\s+([XYZ]))?\s*$", (bloques.get(e) or "").strip().splitlines()[0] if bloques.get(e) else "")
+            if not m or m.group(1).lower() in ("eviol", "white herb") or not re.sub(r"[^a-z]", "", e.lower()).startswith(m.group(1).lower()[:4]):
+                return e
+            return f"{e}-Mega" + (f"-{m.group(2)}" if m.group(2) else "")
+        return {"pokemon": esp, "portada": [con_mega(e) for e in portada[:2]]}
+
+    def portadas(self) -> Dict[str, Any]:
+        """v71: las portadas de tus equipos (al entrar en «Mi equipo»): sus 6 y los 2 del nombre, con tipos y sprites."""
+        cache = self.__dict__.setdefault("_portadas_cache", {})
+        out = []
+        for t in self.team_files():
+            if t["grupo"] != "mios":
+                continue
+            f = ROOT / t["path"]
+            try:
+                k = (t["path"], f.stat().st_mtime, t["name"])
+            except OSError:
+                continue
+            if k not in cache:
+                try:
+                    sets = self._read_team(t["path"])
+                    with self.lock:
+                        cards = self.pool.main.call("sheet", team=sets, mine=True)
+                except Exception:
+                    continue
+                pk = lambda c: {"name": c.get("name"), "spriteid": c.get("spriteid"), "baseSpriteid": c.get("baseSpriteid"),
+                                "types": c.get("types") or []}
+                base = lambda x: re.sub(r"[^a-z0-9]", "", re.sub(r"-Mega(-[XYZ])?$", "", x or "").lower())
+                port = []
+                for nm in (t.get("portada") or [])[:2]:
+                    c = next((c for c in cards if base(c.get("name")) == base(nm) or base(c.get("baseSpecies")) == base(nm)), None)
+                    if c:
+                        port.append(pk(c["mega"]) if "-Mega" in nm and isinstance(c.get("mega"), dict) else pk(c))
+                cache[k] = {"cards": [pk(c) for c in cards], "portada": port}
+            out.append({"path": t["path"], "name": t["name"], **cache[k]})
+        return {"equipos": out}
+
+    def delete_team(self, rel: str) -> Dict[str, Any]:
+        """v71: quita uno de tus equipos. Nada se borra: el equipo (y su ficha, con tus notas) se mueve a _a_borrar/equipos."""
+        rel = str(rel or "").replace("\\", "/")
+        t = next((x for x in self.team_files() if x["path"] == rel), None)
+        if not t or t["grupo"] != "mios":
+            raise ValueError("Sólo se pueden quitar tus equipos")
+        dest = ROOT / "_a_borrar" / "equipos"
+        dest.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        src = ROOT / rel
+        src.replace(dest / f"{stamp}_{src.name}")
+        ficha = self._plan_dir() / f"{self._ficha_key(rel)}.json"
+        if ficha.exists():
+            ficha.replace(dest / f"{stamp}_{ficha.name}")
+        sinc.borrado(self.logs, "equipos", src.name)      # para que no vuelva al sincronizar con la Thor
+        try:
+            if self.ajustes().get("equipoPred") == rel:
+                self.set_ajustes({"equipoPred": ""})
+        except Exception:
+            pass
+        self.nombres = Nombres()
+        return {"ok": True, "nombre": t["name"], "movido": f"_a_borrar/equipos/{stamp}_{src.name}"}
+
+    # ------------------------------------------------------------------ perfiles para la hoja del torneo (v71)
+    def jugadores(self) -> Dict[str, Any]:
+        try:
+            d = json.loads((self.logs / "jugadores.json").read_text(encoding="utf-8"))
+        except Exception:
+            d = {}
+        return {"perfiles": d.get("perfiles") or [], "activo": d.get("activo")}
+
+    def jugadores_guardar(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        campos = ("nombre", "name", "trainer", "teamname", "switch", "pid", "dob", "support", "div")
+        perfiles = []
+        for x in (body.get("perfiles") or [])[:30]:
+            if not isinstance(x, dict) or not x.get("id"):
+                continue
+            perfiles.append({"id": str(x["id"])[:40], "t": float(x.get("t") or time.time()),
+                             **{k: str(x.get(k) or "")[:120] for k in campos}})
+        d = {"perfiles": perfiles, "activo": body.get("activo") if any(p["id"] == body.get("activo") for p in perfiles) else
+             (perfiles[0]["id"] if perfiles else None)}
+        antes = {x.get("id") for x in self.jugadores()["perfiles"]}
+        for pid in antes - {x["id"] for x in perfiles}:
+            sinc.borrado(self.logs, "jugadores", pid)        # que no vuelva al sincronizar
+        f = self.logs / "jugadores.json"
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(f)
+        return d
 
     def add_team(self, source: str, nombre: str = "") -> Dict[str, Any]:
         """Añade un equipo tuyo (a teams\\) desde un enlace de pokepast.es o el texto de Showdown.
@@ -773,6 +904,7 @@ class App:
         while f.exists():
             f, n = carpeta / f"{base}_{n}.txt", n + 1
         f.write_text(text, encoding="utf-8")
+        sinc.no_borrado(self.logs, "equipos", f.name)
         guardar_meta(carpeta, {f.stem: {"nombre": nombre, **({"paste": pid} if pid else {})}})
         self.nombres = Nombres()
         return {"path": f"teams/{f.name}", "name": nombre, "grupo": "mios", "notas": notas}
@@ -1623,6 +1755,10 @@ class App:
         f = self._plan_dir() / f"{key}.json"
         if f.exists() and not refresh:
             ficha = json.loads(f.read_text(encoding="utf-8"))
+            if ficha.get("v", 0) < self.FICHA_V and not solo_cache:
+                refresh = True       # v71: fichas de antes sin leads explicados ni tabla de amenazas: se rehace
+        if f.exists() and not refresh:
+            ficha = json.loads(f.read_text(encoding="utf-8"))
             if ficha.get("cards") and any("sp" not in c for c in ficha["cards"]):
                 # v63: las fichas de antes no traían los SP de cada estadística; la hoja se rehace (es instantáneo)
                 # (sin esperar: si el motor está ocupado, se sirve la de antes y se rehace otra vez)
@@ -1691,10 +1827,77 @@ class App:
             return {"error": f"No pude montar la ficha: {e['error']}"}
         return {"ready": True, "ficha": e["ficha"]}
 
+    FICHA_V = 74        # (74: rango de daño de los KO · 73: amenazas con el set más usado · 72: «contra qué» de los leads con los más usados) · v71: 6 leads explicados, tabla de amenazas, velocidades como en Consulta
+
+    # herramientas de lead que se nombran en «Por qué» (movimiento o habilidad → texto)
+    LEAD_HERR = {"Fake Out": "Fake Out", "Tailwind": "Viento Afín", "Trick Room": "Espacio Raro", "Icy Wind": "Viento Hielo",
+                 "Electroweb": "Electrotela", "Follow Me": "Señuelo", "Rage Powder": "Polvo Ira", "Spore": "Espora",
+                 "Sleep Powder": "Somnífero", "Will-O-Wisp": "Fuego Fatuo", "Thunder Wave": "Onda Trueno",
+                 "Parting Shot": "Última Palabra", "Helping Hand": "Mano Amiga", "Wide Guard": "Vasta Guardia",
+                 "Snarl": "Alarido", "Taunt": "Mofa", "Encore": "Otra Vez", "Haze": "Niebla"}
+    LEAD_HAB = {"Intimidate": "Intimidación", "Drought": "Sequía", "Drizzle": "Llovizna", "Sand Stream": "Chorro Arena",
+                "Snow Warning": "Nevada", "Prankster": "Bromista", "Psychic Surge": "Psicogénesis",
+                "Grassy Surge": "Herbogénesis", "Electric Surge": "Electrogénesis", "Misty Surge": "Nebulogénesis"}
+
+    def _explica_lead(self, mk, setups, vals, cards, freq=None) -> Dict[str, Any]:
+        """Por qué es bueno un lead y contra qué: herramientas, KO y velocidad contra los leads rivales probables,
+        y los Pokémon de lead rivales contra los que mejor y peor sale (media del turno 1 simulado)."""
+        mine = [int(i) for i in mk.split("-")]
+        herr = []
+        for i in mine:
+            c = cards[i] if i < len(cards) else {}
+            for m in c.get("moves") or []:
+                t = self.LEAD_HERR.get(m.get("name"))
+                if t:
+                    herr.append(f"{t} ({c.get('name')})")
+            t = self.LEAD_HAB.get(c.get("ability") or "")
+            if t:
+                herr.append(f"{t} ({c.get('name')})")
+        ko = rap = peligro = peso = 0.0
+        for j, st in enumerate(setups):
+            T, Th = st["table"], st["theirs"]
+            leads = sorted(st["rivalLeads"], key=lambda x: -x["p"])[:2]
+            ptot = sum(r["p"] for r in leads) or 1
+            for r in leads:
+                w = r["p"] / ptot
+                for f in r["pair"]:
+                    peso += w
+                    ko += w * any(T["off"][i][f] >= 1 for i in mine)
+                    rap += w * all(T["spd"][i][f] > 0 for i in mine)
+                    peligro += w * any(T["thr"][i][f] >= 1 for i in mine)
+        frac = lambda x: round(10 * x / peso) if peso else 0
+        por_que = []
+        if herr:
+            por_que.append("Lleva " + ", ".join(list(dict.fromkeys(herr))[:3]) + ".")
+        por_que.append(f"Deja KO de un golpe a {frac(ko)} de cada 10 Pokémon de lead rivales"
+                       f" y es más rápido que {frac(rap)} de cada 10.")
+        if frac(peligro) >= 4:
+            por_que.append(f"Ojo: {frac(peligro)} de cada 10 le pueden dejar KO a uno de los dos.")
+        # v71: contra qué, con los Pokémon que más se usan (5 % de los equipos o más): por cada uno que sale en estos
+        # equipos, cuánto le quita tu pareja, cuánto le quita él a tu pareja y quién es más rápido (media de sus sets)
+        freq = freq if freq is not None else {}
+        duelo: Dict[str, List[float]] = {}
+        for st in setups:
+            T, Th = st["table"], st["theirs"]
+            for f in range(len(Th)):
+                nombre = re.sub(r"-Mega(-[XYZ])?$", "", Th[f].get("baseSpecies") or Th[f]["name"])
+                if freq and freq.get(nombre, 0) < 0.05:
+                    continue
+                a = max(min(T["off"][i][f], 1.2) for i in mine)
+                d = max(min(T["thr"][i][f], 1.2) for i in mine)
+                sp = sum(1 for i in mine if T["spd"][i][f] > 0) / len(mine)
+                duelo.setdefault(nombre, []).append(a - d + 0.25 * (sp - 0.5))
+        medias = sorted(((sum(v) / len(v), n) for n, v in duelo.items()), reverse=True)
+        bien = [n for m, n in medias if m > 0.15][:6]
+        mal = [n for m, n in reversed(medias) if m < -0.15][:6]
+        return {"porQue": por_que, "bien": bien, "mal": mal}
+
     def _build_ficha_equipo(self, e) -> Dict[str, Any]:
         setups, vals = e["setups"], e["vals"]
         O = setups[0]["ours"]
         nm = lambda k: " + ".join(O[int(i)]["name"] for i in k.split("-"))
+        with self.lock:
+            cards = self.pool.main.call("sheet", team=e["ours"], mine=True)
         # leads: valor medio del turno 1 contra los leads más probables de cada equipo
         por_par: Dict[str, List[float]] = {}
         atras: Dict[str, Dict[tuple, int]] = {}
@@ -1707,27 +1910,29 @@ class App:
                 por_par.setdefault(mk, []).append(v)
                 bk = tuple(p["order"][2:])
                 atras.setdefault(mk, {})[bk] = atras.setdefault(mk, {}).get(bk, 0) + 1
+        freq = self._frecuencias_meta()
         leads_out = []
-        for mk, vs in sorted(por_par.items(), key=lambda kv: -sum(kv[1]) / len(kv[1]))[:3]:
+        for mk, vs in sorted(por_par.items(), key=lambda kv: -sum(kv[1]) / len(kv[1]))[:6]:
             bk = max(atras[mk], key=atras[mk].get)
             leads_out.append({"label": nm(mk), "pair": [int(i) for i in mk.split("-")],
                               "back": " y ".join(O[i]["name"] for i in bk), "buenos": sum(1 for v in vs if v > 0),
-                              "total": len(vs), "q": round(sum(vs) / len(vs), 3)})
-        # amenazas: Pokémon frecuentes del metajuego que pegan fuerte a varios de los tuyos
-        freq = self._frecuencias_meta()
+                              "total": len(vs), "q": round(sum(vs) / len(vs), 3),
+                              **self._explica_lead(mk, setups, vals, cards, freq)})
+        # amenazas: Pokémon frecuentes del metajuego que pegan fuerte a varios de los tuyos (v71: con el daño a cada uno)
         amen: Dict[str, Dict[str, Any]] = {}
-        sets_meta: Dict[str, Any] = {}
         for st in setups:
             T, Th = st["table"], st["theirs"]
+            tm = T.get("tmoves") or [[None] * len(Th)] * len(O)
             for f_ in range(len(Th)):
                 base = re.sub(r"-Mega(-[XYZ])?$", "", Th[f_].get("baseSpecies") or Th[f_]["name"])
-                sets_meta.setdefault(base, st["sets"]["theirs"][f_])
                 hits = sum(1 for i in range(len(O)) if T["thr"][i][f_] >= 0.5)
                 m = max(range(len(O)), key=lambda i: T["thr"][i][f_])
                 a = max(range(len(O)), key=lambda i: T["off"][i][f_])
                 cand = {"foe": Th[f_]["name"], "base": base, "hits": hits,
-                        "move": (T.get("tmoves") or [[None] * len(Th)] * len(O))[m][f_], "target": O[m]["name"],
+                        "move": tm[m][f_], "target": O[m]["name"],
                         "dmg": round(100 * min(T["thr"][m][f_], 1.2)),
+                        "dmg6": [round(100 * min(T["thr"][i][f_], 1.2)) for i in range(len(O))],
+                        "mov6": [tm[i][f_] for i in range(len(O))],
                         "answer": {"mon": O[a]["name"], "move": T["moves"][a][f_] if T.get("moves") else None,
                                    "pct": round(100 * min(T["off"][a][f_], 1.2))}}
                 old = amen.get(base)
@@ -1736,12 +1941,14 @@ class App:
         for x in amen.values():
             x["meta"] = round(100 * freq.get(x["base"], 0))
         amenazas = sorted((x for x in amen.values() if x["hits"] >= 2),
-                          key=lambda x: -(max(x["meta"], 3) * x["hits"]))[:5]
-        # velocidades: las tuyas y las de los Pokémon más frecuentes del metajuego
-        comunes = [b for b, _ in sorted(freq.items(), key=lambda kv: -kv[1]) if b in sets_meta][:8]
-        with self.lock:
-            speeds = self.pool.main.call("speed_tiers", ours=e["ours"], theirs=[sets_meta[b] for b in comunes])["rows"]
-            cards = self.pool.main.call("sheet", team=e["ours"], mine=True)
+                          key=lambda x: -(max(x["meta"], 3) * x["hits"]))[:8]
+        # v71: los números de cada casilla, con su set más usado y de 0 a 32 SP (como al pulsarla o al buscar): antes
+        # salía el set más fuerte de los 12 equipos medidos y casi todo parecía KO a un Pokémon frágil
+        for k, x in enumerate(amenazas):
+            try:
+                amenazas[k] = {**self.amenaza_de(e["team"], x["base"]), "foe": x["foe"]}
+            except Exception:
+                pass
         f = self._plan_dir() / f"{e['key']}.json"
         notes = ""
         if f.exists():
@@ -1749,11 +1956,74 @@ class App:
                 notes = json.loads(f.read_text(encoding="utf-8")).get("notes", "")
             except Exception:
                 pass
-        ficha = {"key": e["key"], "team": e["team"], "teamName": self.nombre_equipo(e["team"]),
+        ficha = {"v": self.FICHA_V, "key": e["key"], "team": e["team"], "teamName": self.nombre_equipo(e["team"]),
                  "fecha": time.strftime("%Y-%m-%d %H:%M"), "rivales": len(setups), "cards": cards,
-                 "leads": leads_out, "amenazas": amenazas, "speeds": speeds, "notes": notes}
+                 "leads": leads_out, "amenazas": amenazas, "notes": notes}
         f.write_text(json.dumps(ficha, ensure_ascii=False), encoding="utf-8")
         return ficha
+
+    def amenaza_de(self, team: str, especie: str) -> Dict[str, Any]:
+        """v71: «Cuidado con → Buscar»: lo que le hace ese Pokémon (su set más usado) a cada uno de los tuyos con su mejor
+        ataque, y tu mejor respuesta (lo que más le quita uno de los tuyos)."""
+        m = self._sets_meta().get(self._base(especie or ""))
+        if not m:
+            raise ValueError("No encuentro ese Pokémon en los equipos de la regulación")
+        ours = self._read_team(team)
+        mejor = lambda r: max((x for x in r.get("moves") or [] if x.get("max") is not None), key=lambda x: x["max"], default=None)
+        dmg6, min6, max6, ko6, mov6, acc6 = [], [], [], [], [], []
+        ans = None
+        with self.lock:
+            for i, st in enumerate(ours):
+                r = self.pool.main.call("calc_rango", attacker=m["set"], defender=st, atkVar=True, defVar=False, atkMega=True,
+                                        defMega=True, weather="auto", intim=False, helpingHand=False, spread=None)
+                b = mejor(r)
+                dmg6.append(round(min(b["max"], 120)) if b else 0)
+                min6.append(round(b["min"]) if b else 0)
+                max6.append(round(b["max"]) if b else 0)
+                ko6.append(b.get("ko1") if b else "no")
+                mov6.append(b["name"] if b else None)
+                acc6.append(b.get("acc") if b else None)
+                r2 = self.pool.main.call("calc_rango", attacker=st, defender=m["set"], atkVar=False, defVar=True, atkMega=True,
+                                         defMega=True, weather="auto", intim=False, helpingHand=False, spread=None)
+                b2 = mejor(r2)
+                if b2 and (not ans or b2["max"] > ans["pct"]):
+                    ans = {"mon": st.get("species") or st.get("name"), "move": b2["name"], "pct": round(min(b2["max"], 120))}
+        return {"foe": self._base(especie), "meta": m["pct"], "dmg6": dmg6, "min6": min6, "max6": max6, "ko6": ko6, "mov6": mov6, "acc6": acc6,
+                "answer": ans or {"mon": "—", "move": None, "pct": 0}, "hits": sum(1 for x in dmg6 if x >= 50)}
+
+    def team_texto(self, rel: str) -> Dict[str, Any]:
+        """v71: el equipo en texto de Showdown (para copiarlo)."""
+        rel = str(rel or "").replace("\\", "/")
+        if rel not in {t["path"] for t in self.team_files()}:
+            raise ValueError("equipo desconocido")
+        return {"texto": (ROOT / rel).read_text(encoding="utf-8").strip() + "\n"}
+
+    def equipos_meta(self) -> Dict[str, Any]:
+        """v71: los equipos descargados de la regulación, agrupados por su pareja de Megas (lo que da nombre al equipo),
+        para añadir uno como tuyo."""
+        grupos: Dict[str, Dict[str, Any]] = {}
+        for t in self.team_files():
+            if t["grupo"] == "mios":
+                continue
+            try:
+                esp = App._especies((ROOT / t["path"]).read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            nombre = re.sub(r"\s*\(\d+\)$", "", t["name"])
+            g = grupos.setdefault(nombre, {"nombre": nombre, "equipos": []})
+            g["equipos"].append({"path": t["path"], "name": t["name"], "info": t.get("info") or "", "grupo": t["grupo"],
+                                 "pokemon": esp})
+        out = sorted(grupos.values(), key=lambda g: (-len(g["equipos"]), g["nombre"].lower()))
+        for g in out:
+            g["equipos"].sort(key=lambda e: (e["grupo"] != "torneo", e["name"]))
+        return {"grupos": out, "total": sum(len(g["equipos"]) for g in out)}
+
+    def add_team_meta(self, rel: str) -> Dict[str, Any]:
+        rel = str(rel or "").replace("\\", "/")
+        t = next((x for x in self.team_files() if x["path"] == rel and x["grupo"] != "mios"), None)
+        if not t:
+            raise ValueError("No encuentro ese equipo")
+        return self.add_team((ROOT / rel).read_text(encoding="utf-8"), re.sub(r"\s*\(\d+\)$", "", t["name"]))
 
     def ficha_notes(self, key: str, notes: str) -> Dict[str, Any]:
         f = self._plan_dir() / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', key)}.json"
@@ -2067,6 +2337,10 @@ class App:
             a["fondo"] = cambios["fondo"]
         if "animaciones" in cambios:
             a["animaciones"] = bool(cambios["animaciones"])
+        if "equipoPred" in cambios:          # v71: tu equipo predeterminado (el que sale al abrir la app)
+            v = str(cambios["equipoPred"] or "")
+            if not v or any(t["path"] == v and t["grupo"] == "mios" for t in self.team_files()):
+                a["equipoPred"] = v
         if cambios.get("sprites") in ("animados", "home"):
             a["sprites"] = cambios["sprites"]
         (self.logs / "ajustes.json").write_text(json.dumps(a, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -2979,6 +3253,12 @@ class App:
                 "Speed Boost": ("tras +1 de Impulso", 1.5), "Quick Feet": ("con estado alterado", 1.5)}
 
     @staticmethod
+    def _base_mov(mv) -> str:
+        if isinstance(mv, dict):
+            mv = mv.get("id") or mv.get("name") or ""
+        return re.sub(r"[^a-z0-9]", "", str(mv).lower())
+
+    @staticmethod
     def _mas_comun(sets):
         cuenta: Dict[str, List[Dict[str, Any]]] = {}
         for x in sets:
@@ -3005,12 +3285,18 @@ class App:
                 if con and (len(con) * 5 >= len(sets) or len(con) >= 3):
                     theirs.append(self._mas_comun(con)); conds.append({"label": txt, "mult": k})
                     info.append({"base": b, "pct": m["pct"], "condPct": round(100 * len(con) / len(sets))})
-        ours_cond = []
+            # v71: los que llevan Viento Afín (con su propio Viento Afín, x2): si lo lleva 1 de cada 5 o más
+            con = [x for x in sets if any(self._base_mov(mv) == "tailwind" for mv in x.get("moves") or [])]
+            if con and (len(con) * 5 >= len(sets) or len(con) >= 3):
+                theirs.append(self._mas_comun(con)); conds.append({"label": "Viento Afín", "mult": 2, "mega": True})
+                info.append({"base": b, "pct": m["pct"], "condPct": round(100 * len(con) / len(sets))})
         extra = []
         for st in ours:
             c = self.VEL_COND.get(st.get("ability") or "")
             if c:
                 extra.append((st, {"label": c[0], "mult": c[1]}))
+            if any(self._base_mov(mv) == "tailwind" for mv in st.get("moves") or []):
+                extra.append((st, {"label": "Viento Afín", "mult": 2, "mega": True}))
         with self.lock:
             rows = self.pool.main.call("speed_tiers", ours=ours + [x for x, _ in extra],
                                        oursCond=[None] * len(ours) + [c for _, c in extra],
@@ -3793,6 +4079,24 @@ def make_handler(app: App):
                     self._send(404, b"no encontrado", "text/plain")
             elif u.path == "/api/version":
                 self._json({"version": APP_VERSION})
+            elif u.path == "/api/meta_especies":
+                meta = app._sets_meta()
+                self._json({"especies": sorted(({"base": b, "pct": m["pct"]} for b, m in meta.items()), key=lambda x: -x["pct"])})
+            elif u.path in ("/api/ficha/amenaza", "/api/team/texto", "/api/equipos_meta"):
+                q = parse_qs(u.query)
+                try:
+                    if u.path == "/api/ficha/amenaza":
+                        self._json(app.amenaza_de(q.get("team", [""])[0], q.get("especie", [""])[0]))
+                    elif u.path == "/api/team/texto":
+                        self._json(app.team_texto(q.get("path", [""])[0]))
+                    else:
+                        self._json(app.equipos_meta())
+                except ValueError as e:
+                    self._json({"error": str(e)}, 400)
+            elif u.path == "/api/portadas":
+                self._json(app.portadas())
+            elif u.path == "/api/jugadores":
+                self._json(app.jugadores())
             elif u.path == "/api/teams":
                 self._json({"teams": app.team_files()})
             elif u.path == "/api/team":
@@ -3859,6 +4163,21 @@ def make_handler(app: App):
                 if u.path == "/api/shutdown":
                     self._json({"ok": True})
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
+                    return
+                if u.path == "/api/team/add_meta":
+                    try:
+                        self._json(app.add_team_meta(body.get("path", "")))
+                    except ValueError as e:
+                        self._json({"error": str(e)}, 400)
+                    return
+                if u.path == "/api/team/delete":
+                    try:
+                        self._json(app.delete_team(body.get("path", "")))
+                    except ValueError as e:
+                        self._json({"error": str(e)}, 400)
+                    return
+                if u.path == "/api/jugadores":
+                    self._json(app.jugadores_guardar(body))
                     return
                 if u.path == "/api/team/add":
                     try:

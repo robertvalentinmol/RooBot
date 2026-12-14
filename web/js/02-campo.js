@@ -15,13 +15,13 @@ function statHTML(m, mine){
   // v63: placa moderna con el sprite en un círculo que asoma por la izquierda (como en Champions), la franja del
   // color del tipo, la barra con marcas cada 25 %, el % en grande, el objeto a la vista y los PS exactos de los tuyos
   const sexo = m.gender === 'M' ? '<span class="sx m" title="Macho">♂</span>' : m.gender === 'F' ? '<span class="sx f" title="Hembra">♀</span>' : '';
-  const obj = m.item ? `<span class="pv-it" title="${esc(m.item)}${m.ability ? ' · ' + esc(m.ability) : ''}">${itemIcoPx(m.itemNum, 14)}<span>${esc(m.item)}</span></span>`
+  const obj = m.item ? `<span class="pv-it" title="${esc(m.item)}${m.ability ? ' · ' + esc(m.ability) : ''}">${itemIcoPx(m.itemNum, 16)}<span>${esc(m.item)}</span></span>`
     : `<span class="pv-it sin" title="Sin objeto"><span>Sin objeto</span></span>`;
   const pc = m.hpPct, cls = pc > 50 ? '' : pc > 20 ? ' pv-med' : ' pv-baja';
   return `<span class="pv-sp" aria-hidden="true"></span>
     <div class="nm"><span class="name">${esc(m.name)}</span>${sexo}</div>
     <div class="hpr${cls}"><div class="bar"><i style="width:${pc}%;background:${hpColor(pc)}"></i></div><b class="pct">${pc}%</b></div>
-    <div class="pv-pie">${obj}${mine && m.maxhp ? `<span class="pv-ps">${m.hp} / ${m.maxhp} PS</span>` : ''}</div>
+    <div class="pv-pie">${obj}${mine && m.maxhp ? `<span class="pv-ps" title="${m.hp} de ${m.maxhp} PS">${m.hp}/${m.maxhp} PS</span>` : ''}</div>
     ${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}`;
 }
 /* v54: objeto (con su icono oficial de Showdown) y habilidad, debajo de la barra */

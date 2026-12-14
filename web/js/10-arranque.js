@@ -49,7 +49,7 @@ function addTeamForm(f){
       $('#team').value = r.path; try { localStorage.setItem('vgclab.team', r.path); } catch(e){}
       setStatus(`Equipo añadido: <b>${esc(r.name)}</b>${r.notas && r.notas.length ? ' · ' + esc(r.notas.join('; ')) : ''}`);
       f.hidden = true; f.innerHTML = '';
-      PLAN = null; enterPlan();
+      PLAN = null; enterPlan('ficha');
     } catch(e){ msg.className = 'bad'; msg.textContent = e.message || String(e); $('#eqGo').disabled = false; }
   };
 }
@@ -64,24 +64,27 @@ async function init(){
   fillTeams(teams);
   $('.brand').onclick = () => goNav('inicio');
   if (saved && teams.some(t=>t.path===saved)) mine.value = saved;
+  // v71: el predeterminado (estrella en «Mi equipo») manda al abrir la app
+  if (AJ.equipoPred && teams.some(t => t.path === AJ.equipoPred)) mine.value = AJ.equipoPred;
   // la primera posición se prepara ya, en segundo plano: cuando la pidas sale al momento
   const calentar = () => { if (mine.value) api('/api/preparar', {team: mine.value, kinds: ['mixto']}).catch(() => {}); };
   mine.onchange = () => {
     try { localStorage.setItem('vgclab.team', mine.value); } catch(e){}
     calentar();
     if (document.body.classList.contains('home')) goNav($('.nav[data-kind="libre"].on') ? 'libre' : 'inicio');
-    if ($('#planCard').style.display === 'block') { PLAN = null; enterPlan(); }
+    if ($('#planCard').style.display === 'block') { PLAN = null; enterPlan('ficha'); }
   };
   $('#eqNew2').onclick = () => addTeamForm($('#eqAdd2'));
   $('#newBtn').onclick = () => {
     if (SESSION && SESSION.active) return sessionNext();
+    // v71: en «Mi equipo» el botón de arriba va de las portadas a la ficha y al revés
+    if ($('#kind').value === 'plan' && $('#planCard').style.display === 'block') return enterPlan(PLAN_VISTA === 'portadas' ? 'ficha' : 'portadas');
     newExercise();
   };
   $('#rpGo').onclick = startReplay;
   $('#rival').addEventListener('change', () => { THREAT = null; });
 
   $('#planRefresh').onclick = () => startPlan(true);
-  $('#planPrint').onclick = () => window.print();
   $('#planSheet').onclick = teamListPDF;
   const readFile = f => { const fr = new FileReader(); fr.onload = () => { $('#rpSrc').value = fr.result; setStatus(`Archivo cargado: ${esc(f.name)}. Pulsa «Analizar partida».`); }; fr.readAsText(f); };
   $('#rpFile').onchange = e => { if (e.target.files[0]) readFile(e.target.files[0]); };

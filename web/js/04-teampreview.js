@@ -188,10 +188,8 @@ function showTPResultFull(r){
   if (otra) h += `<div class="vplays"><div class="vp best"><span>Recomendada</span>${esc(bo.label)}</div><div class="vp"><span>La tuya</span>${esc(mo.label)}</div></div>`;
   h += riesgoTPHTML(r, otra);
   h += reviewHTML(r.review);
-  const juego = (TP.bo3 || {}).juego || 1;
-  const bo3 = juego < 3 && !(SESSION && SESSION.active) ? `<button class="btn primary" data-bo3>Partida ${juego + 1} del Bo3 ▸</button><span class="muted">mismo rival: te digo qué trajo y eliges otra vez</span>` : '';
   const duda = r.puedeDudar ? `<button class="btn ghost duda-b" data-dudatp title="Guárdala para ajustar los criterios del team preview">${ic('duda')} No me convence</button>` : '';
-  if (bo3 || duda) h += `<div class="row bo3 vnext">${bo3}${duda}</div>`;
+  if (duda) h += `<div class="row vnext">${duda}</div>`;      // v71: sin «Partida 2 y 3 del Bo3»
   const res = (r.resumen || []).filter((l, i) => !(i === 0 && otra && /^(Menos arriesgada|Algo menos arriesgada):/.test(l)));
   const si = r.simInfo;
   const sim = si ? `<p class="siminfo">Partidas simuladas, sólo información: ganas el ${Math.round(100 * si.mine)} %` +
@@ -201,8 +199,6 @@ function showTPResultFull(r){
     `<div class="tabp">${whyBody(r.why)}</div><div class="tabp" hidden>${whyBody(r.whyLead)}</div></details>`;
   box.innerHTML = h;
   wireResult(box);
-  const b3 = box.querySelector('[data-bo3]');
-  if (b3) b3.onclick = siguientePartidaBo3;
   const db = box.querySelector('[data-dudatp]');
   if (db) db.onclick = async () => {
     db.disabled = true;
@@ -225,13 +221,6 @@ function riesgoTPHTML(r, otra){
   const col = (t, a) => `<div class="ag-c"><span>${t} · ${numES(a.total)}</span><ul>${lineas(a)}</ul></div>`;
   return `<div class="ag rg"><h4>${ic('alerta')} Riesgo <small>· sus 4 y su lead: lo que cuenta en la nota</small></h4>
     <div class="ag-g${otra ? ' dos' : ''}">${col('La tuya', R.mine)}${otra && R.best ? col('Recomendada', R.best) : ''}</div></div>`;
-}
-/* Bo3: la siguiente partida contra el mismo rival, sabiendo qué trajo en la anterior */
-async function siguientePartidaBo3(){
-  if (!TP || BUSY) return;
-  BUSY = true; setStatus('Preparando la siguiente partida del Bo3…', true);
-  try { startPreview(await api('/api/preview_bo3', {id: TP.id})); }
-  catch(e){ setStatus(ic('alerta') + ' ' + esc(e.message)); BUSY = false; }
 }
 function showTPResult(r){
   if (r.full) return showTPResultFull(r);

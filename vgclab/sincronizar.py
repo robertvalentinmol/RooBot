@@ -112,6 +112,18 @@ def borrado(logs: Path, tipo: str, clave: Any) -> None:
         f.write_text(json.dumps(b, ensure_ascii=False), encoding="utf-8")
 
 
+def no_borrado(logs: Path, tipo: str, clave: Any) -> None:
+    """Lo contrario: algo que se había borrado vuelve (un equipo que añades otra vez con el mismo nombre)."""
+    f = logs / "sync_borrados.json"
+    try:
+        b = json.loads(f.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if clave in b.get(tipo, []):
+        b[tipo] = [x for x in b[tipo] if x != clave]
+        f.write_text(json.dumps(b, ensure_ascii=False), encoding="utf-8")
+
+
 # ---------------------------------------------------------------- recoger y aplicar
 def _leer(f: Path) -> Optional[str]:
     try:
@@ -128,7 +140,7 @@ def recoger(logs: Path, teams: Optional[Path] = None) -> Dict[str, Any]:
             d["csv"][n] = t
     for n in ("rating.json", "repaso.json", "velocidades_repaso.json", "partidas_analizadas.json", "partidas_resumen.json",
               "partidas_info.json", "partidas_privadas.json", "logros.json", "repaso_contador.json", "sync_borrados.json",
-              "tp_historial.json", "dudas.json"):
+              "tp_historial.json", "dudas.json", "dudas_tp.json", "jugadores.json"):
         t = _leer(logs / n)
         if t is not None:
             try:
@@ -170,7 +182,17 @@ def aplicar(logs: Path, teams: Optional[Path], d: Dict[str, Any]) -> None:
                 _escribir(f, x["c"])
                 os.utime(f, (x["t"], x["t"]))
     if teams:
+        # v71: los equipos que quitaste en el otro (o aquí) se apartan a _a_borrar/equipos (nada se borra)
+        quitados = set(((d.get("json") or {}).get("sync_borrados.json") or {}).get("equipos") or [])
+        for n in quitados:
+            f = teams / n
+            if n.endswith(".txt") and "/" not in n and "\\" not in n and f.exists():
+                dest = teams.parent / "_a_borrar" / "equipos"
+                dest.mkdir(parents=True, exist_ok=True)
+                f.replace(dest / (time.strftime("%Y%m%d-%H%M%S_") + n))
         for n, x in d.get("teams", {}).items():
+            if n in quitados:
+                continue
             if n.endswith(".txt") and "/" not in n and "\\" not in n:
                 f = teams / n
                 if not f.exists() or f.stat().st_mtime < x["t"] - 1:
@@ -309,8 +331,22 @@ def juntar(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
                 for k, v in cont.items():
                     m[k] = max(m.get(k, 0), v)
         jo["repaso_contador.json"] = {"dispositivos": dis}
+    if "dudas_tp.json" in ja or "dudas_tp.json" in jb:      # v71: «No me convence» del team preview
+        jo["dudas_tp.json"] = _por_clave(ja.get("dudas_tp.json") or [], jb.get("dudas_tp.json") or [],
+                                         lambda x: (x.get("fecha"), "|".join(x.get("sel") or [])), lambda x: len(x.get("nota") or ""), set())[-200:]
+    if "jugadores.json" in ja or "jugadores.json" in jb:     # v71: perfiles de la hoja del torneo; gana el más reciente
+        pa, pb = ja.get("jugadores.json") or {}, jb.get("jugadores.json") or {}
+        per = {}
+        fuera = set((jo.get("sync_borrados.json") or {}).get("jugadores") or [])
+        for x in (pa.get("perfiles") or []) + (pb.get("perfiles") or []):
+            if x.get("id") and x["id"] not in fuera and (x["id"] not in per or (x.get("t") or 0) > (per[x["id"]].get("t") or 0)):
+                per[x["id"]] = x
+        jo["jugadores.json"] = {"perfiles": list(per.values()), "activo": pa.get("activo") or pb.get("activo")}
+    quitados = set((jo.get("sync_borrados.json") or {}).get("equipos") or [])
     for clave in ("fichas", "teams"):
         for n in set(a.get(clave, {})) | set(b.get(clave, {})):
+            if clave == "teams" and n in quitados:
+                continue
             xa, xb = a.get(clave, {}).get(n), b.get(clave, {}).get(n)
             out[clave][n] = xa if not xb or (xa and xa["t"] >= xb["t"]) else xb
     return out

@@ -37,45 +37,49 @@ async function pintaConsulta(){
 }
 
 /* ---------------- velocidades del meta ---------------- */
-function dibujaVel(){
-  const body = $('#csBody');
+/* v71: también en «Mi equipo → Velocidades» (body, datos, estado y prefijo de los id) */
+function dibujaVel(body = $('#csBody'), D = CONS_VEL, st = CV, px = 'cv'){
+  if (!body) return;
   body.innerHTML = `<div class="cs-bar">
-      <div class="seg">${[['0', 'Los más usados'], ['1', 'Todos']].map(([v, t]) => `<button data-todos="${v}" class="${+CV.todos === +v ? 'on' : ''}">${t}</button>`).join('')}</div>
-      <label class="cs-chk"><input type="checkbox" id="cvTwM" ${CV.twMio ? 'checked' : ''}> Viento Afín tuyo</label>
-      <label class="cs-chk"><input type="checkbox" id="cvTwR" ${CV.twRival ? 'checked' : ''}> Viento Afín del rival</label>
-      <label class="cs-chk"><input type="checkbox" id="cvTr" ${CV.tr ? 'checked' : ''}> Espacio Raro</label>
-      <span class="cs-q">${ic('lupa')}<input id="cvQ" placeholder="Buscar Pokémon" value="${esc(CV.q)}" autocomplete="off"></span>
+      <div class="seg">${[['0', 'Los más usados'], ['1', 'Todos']].map(([v, t]) => `<button data-todos="${v}" class="${+st.todos === +v ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <label class="cs-chk"><input type="checkbox" id="${px}TwM" ${st.twMio ? 'checked' : ''}> Viento Afín tuyo</label>
+      <label class="cs-chk"><input type="checkbox" id="${px}TwR" ${st.twRival ? 'checked' : ''}> Viento Afín del rival</label>
+      <label class="cs-chk"><input type="checkbox" id="${px}Tr" ${st.tr ? 'checked' : ''}> Espacio Raro</label>
+      <span class="cs-q">${ic('lupa')}<input id="${px}Q" placeholder="Buscar Pokémon" value="${esc(st.q)}" autocomplete="off"></span>
     </div>
-    <p class="cs-nota" id="cvNota"></p>
-    <div class="cs-vel" id="cvList"></div>`;
-  for (const b of body.querySelectorAll('[data-todos]')) b.onclick = () => { CV.todos = b.dataset.todos === '1'; for (const x of body.querySelectorAll('[data-todos]')) x.classList.toggle('on', x === b); listaVel(); };
-  $('#cvTwM').onchange = e => { CV.twMio = e.target.checked; listaVel(); };
-  $('#cvTwR').onchange = e => { CV.twRival = e.target.checked; listaVel(); };
-  $('#cvTr').onchange = e => { CV.tr = e.target.checked; listaVel(); };
-  $('#cvQ').oninput = e => { CV.q = e.target.value; listaVel(); };
-  listaVel();
+    <p class="cs-nota" id="${px}Nota"></p>
+    <div class="cs-vel" id="${px}List"></div>`;
+  const lista = () => listaVel(D, st, px);
+  for (const b of body.querySelectorAll('[data-todos]')) b.onclick = () => { st.todos = b.dataset.todos === '1'; for (const x of body.querySelectorAll('[data-todos]')) x.classList.toggle('on', x === b); lista(); };
+  $('#' + px + 'TwM').onchange = e => { st.twMio = e.target.checked; lista(); };
+  $('#' + px + 'TwR').onchange = e => { st.twRival = e.target.checked; lista(); };
+  $('#' + px + 'Tr').onchange = e => { st.tr = e.target.checked; lista(); };
+  $('#' + px + 'Q').oninput = e => { st.q = e.target.value; lista(); };
+  lista();
 }
-function listaVel(){
-  const D = CONS_VEL, el = $('#cvList'); if (!el || !D) return;
-  const q = toID(CV.q || '');
+function listaVel(D = CONS_VEL, st = CV, px = 'cv'){
+  const el = $('#' + px + 'List'); if (!el || !D) return;
+  const q = toID(st.q || '');
   const vistos = new Set();
   let rows = D.rows.filter(r => {
     const k = [r.side, r.name, r.min, r.max, r.scarf, r.cond].join('|'); if (vistos.has(k)) return false; vistos.add(k);
     if (q && !toID(r.name).includes(q)) return false;
-    return r.side === 'ours' || CV.todos || q || (r.pct || 0) >= 4;
+    return r.side === 'ours' || st.todos || q || (r.pct || 0) >= 4;
   }).map(r => {
-    const k = r.side === 'ours' ? (CV.twMio ? 2 : 1) : (CV.twRival ? 2 : 1);
+    // (con su propio Viento Afín ya va x2: no se dobla otra vez)
+    const k = /Viento Afín/.test(r.cond || '') ? 1 : r.side === 'ours' ? (st.twMio ? 2 : 1) : (st.twRival ? 2 : 1);
     return Object.assign({}, r, {lo: r.min * k, hi: r.max * k});
   });
-  rows.sort((a, b) => CV.tr ? (a.lo - b.lo || a.hi - b.hi) : (b.hi - a.hi || b.lo - a.lo));
+  rows.sort((a, b) => st.tr ? (a.lo - b.lo || a.hi - b.hi) : (b.hi - a.hi || b.lo - a.lo));
   const vals = rows.flatMap(r => [r.lo, r.hi]);
   const lo = Math.max(0, Math.min(...vals) - 8), hi = Math.max(...vals) + 8, X = v => (100 * (v - lo) / (hi - lo || 1)).toFixed(2);
-  $('#cvNota').innerHTML = CV.tr ? `Con <b>Espacio Raro</b> se mueve antes el <b>más lento</b>: arriba, los que se mueven primero.`
-    : `Tus Pokémon, en dorado y con su velocidad exacta. Los del rival, de <b>0 a 32 SP</b> con su naturaleza más usada: si tu marca queda a la derecha de su barra, te mueves antes seguro. Con etiqueta, las variantes: con Scarf, con Liviano activado, con su clima… y en cuántos de los que lo usan sale. Sacados de ${D.equipos} equipos.`;
+  $('#' + px + 'Nota').innerHTML = st.tr ? `Con <b>Espacio Raro</b> se mueve antes el <b>más lento</b>: arriba, los que se mueven primero.`
+    : `Tus Pokémon, en dorado y con su velocidad exacta. Los del rival, de <b>0 a 32 SP</b> con su naturaleza más usada: si tu marca queda a la derecha de su barra, te mueves antes seguro. Con etiqueta, las variantes: con Scarf, con Liviano activado, con Viento Afín, con su clima… y en cuántos de los que lo usan sale. Sacados de ${D.equipos} equipos.`;
   el.innerHTML = rows.length ? rows.map(r => {
     const mio = r.side === 'ours';
     const cond = r.scarf ? 'Scarf' : r.cond;
-    const extra = [r.mega ? '<span class="mg-t">MEGA</span>' : '', cond ? `<small class="cs-sc${r.scarf ? '' : ' hab'}" title="${esc(cond)}${r.condPct != null ? ` · lo llevan el ${r.condPct} % de los que usan ${esc(r.base || r.name)}` : ''}">${esc(cond)}${r.condPct != null && !mio ? ` · ${r.condPct} %` : ''}</small>` : ''].join('');
+    // v71: sin la etiqueta MEGA: el nombre («Salamence Mega») y el icono ya lo dicen
+    const extra = [cond ? `<small class="cs-sc${r.scarf ? '' : ' hab'}" title="${esc(cond)}${r.condPct != null ? ` · lo llevan el ${r.condPct} % de los que usan ${esc(r.base || r.name)}` : ''}">${esc(cond)}${r.condPct != null && !mio ? ` · ${r.condPct} %` : ''}</small>` : ''].join('');
     return `<div class="cs-vr ${mio ? 'o' : 't'}">
       <span class="cs-vn">${pkIcon(r.name)}<b>${esc(r.name.replace(/-Mega(-[XYZ])?$/, m => m.replace('-Mega', ' Mega')))}</b>${extra}${mio ? '<small class="cs-tu">tuyo</small>' : r.pct ? `<small>${r.pct} %</small>` : ''}</span>
       <span class="pl-sb">${mio ? `<i class="pt" style="left:${X(r.lo)}%"></i>` : `<i class="rg" style="left:${X(r.lo)}%;width:${Math.max(0.6, X(r.hi) - X(r.lo)).toFixed(2)}%"></i>`}</span>
