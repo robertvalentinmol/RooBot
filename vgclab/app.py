@@ -38,11 +38,11 @@ from . import veredicto as V
 from .veredicto import LOSS_ERROR
 from . import sprites
 from . import logros
-from . import sincronizar as sinc
+from .mantenimiento import Mantenimiento
 from . import consejos
 
 WEB = ROOT / "web"
-APP_VERSION = "71"
+APP_VERSION = "73"
 
 
 def toid(s: str) -> str:
@@ -88,15 +88,15 @@ class Repaso:
 
     def _contar(self, k: str) -> None:
         """Contadores para los logros (los errores dominados se borran de la lista, así que se cuentan aparte).
-        Van por dispositivo (PC, Thor…) para poder sumarlos al sincronizar sin contar dos veces."""
+        Van en «dispositivos» porque antes se sumaban los del PC y la Thor; ahora sólo se apunta en el PC."""
         f = self.path.with_name("repaso_contador.json")
         try:
             c = json.loads(f.read_text(encoding="utf-8"))
         except Exception:
             c = {}
         if "dispositivos" not in c:
-            c = {"dispositivos": {sinc.mi_id(self.path.parent): c} if c else {}}
-        mio = c["dispositivos"].setdefault(sinc.mi_id(self.path.parent), {})
+            c = {"dispositivos": {"pc": c} if c else {}}
+        mio = c["dispositivos"].setdefault("pc", {})
         mio[k] = mio.get(k, 0) + 1
         f.write_text(json.dumps(c), encoding="utf-8")
 
@@ -136,7 +136,6 @@ class Repaso:
             if not item:
                 return False
             self.items.remove(item)
-            sinc.borrado(self.path.parent, "repaso", rid)
             self._save()
             return True
 
@@ -173,7 +172,6 @@ class Repaso:
                 if item["nivel"] >= len(self.INTERVALOS):
                     self._contar("dominados")
                     self.items.remove(item)
-                    sinc.borrado(self.path.parent, "repaso", item.get("id"))
                     self._save()
                     return {"repaso": True, "ok": True, "dominado": True, "antes": antes}
             else:
@@ -283,7 +281,6 @@ class Quiz:
                     item["nivel"] += 1
                     if item["nivel"] >= len(self.INTERVALOS):
                         self.review.remove(item)
-                        sinc.borrado(self.csv.parent, "velocidades", q["key"])
                         info = {"dominada": True}
                     else:
                         item["due"] = time.time() + 86400 * self.INTERVALOS[item["nivel"]]
@@ -448,6 +445,7 @@ class App:
 
     def __init__(self, workers: int, rivals: List[str], logs: Path):
         self.nombres = Nombres()         # nombres legibles de los equipos
+        self.mant = Mantenimiento(logs, al_acabar=self._tras_mantenimiento)     # v72: «Ajustes → Mantenimiento»
         self.pool = EnginePool(workers)
         self.lock = threading.Lock()          # el motor principal atiende una petición a la vez
         self.positions: Dict[str, Dict[str, Any]] = {}
@@ -470,16 +468,6 @@ class App:
         self._pv_activos = 0                                # team previews que estás esperando (los de fondo se apartan)
         self._fg = 0                                      # peticiones en primer plano (tú esperando)
         self._fg_cv = threading.Condition()
-        # v55: sincronizar con el otro RooBot (PC ↔ Thor) por la wifi de casa
-        self._sync_lock = threading.Lock()
-        self.receptor = sinc.Receptor(self.logs, self._sync_recibido, web=WEB)
-        self.sync_ultima: Optional[Dict[str, Any]] = None
-        self.sync_error: Optional[str] = None
-        c = sinc.conf(self.logs)
-        if c.get("recibir"):
-            self.receptor.arrancar()
-        if c.get("destino"):
-            threading.Thread(target=self._sync_auto, daemon=True).start()
 
     # ------------------------------------------------------------------ v61: preparar para usar sin internet
     OFF_CARPETAS = (("ani", "gif"), ("ani-back", "gif"), ("gen5", "png"), ("gen5-back", "png"), ("dex", "png"), ("home", "png"))
@@ -515,15 +503,13 @@ class App:
                 except Exception:
                     c = (time.time(), 0, None)
             st.update({"total": c[1], "faltan": c[2]})
-        conf = sinc.conf(self.logs)
-        st["pc"] = bool(conf.get("destino") and conf.get("codigo_destino"))
         st["mb"] = round(sum(f.stat().st_size for f in sprites.DIR.rglob("*") if f.is_file()) / 1e6, 1) if sprites.DIR.exists() else 0
         return st
 
     def offline_preparar(self) -> Dict[str, Any]:
         if (getattr(self, "_off", None) or {}).get("activo"):
             return self.offline_estado()
-        self._off = {"activo": True, "fase": "Preparando", "hechos": 0, "total": 0, "ok": 0, "no": 0, "err": 0, "del_pc": 0}
+        self._off = {"activo": True, "fase": "Preparando", "hechos": 0, "total": 0, "ok": 0, "no": 0, "err": 0}
         threading.Thread(target=self._offline_hilo, daemon=True).start()
         return self.offline_estado()
 
@@ -531,33 +517,7 @@ class App:
         from concurrent.futures import ThreadPoolExecutor
         o = self._off
         try:
-            # 1) del PC por la wifi de casa (si esta es la Thor y ya está emparejada): sus imágenes, también las
-            #    recortadas de los menús, los iconos de tipo y las medallas, que no se bajan de internet
-            conf = sinc.conf(self.logs)
-            if conf.get("destino") and conf.get("codigo_destino"):
-                o["fase"] = "Copiando del PC"
-                try:
-                    lista = sinc.imagenes_del_otro(conf["destino"], conf["codigo_destino"])
-                    falta = [x["p"] for x in lista if sinc.imagen_valida(x["p"]) and not (WEB / x["p"]).is_file()]
-                    o.update({"hechos": 0, "total": len(falta)})
-
-                    def una(rel):
-                        try:
-                            b = sinc.bajar_imagen(conf["destino"], conf["codigo_destino"], rel)
-                            f = WEB / rel
-                            f.parent.mkdir(parents=True, exist_ok=True)
-                            tmp = f.with_suffix(f.suffix + ".tmp")
-                            tmp.write_bytes(b)
-                            tmp.replace(f)
-                            o["del_pc"] += 1
-                        except Exception:
-                            pass
-                        o["hechos"] += 1
-                    with ThreadPoolExecutor(6) as ex:
-                        list(ex.map(una, falta))
-                except ValueError as e:
-                    o["aviso_pc"] = str(e)
-            # 2) de internet, lo que siga faltando
+            # de internet, lo que falte
             o["fase"] = "Calculando lo que falta"
             jobs = [j for j in self._off_trabajos() if not (sprites.DIR / j[0] / j[1]).is_file()]
             o.update({"fase": "Descargando de internet", "hechos": 0, "total": len(jobs)})
@@ -600,97 +560,6 @@ class App:
             o["fase"] = "Listo"
             o["fin"] = time.time()
             self._off_cuenta = None
-
-    # ------------------------------------------------------------------ sincronizar (v55)
-    def recargar_datos(self) -> None:
-        """Tras juntar el progreso con el otro RooBot: vuelve a leer de disco lo que se tiene en memoria."""
-        self.repaso = Repaso(self.logs / "repaso.json")
-        self.dudas = Dudas(self.logs / "dudas.json")
-        self.quiz = Quiz(self.logs)
-        self.debil = Debilidades(self.logs)
-        self.rating = Rating(self.logs / "rating.json")
-        self._mp_cache = None
-
-    def _sync_recibido(self, datos: Dict[str, Any]) -> Dict[str, Any]:
-        with self._sync_lock, self.lock:
-            junto = sinc.juntar(sinc.recoger(self.logs, ROOT / "teams"), datos)
-            sinc.aplicar(self.logs, ROOT / "teams", junto)
-            self.recargar_datos()
-        self.sync_ultima = {"t": time.time(), "como": "recibido", "desde": datos.get("nombre", ""), **sinc.resumen(junto)}
-        return junto
-
-    def sync_ahora(self) -> Dict[str, Any]:
-        c = sinc.conf(self.logs)
-        if not c.get("destino"):
-            raise ValueError("Primero elige con qué RooBot sincronizar (busca el PC o escribe su IP)")
-        with self._sync_lock:
-            mios = sinc.recoger(self.logs, ROOT / "teams")
-            mios["nombre"] = c["nombre"]
-            try:
-                r = sinc.enviar(c["destino"], c.get("codigo_destino", ""), mios)
-            except ValueError as e:
-                self.sync_error = str(e)
-                raise
-            if not r.get("ok"):
-                self.sync_error = r.get("error") or "No se pudo sincronizar"
-                raise ValueError(self.sync_error)
-            with self.lock:
-                sinc.aplicar(self.logs, ROOT / "teams", r["datos"])
-                self.recargar_datos()
-        self.sync_error = None
-        self.sync_ultima = {"t": time.time(), "como": "enviado", "con": r.get("nombre") or c["destino"], **sinc.resumen(r["datos"])}
-        return self.sync_estado()
-
-    def _sync_auto(self) -> None:
-        """Si hay otro RooBot elegido: sincroniza al abrir y luego cada 10 minutos (si no está, no pasa nada)."""
-        time.sleep(8)
-        while True:
-            c = sinc.conf(self.logs)
-            if not c.get("destino") or not c.get("auto", True):
-                return
-            try:
-                self.sync_ahora()
-            except Exception:
-                pass
-            time.sleep(600)
-
-    def sync_estado(self) -> Dict[str, Any]:
-        c = sinc.conf(self.logs)
-        ips = []
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(("192.168.1.1", 9))         # no envía nada: sólo para saber la IP de este equipo en la wifi
-            ips.append(s.getsockname()[0])
-            s.close()
-        except Exception:
-            pass
-        return {"id": c["id"], "nombre": c["nombre"], "codigo": c["codigo"], "recibir": bool(c.get("recibir")),
-                "recibiendo": self.receptor.activo, "error_recibir": self.receptor.error, "ips": ips, "puerto": sinc.PUERTO,
-                "destino": c.get("destino", ""), "destino_nombre": c.get("destino_nombre", ""), "tiene_codigo": bool(c.get("codigo_destino")),
-                "auto": c.get("auto", True), "ultima": self.sync_ultima or self.receptor.ultima, "error": self.sync_error}
-
-    def sync_ajustes(self, cambios: Dict[str, Any]) -> Dict[str, Any]:
-        nuevo: Dict[str, Any] = {}
-        if "recibir" in cambios:
-            nuevo["recibir"] = bool(cambios["recibir"])
-        if "destino" in cambios:
-            nuevo["destino"] = re.sub(r"[^0-9A-Za-z.\-:]", "", str(cambios["destino"]))[:60]
-            nuevo["destino_nombre"] = str(cambios.get("destino_nombre", ""))[:40]
-        if "codigo_destino" in cambios:
-            nuevo["codigo_destino"] = re.sub(r"\D", "", str(cambios["codigo_destino"]))[:6]
-        if "auto" in cambios:
-            nuevo["auto"] = bool(cambios["auto"])
-        if "nombre" in cambios and str(cambios["nombre"]).strip():
-            nuevo["nombre"] = str(cambios["nombre"]).strip()[:40]
-        if cambios.get("nuevo_codigo"):
-            nuevo["codigo"] = f"{random.SystemRandom().randint(0, 999999):06d}"
-        antes = sinc.conf(self.logs)
-        c = sinc.guardar_conf(self.logs, nuevo)
-        if "recibir" in nuevo:
-            (self.receptor.arrancar if c["recibir"] else self.receptor.parar)()
-        if c.get("destino") and not antes.get("destino"):
-            threading.Thread(target=self._sync_auto, daemon=True).start()
-        return self.sync_estado()
 
     # ------------------------------------------------------------------ equipos
     def team_files(self) -> List[Dict[str, str]]:
@@ -777,6 +646,14 @@ class App:
             return f"{e}-Mega" + (f"-{m.group(2)}" if m.group(2) else "")
         return {"pokemon": esp, "portada": [con_mega(e) for e in portada[:2]]}
 
+    def _tras_mantenimiento(self, tid: str) -> None:
+        """Al acabar una tarea de mantenimiento: los nombres de los equipos nuevos y el meta se vuelven a leer."""
+        self.nombres = Nombres()
+        self._meta_cache = None
+
+    def _n_meta(self) -> int:
+        return len([t for t in self.team_files() if t["grupo"] != "mios"])
+
     def portadas(self) -> Dict[str, Any]:
         """v71: las portadas de tus equipos (al entrar en «Mi equipo»): sus 6 y los 2 del nombre, con tipos y sprites."""
         cache = self.__dict__.setdefault("_portadas_cache", {})
@@ -822,7 +699,6 @@ class App:
         ficha = self._plan_dir() / f"{self._ficha_key(rel)}.json"
         if ficha.exists():
             ficha.replace(dest / f"{stamp}_{ficha.name}")
-        sinc.borrado(self.logs, "equipos", src.name)      # para que no vuelva al sincronizar con la Thor
         try:
             if self.ajustes().get("equipoPred") == rel:
                 self.set_ajustes({"equipoPred": ""})
@@ -845,13 +721,14 @@ class App:
         for x in (body.get("perfiles") or [])[:30]:
             if not isinstance(x, dict) or not x.get("id"):
                 continue
-            perfiles.append({"id": str(x["id"])[:40], "t": float(x.get("t") or time.time()),
+            try:
+                t = float(x.get("t") or time.time())
+            except (TypeError, ValueError):
+                t = time.time()
+            perfiles.append({"id": str(x["id"])[:40], "t": t,
                              **{k: str(x.get(k) or "")[:120] for k in campos}})
         d = {"perfiles": perfiles, "activo": body.get("activo") if any(p["id"] == body.get("activo") for p in perfiles) else
              (perfiles[0]["id"] if perfiles else None)}
-        antes = {x.get("id") for x in self.jugadores()["perfiles"]}
-        for pid in antes - {x["id"] for x in perfiles}:
-            sinc.borrado(self.logs, "jugadores", pid)        # que no vuelva al sincronizar
         f = self.logs / "jugadores.json"
         tmp = f.with_suffix(".tmp")
         tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
@@ -904,7 +781,6 @@ class App:
         while f.exists():
             f, n = carpeta / f"{base}_{n}.txt", n + 1
         f.write_text(text, encoding="utf-8")
-        sinc.no_borrado(self.logs, "equipos", f.name)
         guardar_meta(carpeta, {f.stem: {"nombre": nombre, **({"paste": pid} if pid else {})}})
         self.nombres = Nombres()
         return {"path": f"teams/{f.name}", "name": nombre, "grupo": "mios", "notas": notas}
@@ -1757,6 +1633,8 @@ class App:
             ficha = json.loads(f.read_text(encoding="utf-8"))
             if ficha.get("v", 0) < self.FICHA_V and not solo_cache:
                 refresh = True       # v71: fichas de antes sin leads explicados ni tabla de amenazas: se rehace
+            elif ficha.get("metaN") is not None and ficha["metaN"] != self._n_meta() and not solo_cache:
+                refresh = True       # v72: hay equipos nuevos (o menos) en la regulación: se mide otra vez
         if f.exists() and not refresh:
             ficha = json.loads(f.read_text(encoding="utf-8"))
             if ficha.get("cards") and any("sp" not in c for c in ficha["cards"]):
@@ -1956,7 +1834,7 @@ class App:
                 notes = json.loads(f.read_text(encoding="utf-8")).get("notes", "")
             except Exception:
                 pass
-        ficha = {"v": self.FICHA_V, "key": e["key"], "team": e["team"], "teamName": self.nombre_equipo(e["team"]),
+        ficha = {"v": self.FICHA_V, "metaN": self._n_meta(), "key": e["key"], "team": e["team"], "teamName": self.nombre_equipo(e["team"]),
                  "fecha": time.strftime("%Y-%m-%d %H:%M"), "rivales": len(setups), "cards": cards,
                  "leads": leads_out, "amenazas": amenazas, "notes": notes}
         f.write_text(json.dumps(ficha, ensure_ascii=False), encoding="utf-8")
@@ -2303,12 +2181,12 @@ class App:
             a = json.loads((self.logs / "ajustes.json").read_text(encoding="utf-8"))
         except Exception:
             a = {}
+        a.pop("mandoAB", None)                     # v73: era de la Thor
         a.setdefault("showdown", [])
         a.setdefault("reloj", True)
         a.setdefault("sprites", "animados")        # «animados» (3D de Showdown) o «home» (estáticos de HOME, nítidos)
         a.setdefault("animaciones", True)          # animaciones del combate (aunque el sistema pida reducir movimiento)
         a.setdefault("letra", 1)                   # tamaño de letra: 1, 1.1 o 1.2
-        a.setdefault("mandoAB", False)             # mando: intercambiar A y B (botones al estilo Nintendo)
         a.setdefault("tamPk", 1)                   # tamaño de los Pokémon en combate: 1, 1.2 o 1.4
         for k in self.ACCES:                       # v60: accesibilidad (contraste, daltónicos, letra legible, foco, enlaces)
             a.setdefault(k, False)
@@ -2324,8 +2202,6 @@ class App:
             a["showdown"] = [n.strip()[:20] for n in nombres if n and n.strip()][:5]
         if "reloj" in cambios:
             a["reloj"] = bool(cambios["reloj"])
-        if "mandoAB" in cambios:
-            a["mandoAB"] = bool(cambios["mandoAB"])
         if cambios.get("letra") in (1, 1.1, 1.2):
             a["letra"] = cambios["letra"]
         if cambios.get("tamPk") in (1, 1.2, 1.4):
@@ -4079,6 +3955,8 @@ def make_handler(app: App):
                     self._send(404, b"no encontrado", "text/plain")
             elif u.path == "/api/version":
                 self._json({"version": APP_VERSION})
+            elif u.path == "/api/mant":
+                self._json(app.mant.lista())
             elif u.path == "/api/meta_especies":
                 meta = app._sets_meta()
                 self._json({"especies": sorted(({"base": b, "pct": m["pct"]} for b, m in meta.items()), key=lambda x: -x["pct"])})
@@ -4121,10 +3999,6 @@ def make_handler(app: App):
                 self._json(logros.estado(app))
             elif u.path == "/api/semana":
                 self._json(logros.resumen_semana(app))
-            elif u.path == "/api/sync":
-                self._json(app.sync_estado())
-            elif u.path == "/api/sync/buscar":
-                self._json({"encontrados": sinc.buscar()})
             elif u.path == "/api/fondos":
                 self._json({"fondos": [{"id": k, "nombre": v} for k, v in sprites.FONDOS.items()]})
             elif u.path == "/api/mis_partidas":
@@ -4164,6 +4038,12 @@ def make_handler(app: App):
                     self._json({"ok": True})
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
                     return
+                if u.path in ("/api/mant/empezar", "/api/mant/parar"):
+                    try:
+                        self._json(app.mant.empezar(str(body.get("id", ""))) if u.path.endswith("empezar") else app.mant.parar())
+                    except ValueError as e:
+                        self._json({"error": str(e)}, 400)
+                    return
                 if u.path == "/api/team/add_meta":
                     try:
                         self._json(app.add_team_meta(body.get("path", "")))
@@ -4194,13 +4074,6 @@ def make_handler(app: App):
                     self._json(app.quieto(bool(body.get("on"))))
                 elif u.path == "/api/preparar":
                     self._json(app.preparar(body.get("team", ""), list(body.get("kinds") or ["mixto"]), body.get("rival") or ""))
-                elif u.path == "/api/sync/ajustes":
-                    self._json(app.sync_ajustes(body))
-                elif u.path == "/api/sync/ahora":
-                    try:
-                        self._json(app.sync_ahora())
-                    except ValueError as e:
-                        self._json({"error": str(e)}, 400)
                 elif u.path == "/api/mis_partidas/enlaces":
                     self._json(app.analizar_enlaces(body.get("team", ""), body.get("texto", "")))
                 elif u.path == "/api/mis_partidas/analizar":

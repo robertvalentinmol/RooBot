@@ -59,3 +59,17 @@ def test_nombre_por_pokemon_pone_las_megas_primero():
     from vgclab.nombres import nombre_por_pokemon
     txt = "Incineroar @ Sitrus Berry\nAbility: Intimidate\n- Fake Out\n\nCharizard @ Charizardite Y\nAbility: Blaze\n- Heat Wave\n"
     assert nombre_por_pokemon(txt) == "Charizard-Y + Incineroar"
+
+
+def test_nombres_se_releen_si_cambia_el_json(tmp_path):
+    """v73: equipos importados con la app abierta (mantenimiento.bat) salen con su nombre bonito sin reiniciar."""
+    import json, os
+    from vgclab.nombres import Nombres
+    f = tmp_path / "MD9_x_Team.txt"
+    f.write_text("", encoding="utf-8")
+    N = Nombres()
+    assert N.de(f)[0] == "X"                                   # aún sin datos de la hoja
+    (tmp_path / "_equipos.json").write_text(json.dumps({"MD9": {"name": "Ana's Team",
+                                            "pokemon": ["Charizard-Mega-Y", "Regidrago"]}}), encoding="utf-8")
+    os.utime(tmp_path / "_equipos.json", (2e9, 2e9))
+    assert N.de(f)[0] == "Charizard-Y + Regidrago"

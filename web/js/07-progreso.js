@@ -162,7 +162,7 @@ function drawProgress(P, W){
   const S = P.summary || {}, wk = P.weeks || [], cur = wk[wk.length - 1] || {};
   const sign = x => x > 0 ? `<em class="up">+${x}</em>` : x < 0 ? `<em class="down">${x}</em>` : '<span class="muted">=</span>';
   const AD = P.alDia || {};
-  let h = (AD.regulacion && (!AD.juez || !AD.calibrada)) ? `<div class="rv saved">${ic('alerta')} El juez aún no está ${AD.juez ? 'medido' : 'aprendido'} con partidas de ${esc(AD.regulacion)}: ejecuta <b>mantenimiento.bat → 1</b> con internet (1–1,5 h).</div>` : '';
+  let h = (AD.regulacion && (!AD.juez || !AD.calibrada)) ? `<div class="rv saved">${ic('alerta')} El juez aún no está ${AD.juez ? 'medido' : 'aprendido'} con partidas de ${esc(AD.regulacion)}: ejecuta <b>Ajustes → Mantenimiento → 1</b> con internet (1–1,5 h).</div>` : '';
   const rp = (P.ratings || {});
   const mk = list => list.map(x => ({y: x.r, xl: fmtD(x.t), tip: `<b>${Math.round(x.r)}</b> · ${esc(x.t)}`}));
   h += `<div class="pchart"><h4>Tu rating · <b>${S.general ? S.general.r : 1500}</b> <small>${sign(S.general ? S.general.week : 0)} esta semana</small></h4>${lineChart(mk(rp.general || []), {label: 'Rating por decisión', empty: 'Haz algunas posiciones o team previews y verás tu curva.'})}</div>`;
@@ -185,7 +185,7 @@ function drawProgress(P, W){
   h += `<div class="pchart"><h4>Fiabilidad del análisis</h4>` + (CB ? `<p style="margin:0 0 8px">Última calibración (${esc(CB.fecha)}): en <b>${CB.decisiones}</b> decisiones de ${CB.replays} repeticiones de jugadores fuertes, la app da por buenas el <b>${CB.acuerdo} %</b> (y aceptables otro ${CB.aceptables} %).</p>` +
       `<table class="ptab"><tr><th>Decisión</th><th>Casos</th><th>Acuerdo con ellos</th></tr>${(CB.categorias || []).map(c => `<tr><td>${esc(c.label)}</td><td>${c.n}</td><td><b>${c.acuerdo} %</b></td></tr>`).join('')}</table>` +
       '<p class="note">Donde el acuerdo es bajo, fíate menos del veredicto de la app en ese tipo de decisión.</p>' + calibBankHTML(CB)
-    : '<p class="muted" style="margin:0">Aún no has calibrado la app. Ejecuta <b>mantenimiento.bat</b> (opción 1 o 5) con internet: analiza repeticiones públicas de jugadores con rating alto y te dice en qué tipo de decisión la app coincide más o menos con ellos.</p>') + '</div>';
+    : '<p class="muted" style="margin:0">Aún no has calibrado la app. Ejecuta <b>Ajustes → Mantenimiento</b> (tarea 1 o 5) con internet: analiza repeticiones públicas de jugadores con rating alto y te dice en qué tipo de decisión la app coincide más o menos con ellos.</p>') + '</div>';
   const XP = P.experiencia;
   if (XP && XP.metricas) {
     const m = XP.metricas, fmt = r => r ? ['hoja', 'ladder', 'eval'].map(k => `${r.acuerdo[k] ?? '–'} %`).join(' · ') : '–';
@@ -299,7 +299,7 @@ function calibBankHTML(CB){
   const bt = h => h.banco === true ? 'ladder' : h.banco;
   const cur = bt(CB) || 'hoja';
   const all = (CB.historial || []).concat([CB]).filter(h => h && bt(h) === cur);
-  if (!all.length) return '<p class="note">Consejo: calibra con el banco fijo (<b>mantenimiento.bat</b>, opción 5) para poder comparar jueces de verdad.</p>';
+  if (!all.length) return '<p class="note">Consejo: calibra con el banco fijo (<b>Ajustes → Mantenimiento</b>, tarea 5) para poder comparar jueces de verdad.</p>';
   return `<h4 style="margin-top:14px">Con el banco de prueba fijo ${cur === 'hoja' ? 'con hojas abiertas (como en torneo)' : 'de ladder (sin hojas)'} · comparables</h4><table class="ptab"><tr><th>Fecha</th><th>Juez</th><th>Acuerdo</th><th>+ aceptables</th></tr>` +
     all.map(h => `<tr><td>${esc(h.fecha || '')}</td><td>${esc(h.juez || '')}</td><td><b>${h.acuerdo} %</b></td><td>${h.aceptables != null ? (Math.round(10 * (h.acuerdo + h.aceptables)) / 10) + ' %' : '–'}</td></tr>`).join('') + '</table>';
 }

@@ -30,7 +30,7 @@
 | **Mi equipo** | La ficha de tu equipo contra el metajuego: leads, amenazas, velocidades, notas y la hoja para el torneo. |
 | **Ciclo de aprendizaje** | Una sesión diaria de 15 minutos que se monta sola con tus errores (repaso espaciado), tu punto débil (proteger, Fake Out, objetivo, Mega…) y las amenazas de tu equipo; un rating tipo Elo, consejo del día y medallas. |
 | **«No me convence»** | Si un veredicto no te cuadra, lo guardas. En «Mis dudas» la app lo vuelve a analizar más a fondo (más sets posibles del rival, más tiradas y dos turnos) y tú decides quién tenía razón. Esos casos sirven para medir cualquier cambio de la lógica. |
-| **PC ↔ AYN Thor** | El progreso se sincroniza por la wifi de casa y en la Thor se juega con el mando. Funciona sin internet y tiene ajustes de accesibilidad (contraste, colores para daltónicos, letra legible, tamaño de letra y de los Pokémon, sin animaciones). |
+| **Sin internet y accesible** | Funciona sin internet y tiene ajustes de accesibilidad (contraste, colores para daltónicos, letra legible, tamaño de letra y de los Pokémon, sin animaciones). |
 
 <p align="center">
   <img src="docs/img/posicion.jpg" width="49%" alt="Una posición de combate">
@@ -89,8 +89,6 @@ Pruebas automáticas (no necesitan el simulador): `pip install pytest` y `python
 
 Los sprites no van en el repositorio. La app los descarga cuando los necesita; para tenerlos todos de antemano y jugar sin internet, usa **Ajustes → Preparar para jugar sin internet**.
 
-En la **AYN Thor** (Android con Termux) se instala con `thor/instalar_termux.sh` y se actualiza con `thor/actualizar.sh`, que trae lo último de este repositorio. Los sprites y el progreso los coge del PC por la wifi de casa.
-
 ### Cambiar de regulación
 
 La regulación activa (formato de Showdown, carpeta de equipos rivales y versión de Showdown probada) está en `regulacion.json`, y todo el programa la lee de ahí. Cuando salga una nueva, `mantenimiento.bat` → **R** actualiza Showdown, la registra, crea su carpeta de equipos e importa sus equipos con resultados en torneos (pestaña «Featured Teams» del VGCPastes Repository; la hoja y la pestaña también están en `regulacion.json`). Las repeticiones se buscan solas en Showdown con el formato nuevo. Los bancos de prueba van por regulación y las repeticiones se filtran por formato. Más detalles en el [manual](docs/MANUAL_ES.md#cambiar-de-regulación).
@@ -99,9 +97,8 @@ La regulación activa (formato de Showdown, carpeta de equipos rivales y versió
 
 ```
 engine/     Node: Showdown, cálculo de daño, búsqueda, team preview, lector de repeticiones, modelo de comportamiento
-vgclab/     Python: servidor de la app, calibración y aprendizaje, experimentos, importador, veredicto, sincronizar
+vgclab/     Python: servidor de la app, calibración y aprendizaje, experimentos, importador, veredicto, mantenimiento
 web/        Interfaz: index.html, app.css, js/ (un archivo por pantalla), fonts/ (letras incluidas) y logo
-thor/       Scripts para instalar y usar RooBot en la AYN Thor (Termux)
 teams/      Tus equipos y los equipos importados de la regulación activa (teams/md)
 tests/      Pruebas de Python (pytest) y del motor (node --test)
 docs/       Manual completo, versión en inglés y capturas
@@ -111,7 +108,7 @@ Unas 19.400 líneas de código (Python ≈ 8.600, motor JavaScript ≈ 4.100, in
 
 ## Uso responsable
 
-RooBot es para practicar y analizar. Todo funciona en tu ordenador (el servidor web solo escucha en 127.0.0.1; la sincronización con la Thor va por la red de casa y pide un código). Solo descarga repeticiones públicas, equipos y sprites, y nunca inicia sesión en Showdown ni juega por ti en el ladder ni en torneos.
+RooBot es para practicar y analizar. Todo funciona en tu ordenador (el servidor web solo escucha en 127.0.0.1). Solo descarga repeticiones públicas, equipos y sprites, y nunca inicia sesión en Showdown ni juega por ti en el ladder ni en torneos.
 
 ## Aviso legal y licencia
 

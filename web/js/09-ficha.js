@@ -351,7 +351,7 @@ async function drawPlayerForm(){
     <div class="pl-form">` +
     PLAYER_FIELDS.map(([k, l]) => `<label>${l}<input data-k="${k}" value="${esc(d[k] || '')}"></label>`).join('') +
     `<label>División<select data-k="div">${['Masters', 'Seniors', 'Juniors'].map(x => `<option${(d.div || 'Masters') === x ? ' selected' : ''}>${x}</option>`).join('')}</select></label></div></div>`;
-  // v71: se abre encima de la ficha (no la empuja) y cabe en la pantalla (en la Thor, se desplaza dentro)
+  // v71: se abre encima de la ficha (no la empuja) y cabe en la pantalla (si no cabe, se desplaza dentro)
   const cabe = () => { const pop = box.querySelector('.pl-pop'); if (!pop || !box.classList.contains('open')) return;
     const z = typeof ZOOM === 'function' ? ZOOM() : 1;
     pop.style.maxHeight = Math.max(160, innerHeight / z - pop.getBoundingClientRect().top / z - 14) + 'px'; };

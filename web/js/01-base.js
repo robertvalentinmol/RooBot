@@ -19,7 +19,7 @@ function spriteIdFromName(name){ const i=name.indexOf('-'); if(i<0) return toID(
 const monFromName = name => ({name, spriteid:spriteIdFromName(name), baseSpriteid:toID(name.split('-')[0])});
 
 let POS = null, PICK = [null, null], PEND = [null, null], BUSY = false;
-const APP_VERSION = '71';
+const APP_VERSION = '73';
 const OPT = {realistic: true};   // siempre como en torneo: del rival, sólo su hoja abierta
 const FIRST_TURN_MOVES = ['fakeout', 'firstimpression', 'matblock'];
 
@@ -53,14 +53,13 @@ const IC = {
   robot: '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13v1M15 13v1M9 17h6"/>',
   dos: '<path d="M8 12l3 3 5-6"/><circle cx="12" cy="12" r="9"/>',
   copiar: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   papelera: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   duda: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17v.5"/>',
   meta: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>',
   sube: '<path d="M6 15l6-6 6 6"/>', baja: '<path d="M6 9l6 6 6-6"/>',
   video: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/>',
   balanza: '<path d="M12 4v16M5 20h14M6 7h12M6 7l-3 6h6zM18 7l-3 6h6z"/>',
-  sync: '<path d="M4 10a8 8 0 0 1 14-4l2 2M20 14a8 8 0 0 1-14 4l-2-2"/><path d="M20 4v4h-4M4 20v-4h4"/>',
-  mando: '<rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 10v4M5 12h4M15.5 11v.5M17.5 13v.5"/>',
 };
 const ic = (k, cls) => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${IC[k] || ''}</svg>`;
 // spritenum de la hoja de iconos de objetos de Showdown
@@ -94,7 +93,7 @@ function fitStage(){
 new ResizeObserver(fitStage).observe($('#field'));
 /* v54: tamaño de letra de toda la app. Se amplía la página entera (zoom) y, para que siga cabiendo sin desplazar,
    las reglas que dependen del tamaño de la ventana (vh/vw y los @media de ancho y alto) se recalculan con el zoom. */
-// en pantallas bajas (la Thor) se limita para que todo siga cabiendo: hacen falta al menos 440 px de alto útiles
+// en pantallas bajas se limita para que todo siga cabiendo: hacen falta al menos 440 px de alto útiles
 const ZOOM = () => Math.max(1, Math.min(+AJ.letra || 1, Math.floor(innerHeight / 440 * 100) / 100));
 let CSS_ORIG = null;
 /* v57: tamaño de los Pokémon en el campo. Los rivales crecen del todo; los tuyos (ya grandes y de espaldas) la mitad,
@@ -108,7 +107,7 @@ const ACCES = [
   ['contraste', 'Más contraste', 'Textos y bordes más claros', 'sol'],
   ['daltonico', 'Colores para daltónicos', 'Azul y naranja en vez de verde y rojo', 'ojo'],
   ['legible', 'Letra más legible', 'Atkinson Hyperlegible, con más espacio entre letras', 'letra'],
-  ['foco', 'Foco muy visible', 'Borde dorado grueso al elegir con teclado o mando', 'foco'],
+  ['foco', 'Foco muy visible', 'Borde dorado grueso al moverte con el teclado (Tab)', 'foco'],
   ['subrayar', 'Enlaces subrayados', 'Para distinguirlos sin depender del color', 'enlace'],
 ];
 function aplicarAcces(){

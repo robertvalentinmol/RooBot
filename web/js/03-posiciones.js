@@ -9,7 +9,6 @@ const MODES = {
   medallas: {t: 'Medallas', d: ''},
   consulta: {t: 'Consulta', d: ''},
   fondos:  {t: 'Fondo del combate', d: ''},
-  sync:    {t: 'Sincronizar', d: ''},
   sesion:  {t: 'Sesión de hoy', d: '', b: 'Siguiente ▸'},
   progreso: {t: 'Mi progreso', d: '', b: 'Actualizar'},
   estado:  {t: 'Estado de la app', d: 'Ajustes y lo que mide la app de sí misma.', b: 'Actualizar'},
@@ -31,7 +30,7 @@ const PHASE = 'mixto';     // la app elige la fase: busca las posiciones donde m
 // qué botón del menú se marca en cada modo (en la sesión de hoy, siempre «Entrenar»)
 const NAV_OF = {mixto: 'libre', lead: 'libre', medio: 'libre', final: 'libre', critica: 'libre', posiciones: 'libre',
   preview: 'libre', repaso: 'libre', focus: 'libre', amenaza: 'libre', quiz: 'libre',
-  sesion: 'inicio', weak: 'progreso', revision: 'ajustes', estado: 'ajustes', fondos: 'ajustes', sync: 'ajustes'};
+  sesion: 'inicio', weak: 'progreso', revision: 'ajustes', estado: 'ajustes', fondos: 'ajustes'};
 /* entrenar contra una amenaza de la ficha: posiciones contra equipos que la llevan */
 let THREAT = null;
 function rivalFor(){
@@ -101,7 +100,7 @@ function goNav(k, phase, keepThreat){
   if (k === 'ajustes') return showAjustes();
   if (k === 'info') return showInfo();
   if (k === 'fondos') return showFondos();
-  if (k === 'sync') return showSync();
+  if (k === 'mant') return showMant();
   if (k === 'medallas') return showMedallas();
   if (k === 'consulta') return showConsulta();
   leaveHome();

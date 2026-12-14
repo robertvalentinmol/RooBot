@@ -30,7 +30,7 @@
 | **My team** | A report on your team against the metagame: leads, threats, speed tiers, notes and the tournament team sheet. |
 | **Learning loop** | A 15-minute daily session built automatically from your mistakes (spaced repetition), your weakest decision type (protect, Fake Out, targeting, Mega timing…) and your team's threats; an Elo-style rating, a tip of the day and medals. |
 | **"I'm not convinced"** | If a verdict doesn't look right, save it. In "My doubts" the app re-analyses it more deeply (more possible opponent sets, more RNG seeds and two turns), and you decide who was right. Those cases are used to measure any future change to the logic. |
-| **PC ↔ AYN Thor** | Progress syncs over the home Wi-Fi, and on the Thor you play with the gamepad. It works offline and has accessibility options (contrast, colour-blind palette, readable font, text and Pokémon size, reduced motion). |
+| **Offline and accessible** | It works offline and has accessibility options (contrast, colour-blind palette, readable font, text and Pokémon size, reduced motion). |
 
 <p align="center">
   <img src="img/posicion.jpg" width="49%" alt="A battle position">
@@ -89,7 +89,6 @@ Automated tests (no simulator needed): `pip install pytest` and `python -m pytes
 
 Sprites are not included in the repository. The app downloads them on demand; to get them all at once and play offline, use **Ajustes → Preparar para jugar sin internet** (Settings → Prepare to play offline).
 
-On the **AYN Thor** (Android with Termux), install with `thor/instalar_termux.sh` and update with `thor/actualizar.sh`, which pulls the latest version from this repository. Sprites and progress are copied from the PC over the home Wi-Fi.
 
 ### Switching regulations
 
@@ -101,7 +100,6 @@ The active regulation (Showdown format, rival-team folder and tested Showdown co
 engine/     Node: Showdown wrapper, damage calc, search, team preview, replay parser, behaviour model
 vgclab/     Python: app server, calibration & learning, experiments, importer, verdict rules, sync
 web/        UI: index.html, app.css, js/ (one file per screen), fonts/ (bundled) and logo
-thor/       Scripts to install and run RooBot on the AYN Thor (Termux)
 teams/      Your teams + imported tournament teams for the active regulation (teams/md)
 tests/      Python tests (pytest) and engine tests (node --test)
 docs/       Spanish manual, this English README and screenshots
@@ -111,7 +109,7 @@ docs/       Spanish manual, this English README and screenshots
 
 ## Responsible use
 
-RooBot is meant for practice and analysis. Everything runs on your own computer (the web server only listens on 127.0.0.1; syncing with the Thor goes over the home network and asks for a code). It only downloads public replays, team pastes and sprites, and it never logs into Showdown or plays for you on the ladder or in tournaments.
+RooBot is meant for practice and analysis. Everything runs on your own computer (the web server only listens on 127.0.0.1). It only downloads public replays, team pastes and sprites, and it never logs into Showdown or plays for you on the ladder or in tournaments.
 
 ## Disclaimer & license
 

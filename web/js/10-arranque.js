@@ -143,7 +143,7 @@ const HIST = {on: false};
   });
 })();
 
-/* v54: pantalla completa (útil en la Thor) */
+/* v54: pantalla completa */
 (function(){
   const b = $('#pantComp'); if (!b) return;
   if (!document.fullscreenEnabled) { b.remove(); return; }

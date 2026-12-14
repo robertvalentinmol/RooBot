@@ -33,7 +33,7 @@ echo.
 echo     R   Nueva regulacion (M-D, M-E...)        (10-15 min, internet)
 echo         actualiza Showdown, cambia de formato y pide los equipos nuevos
 echo.
-echo     G   Subir los cambios a GitHub (para la Thor) (1 min, internet)
+echo     G   Subir los cambios a GitHub (copia de seguridad) (1 min, internet)
 echo         guarda en git equipos, juez, experiencia y regulacion, y los sube
 echo.
 echo     0   Salir
@@ -172,7 +172,6 @@ echo.
 echo [4/4] Listo. La app ya usa la nueva regulacion.
 echo   Al principio de una regulacion casi no hay repeticiones de 1500+. Dentro de 2-3 semanas:
 echo     opcion 1 (rutina mensual) para el juez y opcion 9 para crear su banco limpio.
-echo   Despues copia el proyecto a la AYN Thor para que use lo mismo.
 goto fin
 
 :subir
@@ -187,7 +186,7 @@ git commit -q -m "Mantenimiento %HOY% (%REGACTUAL%)" || echo   No habia cambios 
 REM -u origin HEAD: sube la rama actual y la enlaza con GitHub aunque sea la primera vez
 git push -u origin HEAD || (echo [ERROR] No pude subir a GitHub. Copia el mensaje de arriba para ver que paso. & goto fin)
 echo.
-echo Subido. En la Thor toca el acceso "RooBot - actualizar".
+echo Subido: ya tienes la copia en GitHub.
 goto fin
 
 :hacer_importar

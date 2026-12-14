@@ -22,7 +22,7 @@ def _app(tmp_path):
 
 def test_ajustes_guardan_nombres_con_espacios(tmp_path):
     app = _app(tmp_path)
-    assert app.ajustes() == {"showdown": [], "reloj": True, "sprites": "animados", "animaciones": True, "letra": 1, "mandoAB": False, "tamPk": 1, "contraste": False, "daltonico": False, "legible": False, "foco": False, "subrayar": False, "fondo": "bg-elite4drake.jpg"}
+    assert app.ajustes() == {"showdown": [], "reloj": True, "sprites": "animados", "animaciones": True, "letra": 1, "tamPk": 1, "contraste": False, "daltonico": False, "legible": False, "foco": False, "subrayar": False, "fondo": "bg-elite4drake.jpg"}
     a = app.set_ajustes({"showdown": "Ho-oh is good, xroob", "reloj": False})
     assert app.set_ajustes({"contraste": 1, "daltonico": True, "raro": True})["contraste"] is True
     assert "raro" not in app.ajustes() and app.ajustes()["daltonico"] is True

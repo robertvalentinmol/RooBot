@@ -42,7 +42,7 @@ const PK = {
   posiciones: ['rillaboom', '#4fd36a'], preview: ['milotic', '#ff8fb0'], repaso: ['gliscor', '#b07cff'], quiz: ['regieleki', '#ffd93b'],
   info: ['ninetales-alola', '#9fe3ff'], ajustes: ['metagross-mega', '#6fb6ff'],
   // v59: el resto de pantallas
-  medallas: ['gholdengo', '#ffcb3d'], consulta: ['alakazam', '#f2b25a'], sync: ['rotom', '#ff9a4d'], fondos: ['togekiss', '#9fd6ff'],
+  medallas: ['gholdengo', '#ffcb3d'], consulta: ['alakazam', '#f2b25a'], fondos: ['togekiss', '#9fd6ff'],
   replay: ['garchomp', '#6f8fff'], plan: ['dragonite', '#ffa95a'], progreso: ['charizard-mega-y', '#ff7a3d'], estado: ['magnezone', '#9fc4ff'],
   sesion: ['rayquaza-mega', '#3fc97a'],
 };
@@ -304,11 +304,10 @@ async function showAjustes(){
           </div>
         </section>
         <section class="tile"><h4>Partida</h4>
-          ${sw(`<input type="checkbox" id="ajMando"${AJ.mandoAB ? ' checked' : ''}>`, 'Mando: cambiar A y B', 'Si A te lleva atrás en vez de pulsar')}
           <label class="aj-f"><b>Usuario de Showdown</b><input id="ajUser2" value="${esc((AJ.showdown || []).join(', '))}" placeholder="tu usuario (varios, con comas)"></label>
           <div class="aj-pie"><button class="btn primary" id="ajSave2">Guardar</button><a href="#" id="ajEstado">Estado de la app (técnico) ▸</a></div>
-          <button class="fd-act aj-sync" id="ajSync"><span class="sy-ico">${ic('sync')}</span><span><b id="ajSyncN">…</b><small>Sincronizar PC ↔ Thor ▸</small></span></button>
-          <button class="fd-act aj-sync aj-off" id="ajOff" title="Baja de una vez todas las imágenes que la app puede necesitar (y, en la Thor, copia las del PC por la wifi)"><span class="sy-ico">${ic('descarga')}</span><span><b id="ajOffN">Mirando qué falta…</b><small id="ajOffS">Preparar para jugar sin internet ▸</small></span></button>
+          <button class="fd-act aj-sync aj-mant" id="ajMant"><span class="sy-ico">${ic('ajustes')}</span><span><b>Mantenimiento</b><small>Equipos nuevos, juez… ▸</small></span></button>
+          <button class="fd-act aj-sync aj-off" id="ajOff" title="Baja de una vez todas las imágenes que la app puede necesitar"><span class="sy-ico">${ic('descarga')}</span><span><b id="ajOffN">Mirando qué falta…</b><small id="ajOffS">Preparar para jugar sin internet ▸</small></span></button>
         </section>
       </div>
     </div>`;
@@ -323,11 +322,12 @@ async function showAjustes(){
   };
   const guardar = async () => {
     try {
-      AJ = Object.assign(AJ, await api('/api/ajustes', {showdown: $('#ajUser2').value, mandoAB: $('#ajMando').checked}));
+      AJ = Object.assign(AJ, await api('/api/ajustes', {showdown: $('#ajUser2').value}));
       ok('✓ Guardado');
     } catch(e){ ok('Error: ' + e.message); }
   };
   $('#ajSave2').onclick = guardar;
+  $('#ajMant').onclick = () => goNav('mant');
   for (const b of box.querySelectorAll('[data-letra]')) b.onclick = async () => {
     try { AJ = Object.assign(AJ, await api('/api/ajustes', {letra: +b.dataset.letra})); } catch(e){ return; }
     for (const x of box.querySelectorAll('[data-letra]')) x.classList.toggle('on', x === b);
@@ -338,7 +338,6 @@ async function showAjustes(){
     for (const x of box.querySelectorAll('[data-tampk]')) x.classList.toggle('on', x === b);
     aplicarTamPk(); ok('✓ Pokémon: ' + b.textContent.toLowerCase());
   };
-  $('#ajMando').onchange = guardar;
   for (const b of box.querySelectorAll('[data-acc]')) b.onclick = async () => {
     const k = b.dataset.acc, nuevo = !b.classList.contains('on');
     try { AJ = Object.assign(AJ, await api('/api/ajustes', {[k]: nuevo})); } catch(e){ ok('Error: ' + e.message); return; }
@@ -349,22 +348,20 @@ async function showAjustes(){
   };
   $('#ajEstado').onclick = ev => { ev.preventDefault(); goNav('estado'); };
   $('#ajFondo').onclick = () => goNav('fondos');
-  $('#ajSync').onclick = () => goNav('sync');
   $('#ajOff').onclick = async () => { try { pintaOff(await api('/api/offline/preparar', {})); } catch(e){ ok('Error: ' + e.message); } sigueOff(); };
   api('/api/offline').then(o => { pintaOff(o); if (o.activo) sigueOff(); }).catch(() => {});
-  api('/api/sync').then(S => { const e = $('#ajSyncN'); if (e) e.textContent = syncLinea(S); }).catch(() => {});
   nombreFondo(AJ.fondo).then(n => { const e = $('#ajFondoN'); if (e) e.textContent = n; });
 }
-/* v61: preparar para usar sin internet (imágenes de todos los equipos, fondos e iconos; en la Thor, copiadas del PC) */
+/* v61: preparar para usar sin internet (imágenes de todos los equipos, fondos e iconos) */
 let OFFPOLL = null;
 function pintaOff(o){
   const b = $('#ajOffN'), sm = $('#ajOffS'); if (!b || !o) return;
   if (o.activo) {
     b.textContent = `${o.fase}… ${o.total ? Math.round(100 * o.hechos / o.total) : 0} %`;
-    sm.textContent = o.total ? `${o.hechos} de ${o.total}${o.del_pc ? ` · ${o.del_pc} del PC` : ''}` : 'Un momento';
+    sm.textContent = o.total ? `${o.hechos} de ${o.total}` : 'Un momento';
   } else if (o.fallo && o.faltan) { b.textContent = `Faltan ${o.faltan} imágenes`; sm.textContent = o.fallo; }
   else if (o.faltan === 0) { b.textContent = 'Lista para jugar sin internet'; sm.textContent = `${o.mb} MB de imágenes guardadas`; }
-  else if (o.faltan != null) { b.textContent = `Faltan ${o.faltan} imágenes`; sm.textContent = `Preparar para jugar sin internet${o.pc ? ' (primero las copia del PC)' : ''} ▸`; }
+  else if (o.faltan != null) { b.textContent = `Faltan ${o.faltan} imágenes`; sm.textContent = 'Preparar para jugar sin internet ▸'; }
   else { b.textContent = 'Sin conexión'; sm.textContent = 'Preparar para jugar sin internet ▸'; }
   $('#ajOff').classList.toggle('on', !!o.activo);
 }
@@ -458,8 +455,7 @@ const INFO = [
     <ul><li><b>Repasar errores</b>: vuelven a los 1, 3, 7 y 21 días; tras acertarlos 4 veces, dominados.</li>
       <li><b>Velocidades y daños</b>: preguntas rápidas con tu equipo; las que falles vuelven.</li>
       <li><b>Mi equipo</b>: añade el tuyo por pokepaste; su ficha muestra amenazas, leads y la hoja para el torneo.</li>
-      <li><b>Sincronizar PC ↔ Thor</b> (Ajustes): por la wifi de casa. En el PC activa «Recibir»; en la Thor busca el PC, pon el código y listo. Después se sincroniza sola al abrir la app y cada 10 minutos.</li>
-      <li><b>Con mando o flechas</b>: cruceta o joystick para moverte, A para pulsar, B para volver, L/R para cambiar de sección, Start para la sesión de hoy. Si A y B van al revés, cámbialos en Ajustes.</li></ul>`},
+      <li><b>Mantenimiento</b> (Ajustes): lo de mantenimiento.bat con botones. Al meter equipos nuevos basta con la tarea 2.</li></ul>`},
 ];
 function showInfo(tema){
   const box = enterPage('info');
@@ -559,64 +555,71 @@ async function verSemana(forzar){
   document.body.appendChild(m);
 }
 
-/* ---------------- sincronizar PC ↔ Thor por la wifi de casa (v55) ---------------- */
-function syncCuando(t){
-  const m = Math.round((Date.now() / 1000 - t) / 60);
-  return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`;
-}
-function syncLinea(S){
-  if (S.ultima) return `Última: ${syncCuando(S.ultima.t)}`;
-  if (S.recibiendo) return 'Recibiendo en la wifi';
-  if (S.destino) return `Con ${S.destino_nombre || S.destino}`;
-  return 'Sin configurar';
-}
-async function showSync(){
+/* ---------------- Mantenimiento (v72): las opciones 1 a 7 de mantenimiento.bat, con un botón cada una ---------------- */
+let MANTPOLL = null;
+const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+async function showMant(){
   const box = enterPage('ajustes');
-  let S; try { S = await api('/api/sync'); } catch(e){ box.innerHTML = `<div class="rv bad">${ic('alerta')} ${esc(e.message)}</div>`; return; }
-  const pinta = () => {
-    const ult = S.ultima ? `<div class="sy-ult">${ic('dos')} Última sincronización ${syncCuando(S.ultima.t)}${S.ultima.con || S.ultima.desde ? ` con <b>${esc(S.ultima.con || S.ultima.desde)}</b>` : ''}: ${S.ultima.ejercicios} ejercicios, ${S.ultima.errores} errores por repasar y ${S.ultima.partidas} partidas en total.</div>` : '';
-    box.innerHTML = `<div class="pg ajustes sync">
-      <div class="pg-h con-pk cab cab2"${pkVar('sync')}><div><small>Por la wifi de casa, sin internet ni cuentas</small><h3>Sincronizar PC ↔ Thor</h3></div><button class="btn" id="syVolver">◂ Ajustes</button>${pkImg('sync')}</div>
-      ${ult}${S.error ? `<div class="rv bad">${ic('alerta')} ${esc(S.error)}</div>` : ''}
-      <div class="aj-cols">
-        <section class="tile"><h4>Este RooBot recibe <small>(el PC)</small></h4>
-          <label class="aj-sw"><span><b>Recibir de la Thor</b><small>Abre el puerto ${S.puerto} sólo en tu red de casa, con código</small></span><input type="checkbox" id="syRec"${S.recibir ? ' checked' : ''}><i></i></label>
-          ${S.recibir ? (S.recibiendo ? `<div class="sy-cod"><small>En la Thor, busca este PC o escribe:</small><div><span>IP</span><b>${esc((S.ips || [])[0] || '¿?')}</b></div><div><span>Código</span><b class="big">${esc(S.codigo)}</b></div>
-              <button class="lnk" id="syNuevo">Cambiar el código</button></div>
-              <p class="sy-nota">La primera vez, Windows puede preguntar si Python puede usar la red: acepta en <b>redes privadas</b>.</p>`
-            : `<div class="rv bad">${ic('alerta')} ${esc(S.error_recibir || 'No pude empezar a recibir')}</div>`) : '<p class="sy-nota">Actívalo en el PC. La Thor le mandará su progreso y se llevará el del PC: los dos quedan igual.</p>'}
-        </section>
-        <section class="tile"><h4>Este RooBot envía <small>(la Thor)</small></h4>
-          <div class="sy-dest">${S.destino ? `<div class="sy-con">${ic('sync')}<span><b>${esc(S.destino_nombre || S.destino)}</b><small>${esc(S.destino)}${S.tiene_codigo ? ' · código guardado' : ' · falta el código'}</small></span></div>` : '<p class="sy-nota">Elige el PC: búscalo en la wifi o escribe su IP.</p>'}</div>
-          <div class="row"><button class="btn" id="syBuscar">${ic('sync')} Buscar en la wifi</button><span id="syEnc" class="sy-enc"></span></div>
-          <div class="sy-form"><label>IP del PC<input id="syIp" placeholder="192.168.1.23" value="${esc(S.destino || '')}" inputmode="decimal"></label>
-            <label>Código<input id="syCod" placeholder="6 cifras" inputmode="numeric" maxlength="6"></label></div>
-          <label class="aj-sw"><span><b>Sincronizar sola</b><small>Al abrir la app y cada 10 minutos, si el PC está</small></span><input type="checkbox" id="syAuto"${S.auto ? ' checked' : ''}><i></i></label>
-          <div class="row"><button class="btn primary" id="syAhora">Sincronizar ahora</button><span id="syEst" class="aj-ok"></span></div>
-        </section>
-      </div></div>`;
-    $('#syVolver').onclick = () => goNav('ajustes');
-    $('#syRec').onchange = async e => { S = await api('/api/sync/ajustes', {recibir: e.target.checked}); pinta(); };
-    const nv = $('#syNuevo'); if (nv) nv.onclick = async () => { S = await api('/api/sync/ajustes', {nuevo_codigo: true}); pinta(); };
-    $('#syAuto').onchange = async e => { S = await api('/api/sync/ajustes', {auto: e.target.checked}); };
-    $('#syBuscar').onclick = async () => {
-      const enc = $('#syEnc'); enc.innerHTML = '<span class="spin" style="display:inline-block"></span> Buscando…';
-      try {
-        const r = await api('/api/sync/buscar');
-        enc.innerHTML = r.encontrados.length ? r.encontrados.map(x => `<button class="btn sm" data-ip="${esc(x.ip)}" data-n="${esc(x.nombre)}">${esc(x.nombre)} · ${esc(x.ip)}</button>`).join('')
-          : 'No encuentro ninguno: ¿está «Recibir» activado en el PC? Si no, escribe su IP.';
-        for (const b of enc.querySelectorAll('[data-ip]')) b.onclick = () => { $('#syIp').value = b.dataset.ip; $('#syIp').dataset.n = b.dataset.n; $('#syCod').focus(); };
-      } catch(e){ enc.textContent = e.message; }
-    };
-    $('#syAhora').onclick = async () => {
-      const est = $('#syEst'), ip = $('#syIp').value.trim(), cod = $('#syCod').value.trim();
-      try {
-        if (ip && (ip !== S.destino || cod)) S = await api('/api/sync/ajustes', Object.assign({destino: ip, destino_nombre: $('#syIp').dataset.n || ''}, cod ? {codigo_destino: cod} : {}));
-        est.textContent = 'Sincronizando…'; est.classList.add('show');
-        S = await api('/api/sync/ahora', {});
-        pinta(); loadHistory();
-      } catch(e){ S.error = e.message; pinta(); }
-    };
+  clearTimeout(MANTPOLL);
+  let M; try { M = await api('/api/mant'); } catch(e){ box.innerHTML = `<div class="rv bad">${ic('alerta')} ${esc(e.message)}</div>`; return; }
+  box.innerHTML = `<div class="pg mant">
+    <div class="pg-h cab"><div><small>Lo mismo que mantenimiento.bat, sin salir de la app</small><h3>Mantenimiento</h3></div>
+      <button class="btn" id="mtVolver">← Ajustes</button></div>
+    <div class="mt-g"><div class="mt-list" id="mtList">${M.tareas.map(t => `<div class="mt-c" data-t="${t.id}">
+        <span class="mt-n">${t.id}</span>
+        <div class="mt-tx"><b>${esc(t.titulo)}</b><span class="mt-meta"><em>${esc(t.dura)}</em>${t.internet ? '<em class="net">con internet</em>' : ''}${t.motor ? '<em class="mot">luego reinicia la app</em>' : ''}</span>
+          <p>${esc(t.desc)}</p></div>
+        <button class="btn" data-mt="${t.id}">Empezar</button></div>`).join('')}</div>
+      <div class="mt-side"><section class="tile mt-run" id="mtRun"></section>
+        <section class="tile mt-tip"><h4>${ic('info')} Al meter equipos nuevos</h4>
+          <p>Sólo hace falta la <span class="mt-k">2</span>. Lo demás se actualiza solo: Consulta, el % de uso de cada Pokémon, «Cuidado con», la lista de «Añadir equipo» y los rivales de los ejercicios. Las fichas de tus equipos se vuelven a medir solas al abrirlas.</p>
+          <p>El juez <span class="mt-k">3</span> y la experiencia <span class="mt-k">7</span> no salen de los equipos sino de repeticiones de partidas: con una vez al mes (la <span class="mt-k">1</span>) basta.</p>
+          <p class="muted">Mientras corre una tarea, la app va más lenta: usa todo el procesador. Mejor cuando no estés entrenando.</p></section></div></div></div>`;
+  $('#mtVolver').onclick = () => goNav('ajustes');
+  for (const b of box.querySelectorAll('[data-mt]')) b.onclick = async () => {
+    if (b.dataset.ok !== '1') {      // segundo toque para confirmar (son tareas largas)
+      for (const x of box.querySelectorAll('[data-mt]')) { x.dataset.ok = ''; x.textContent = 'Empezar'; x.classList.remove('primary'); }
+      const t = M.tareas.find(x => x.id === b.dataset.mt);
+      b.dataset.ok = '1'; b.classList.add('primary'); b.textContent = `¿Empezar? (${t.dura})`; return;
+    }
+    b.disabled = true;
+    try { pintaMant(await api('/api/mant/empezar', {id: b.dataset.mt})); }
+    catch(e){ setStatus(ic('alerta') + ' ' + esc(e.message)); }
+    b.disabled = false; b.dataset.ok = ''; b.textContent = 'Empezar'; b.classList.remove('primary');
   };
-  pinta();
+  pintaMant(M.estado);
+}
+/* las dos columnas caben en la pantalla: la más alta se desplaza dentro (sin scroll de página) */
+function ajustaMant(){
+  const L = $('#mtList'), S = document.querySelector('.mt-side'); if (!L || !S) return;
+  for (const x of [L, S]) { x.style.maxHeight = 'none'; x.style.overflow = ''; }
+  const sobra = sobraPagina(); if (sobra <= 1) return;
+  if (S.offsetTop > L.offsetTop + 10) return encajar(L, 110);      // en una columna (ventana estrecha): baja sólo la lista
+  const lim = Math.max(140, L.parentElement.offsetHeight - sobra - 4);
+  for (const x of [L, S]) if (x.offsetHeight > lim) { x.style.maxHeight = lim + 'px'; x.style.overflow = 'auto'; }
+}
+function pintaMant(e){
+  const run = $('#mtRun'); if (!run) return;
+  clearTimeout(MANTPOLL);
+  for (const c of document.querySelectorAll('.mt-c')) c.classList.toggle('on', !!(e && e.corriendo && c.dataset.t === e.tarea));
+  for (const b of document.querySelectorAll('[data-mt]')) b.disabled = !!(e && e.corriendo);
+  if (!e || !e.tarea) { run.innerHTML = '<h4>Ninguna tarea en marcha</h4><p class="muted">Elige una de la lista. Puedes seguir usando la app mientras tanto (irá más lenta).</p>'; requestAnimationFrame(ajustaMant); return; }
+  const pct = Math.round(100 * (e.corriendo ? e.paso : e.nPasos) / (e.nPasos || 1));
+  const fin = {hecho: `${ic('dos')} Terminada`, parada: 'Parada', error: `${ic('alerta')} Terminó con un error`}[e.resultado] || '';
+  run.innerHTML = `<h4>${e.corriendo ? '<span class="spin" style="display:inline-block"></span> En marcha' : fin}: ${esc(e.titulo)}</h4>
+    <p class="mt-paso">${e.corriendo ? `Paso ${e.paso + 1} de ${e.nPasos}: <b>${esc(e.textoPaso)}</b>` : `${e.nPasos} pasos`} · ${mmss(e.segundos || 0)}</p>
+    <div class="prog"><i style="width:${pct}%"></i></div>
+    ${e.mensaje && !e.corriendo ? `<p class="mt-err">${esc(e.mensaje)}</p>` : ''}
+    <pre class="mt-log">${esc((e.lineas || []).join('\n'))}</pre>
+    ${e.corriendo ? '<button class="btn" id="mtParar">Parar</button>'
+      : e.resultado === 'hecho' && e.motor ? '<p class="mt-ok">Para que la app use el juez y la experiencia nuevos, cierra la ventana de app.bat y vuelve a abrirla.</p>'
+      : e.resultado === 'hecho' ? '<p class="mt-ok">Listo: ya lo usa la app.</p>' : ''}`;
+  const lg = run.querySelector('.mt-log'); lg.scrollTop = lg.scrollHeight;
+  const p = $('#mtParar');
+  if (p) p.onclick = async () => {
+    if (p.dataset.ok !== '1') { p.dataset.ok = '1'; p.textContent = '¿Parar? Pulsa otra vez'; p.classList.add('bad'); return; }
+    try { pintaMant(await api('/api/mant/parar', {})); } catch(err){}
+  };
+  requestAnimationFrame(ajustaMant);
+  if (e.corriendo) MANTPOLL = setTimeout(async () => { try { pintaMant((await api('/api/mant')).estado); } catch(err){} }, 2000);
 }

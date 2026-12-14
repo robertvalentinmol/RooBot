@@ -1,5 +1,4 @@
-"""v64: «No me convence» y «Mis dudas»: guardar, juzgar, quitar de «Repasar errores» y sincronizar."""
-from vgclab import sincronizar as S
+"""v64: «No me convence» y «Mis dudas»: guardar, juzgar y quitar de «Repasar errores»."""
 from vgclab.app import Dudas, Repaso
 
 
@@ -44,19 +43,3 @@ def test_repaso_devuelve_id_y_se_puede_quitar(tmp_path):
     assert isinstance(rid, str) and r.stats()["total"] == 1
     assert r.quitar(rid) is True and r.stats()["total"] == 0
     assert r.quitar(rid) is False
-    # y se apunta como borrado, para que al sincronizar tampoco vuelva desde la Thor
-    import json
-    assert rid in json.loads((tmp_path / "sync_borrados.json").read_text(encoding="utf-8"))["repaso"]
-
-
-def test_sincronizar_gana_la_juzgada():
-    a = {"json": {"dudas.json": [{"id": "x", "juicio": None}, {"id": "y", "juicio": None}]}}
-    b = {"json": {"dudas.json": [{"id": "x", "juicio": "yo", "juzgada": "2026-12-10 18:00"}, {"id": "z", "juicio": None}]}}
-    for j in (S.juntar(a, b)["json"], S.juntar(b, a)["json"]):
-        got = {x["id"]: x["juicio"] for x in j["dudas.json"]}
-        assert got == {"x": "yo", "y": None, "z": None}
-
-
-def test_recoger_incluye_las_dudas(tmp_path):
-    (tmp_path / "dudas.json").write_text('[{"id": "x", "juicio": null}]', encoding="utf-8")
-    assert S.recoger(tmp_path)["json"]["dudas.json"] == [{"id": "x", "juicio": None}]

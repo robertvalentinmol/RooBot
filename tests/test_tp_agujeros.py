@@ -1,5 +1,4 @@
 """v66: agujeros de la selección (explicar.agujeros). Desde la v68 la recomendada sale del riesgo (test_tp_riesgo)."""
-import vgclab.app as A
 from vgclab.explicar import agujeros
 
 GANA, PIERDE = (1.0, 0.3), (0.3, 1.0)          # (daño que haces, daño que recibes) en fracción de PS

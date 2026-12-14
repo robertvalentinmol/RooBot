@@ -1,9 +1,6 @@
-"""v71: «Mi equipo»: portadas, quitar equipos (a _a_borrar), perfiles de la hoja, leads explicados y sincronizar."""
-import json
-from pathlib import Path
+"""v71: «Mi equipo»: portadas, quitar equipos (a _a_borrar), perfiles de la hoja, leads explicados."""
 
 import vgclab.app as A
-from vgclab import sincronizar as S
 
 TEAM = """Froslass @ Froslassite
 Ability: Snow Cloak
@@ -51,7 +48,6 @@ def test_quitar_equipo_lo_mueve_a_a_borrar(tmp_path, monkeypatch):
     movidos = sorted(p.name for p in (tmp_path / "_a_borrar" / "equipos").iterdir())
     assert len(movidos) == 2 and any(m.endswith("Froslass__Latios.txt") for m in movidos)
     assert r["nombre"] == "Froslass + Latios"
-    assert "Froslass__Latios.txt" in json.loads((app.logs / "sync_borrados.json").read_text())["equipos"]
     import pytest
     with pytest.raises(ValueError):
         app.delete_team("teams/md/X.txt")          # los del metajuego no se quitan
@@ -67,31 +63,6 @@ def test_perfiles_de_la_hoja(tmp_path):
     assert app.jugadores()["perfiles"][0]["pid"] == "123"
     app.jugadores_guardar({"perfiles": [d["perfiles"][0]], "activo": "b"})       # quitas «Hermano»
     assert app.jugadores()["activo"] == "a"
-    assert "b" in json.loads((tmp_path / "sync_borrados.json").read_text())["jugadores"]
-
-
-def _dd(json_=None, teams=None, ident="a"):
-    return {"id": ident, "csv": {}, "json": json_ or {}, "fichas": {}, "teams": teams or {}}
-
-
-def test_sincronizar_perfiles_y_equipos_quitados():
-    a = _dd({"jugadores.json": {"perfiles": [{"id": "x", "t": 5, "nombre": "nuevo"}], "activo": "x"},
-             "sync_borrados.json": {"equipos": ["Viejo.txt"], "jugadores": ["z"]}},
-            {"A.txt": {"t": 1, "c": "a"}})
-    b = _dd({"jugadores.json": {"perfiles": [{"id": "x", "t": 1, "nombre": "viejo"}, {"id": "z", "t": 9, "nombre": "quitado"}]}},
-            {"Viejo.txt": {"t": 3, "c": "v"}, "A.txt": {"t": 1, "c": "a"}}, "b")
-    j = S.juntar(a, b)
-    assert [p["nombre"] for p in j["json"]["jugadores.json"]["perfiles"]] == ["nuevo"]
-    assert "Viejo.txt" not in j["teams"] and "A.txt" in j["teams"]
-
-
-def test_aplicar_aparta_los_equipos_quitados(tmp_path):
-    teams, logs = tmp_path / "teams", tmp_path / "logs"
-    teams.mkdir(); logs.mkdir()
-    (teams / "Viejo.txt").write_text("v", encoding="utf-8")
-    S.aplicar(logs, teams, _dd({"sync_borrados.json": {"equipos": ["Viejo.txt"]}}))
-    assert not (teams / "Viejo.txt").exists()
-    assert any(p.name.endswith("Viejo.txt") for p in (tmp_path / "_a_borrar" / "equipos").iterdir())
 
 
 def test_lead_explicado():

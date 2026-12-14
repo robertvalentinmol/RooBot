@@ -1,10 +1,9 @@
-"""v58: consejo del día, «la última vez» del team preview y su sincronización (sin motor)."""
+"""v58: consejo del día, «la última vez» del team preview (sin motor)."""
 import csv
 import json
 
 import vgclab.app as A
 from vgclab import consejos
-from vgclab import sincronizar as sinc
 
 
 def _app(tmp_path):
@@ -63,12 +62,3 @@ def test_tp_ultima_de_antes_sale_de_ejercicios_csv(tmp_path):
     u = app.tp_ultima("teams/mio.txt", "teams/md/MD100_x.txt", mios, [{"name": "A"}])
     assert u["sel"] == ["Froslass", "Latios", "Heatran", "Zangoose"]
     assert u["best"] == ["Latios", "Rillaboom", "Froslass", "Heatran"] and u["pts"] == 71 and u["tone"] == "ok"
-
-
-def test_tp_historial_se_junta_al_sincronizar():
-    e1 = {"fecha": "2026-12-01 10:00", "rival": "X", "sel": ["a", "b", "c", "d"]}
-    e2 = {"fecha": "2026-12-02 10:00", "rival": "Y", "sel": ["a", "b", "c", "d"]}
-    a = {"json": {"tp_historial.json": [e1]}}
-    b = {"json": {"tp_historial.json": [e2, e1]}}
-    out = sinc.juntar(a, b)["json"]["tp_historial.json"]
-    assert out == [e1, e2]

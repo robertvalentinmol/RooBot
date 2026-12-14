@@ -131,17 +131,24 @@ def nombre_por_pokemon(text: str) -> str:
 
 
 class Nombres:
-    """Cachea los _equipos.json de cada carpeta."""
+    """Cachea los _equipos.json de cada carpeta. Si el archivo cambia (equipos nuevos importados, también desde
+    mantenimiento.bat con la app abierta), se vuelve a leer solo."""
 
     def __init__(self) -> None:
         self._meta: Dict[Path, Dict[str, Any]] = {}
+        self._mtime: Dict[Path, float] = {}
 
     def meta_de(self, carpeta: Path) -> Dict[str, Any]:
-        if carpeta not in self._meta:
+        try:
+            mt = (carpeta / META).stat().st_mtime
+        except OSError:
+            mt = -1.0
+        if carpeta not in self._meta or self._mtime.get(carpeta) != mt:
             try:
                 self._meta[carpeta] = json.loads((carpeta / META).read_text(encoding="utf-8"))
             except Exception:
                 self._meta[carpeta] = {}
+            self._mtime[carpeta] = mt
         return self._meta[carpeta]
 
     def de(self, f: Path, mio: bool = False) -> Tuple[str, str]:
