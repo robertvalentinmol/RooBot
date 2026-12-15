@@ -219,6 +219,10 @@ Tras cada decisión, el apartado **¿Por qué?** explica la jugada: cuál era la
 
 ---
 
+### Ajustar SP al meta (v74)
+
+En **Mi equipo → Equipo**, el botón **«Ajustar SP al meta»** (y **«Ajustar SP»** al pegar un equipo nuevo, antes de añadirlo) propone, para cada Pokémon, el reparto de SP que cumple más objetivos contra los Pokémon que salen en al menos el 5 % de los equipos descargados, con su set más usado. Cada objetivo pesa según su % de uso: ser más rápido que él, cuántas de las 16 tiradas de su mejor ataque aguantas y con cuántas le haces KO de uno o de dos golpes. Cada Pokémon enseña sus SP de ahora y los propuestos y hasta 4 porqués: en verde lo que gana y en rojo lo que pierde. Eliges cuáles aplicar; si uno ya está bien, lo dice. Objeto, habilidad y movimientos no cambian; la naturaleza, sólo si marcas «Cambiar también la naturaleza». Al aplicar, la versión anterior del equipo va a `_a_borrar\equipos` y la ficha se vuelve a calcular. No tiene en cuenta Intimidación, Refuerzo ni pantallas, y «mejor» quiere decir que cumple más objetivos, no que gane más partidas seguro. Tarda de unos segundos a medio minuto según el ordenador (algo más con la naturaleza), repartido entre los procesos del motor para que el resto de la app siga respondiendo.
+
 ### Sólo en el ordenador (v73)
 
 Desde la v73, RooBot es sólo para el ordenador: se quitaron la versión de la AYN Thor (los scripts de `thor/`), la sincronización PC ↔ Thor y el manejo con mando y flechas. Lo quitado está en `_a_borrar`. El progreso que ya se había sincronizado sigue en el PC.

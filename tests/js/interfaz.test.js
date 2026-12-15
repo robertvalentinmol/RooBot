@@ -56,3 +56,21 @@ test('las rutas /api que llama el JS existen en el servidor', () => {
 	const faltan = [...rutas].filter(r => !py.includes(`"${r}"`));
 	assert.deepStrictEqual(faltan, [], 'rutas que el servidor no conoce');
 });
+
+test('v74: ajustar SP — el panel está cargado y los porqués se leen bien', () => {
+	assert.ok(scripts.includes('js/13-sp.js'), 'falta <script src="/js/13-sp.js">');
+	const vm = require('vm');
+	const ctx = {};
+	vm.createContext(ctx);
+	vm.runInContext(js['js/13-sp.js'] + '\n;this.abrirSP = abrirSP; this.textoRazon = textoRazon; this.cabeceraSP = cabeceraSP;', ctx);
+	assert.equal(ctx.cabeceraSP(30), 'Contra los 30 Pokémon que salen en al menos el 5 % de los equipos');
+	assert.equal(ctx.cabeceraSP(0), 'No hay equipos de la regulación descargados: no hay contra qué ajustar (Ajustes → Mantenimiento → 2)');
+	assert.equal(typeof ctx.abrirSP, 'function');
+	assert.equal(ctx.textoRazon({ tipo: 'vel', foe: 'Garchomp', pct: 31, gana: true }), 'Más rápido que Garchomp (31 % de los equipos)');
+	assert.equal(ctx.textoRazon({ tipo: 'vel', foe: 'Garchomp', pct: 31, gana: false }), 'Ya no es más rápido que Garchomp (31 % de los equipos)');
+	assert.equal(ctx.textoRazon({ tipo: 'aguanta', foe: 'Charizard-Y', move: 'Draco Meteor', despues: 15, antes: 9, gana: true }),
+		'Aguanta Draco Meteor de Charizard-Y 15 de 16 veces (antes 9)');
+	assert.equal(ctx.textoRazon({ tipo: 'ko2', foe: 'Primarina', despues: 16, antes: 9, gana: true }), 'KO en 2 golpes a Primarina siempre (antes 9 de 16)');
+	assert.equal(ctx.textoRazon({ tipo: 'ko1', foe: 'Heatran', despues: 4, antes: 8, gana: false }), 'KO de un golpe a Heatran 4 de 16 veces (antes 8)');
+	assert.ok(py.includes('"/api/sp/proponer"') && py.includes('"/api/sp/aplicar"'));
+});

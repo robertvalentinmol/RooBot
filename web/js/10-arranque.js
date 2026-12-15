@@ -37,10 +37,16 @@ function fillTeams(teams){
 function addTeamForm(f){
   if (!f) return;
   f.innerHTML = `<textarea id="eqSrc" rows="3" placeholder="Enlace de pokepast.es (https://pokepast.es/…) o el equipo en texto de Showdown"></textarea>
-    <div class="row"><input id="eqName" placeholder="Nombre (opcional)" maxlength="80"><button class="btn primary" id="eqGo">Añadir</button><button class="btn" id="eqCancel">Cancelar</button></div>
+    <div class="row"><input id="eqName" placeholder="Nombre (opcional)" maxlength="80"><button class="btn primary" id="eqGo">Añadir</button><button class="btn" id="eqSP" title="Antes de añadirlo: los SP que cumplen más objetivos contra los Pokémon más usados">${ic('barras')} Ajustar SP</button><button class="btn" id="eqCancel">Cancelar</button></div>
     <div id="eqMsg" class="muted"></div>`;
   f.hidden = false; $('#eqSrc').focus();
   $('#eqCancel').onclick = () => { f.hidden = true; f.innerHTML = ''; };
+  // v74: ajustar SP antes de guardar: el cuadro se queda con el equipo ya ajustado y se añade como siempre
+  $('#eqSP').onclick = () => {
+    const msg = $('#eqMsg');
+    if (!$('#eqSrc').value.trim()) { msg.className = 'bad'; msg.textContent = 'Pega antes el equipo (enlace de pokepast.es o texto)'; return; }
+    abrirSP({source: $('#eqSrc').value, alAplicar: t => { $('#eqSrc').value = t; msg.className = 'muted'; msg.textContent = '✓ SP ajustados. Ahora pulsa «Añadir».'; }});
+  };
   $('#eqGo').onclick = async () => {
     const msg = $('#eqMsg'); $('#eqGo').disabled = true; msg.className = 'muted'; msg.textContent = 'Descargando y comprobando el equipo…';
     try {

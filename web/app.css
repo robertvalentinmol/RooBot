@@ -3073,3 +3073,36 @@ div.rg.fallo{background:#ff6b6b12;border-color:#ff6b6b50}
 /* v73: en Mantenimiento, las negritas van dentro del texto (el «.tile b» general las hacía grandes y en su línea) */
 .pg.mant .tile b{display:inline;font:inherit;font-weight:700;margin:0;color:var(--ink)}
 .pg.mant .tile .mt-k{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;margin:0 2px;border-radius:6px;background:#ffcb3d1f;border:1px solid #ffcb3d55;color:var(--gold);font:700 12px/1 var(--display);vertical-align:1px}
+/* v74: Ajustar SP al meta */
+.sp-card{position:relative;width:min(1180px,94vw);max-height:92vh;display:flex;flex-direction:column;padding:18px 22px 14px;border-radius:20px;background:var(--panel);border:1px solid var(--line2);box-shadow:0 30px 60px -20px #000}
+.sp-cab{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding-right:28px}
+.sp-cab small{color:var(--muted);font-size:12.5px}
+.sp-cab h3{margin:2px 0 10px;font:600 22px/1.15 var(--display)}
+.sp-nat{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink);margin-bottom:12px;cursor:pointer}
+.sp-body{flex:1;min-height:0;overflow:auto}
+.sp-cargando{display:flex;align-items:center;gap:8px;padding:30px 4px}
+.sp-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sp-m{padding:10px 12px;border-radius:14px;background:#ffffff08;border:1px solid var(--line2)}
+.sp-m.igual{opacity:.75}
+.sp-t{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.sp-t>div{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.15}
+.sp-t b{font-size:14px}
+.sp-t small{font-size:11.5px;color:var(--muted)}
+.sp-t small b{font-size:11.5px;color:var(--gold)}
+.sp-usa{display:flex;align-items:center;gap:4px;font-size:12.5px;cursor:pointer}
+.sp-ok{font-size:12px;color:#8ee8a8}
+.sp-fila{display:grid;grid-template-columns:30px 1fr 58px;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);height:15px}
+.sp-bar{position:relative;height:6px;border-radius:4px;background:#ffffff10;overflow:hidden}
+.sp-bar b{position:absolute;left:0;border-radius:4px}
+.sp-bar .sp-a{top:0;height:3px;background:#9fb0d0aa}
+.sp-bar .sp-p{bottom:0;height:3px;background:var(--gold)}
+.sp-fila em{font-style:normal;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+.sp-fila em.up{color:#8ee8a8}.sp-fila em.down{color:#ff9a8a}
+.sp-raz{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
+.sp-raz li{font-size:11.5px;line-height:1.3;padding-left:12px;position:relative}
+.sp-raz li::before{content:'';position:absolute;left:2px;top:5px;width:6px;height:6px;border-radius:50%}
+.sp-raz li.bien{color:#bdeccb}.sp-raz li.bien::before{background:#3ccf6a}
+.sp-raz li.mal{color:#ffc2b8}.sp-raz li.mal::before{background:#ff6b5a}
+.sp-pie{display:flex;align-items:center;gap:10px;padding-top:10px;margin-top:8px;border-top:1px solid var(--line2)}
+.sp-pie small{flex:1;font-size:11.5px}
+@media (max-width:1100px){ .sp-g{grid-template-columns:repeat(2,minmax(0,1fr))} }

@@ -78,6 +78,9 @@ const handlers = {
 		}
 		return { text: PS.Teams.export(sets), filled };
 	},
+	// v74: ajustar SP al meta (engine/sp.js)
+	sp_optimo: (r) => require('./sp').optimizar(r),
+	sp_aplicar: (r) => require('./sp').aplicar(r),
 	normalize: (r) => {
 		// sin apodos ni Tera, nivel 50: texto limpio de exportación de Showdown
 		const sets = PS.Teams.import(r.text) || [];

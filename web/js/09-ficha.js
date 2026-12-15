@@ -273,7 +273,7 @@ function drawPlan(f){
     <div class="pl-strip">${f.cards.map(c => pkIcon(c.name)).join('')}</div></div>
     <div class="seg pl-tabs noprint">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${PLAN_TAB === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   // el equipo
-  h += `<section class="pl-p" data-p="equipo"><div class="pl-copia"><button class="btn" id="plCopia" title="Copia el equipo en el formato de Showdown (Importar/Exportar)">${ic('copiar')} Copiar para Showdown</button><span class="muted" id="plCopiaMsg"></span></div><div class="pl-cards2">${f.cards.map((c, i) => `<div class="pl-c2" style="--tc:${TYPE_COLORS[(c.types || [])[0]] || '#7a8bb5'}">
+  h += `<section class="pl-p" data-p="equipo"><div class="pl-copia"><button class="btn" id="plCopia" title="Copia el equipo en el formato de Showdown (Importar/Exportar)">${ic('copiar')} Copiar para Showdown</button><button class="btn" id="plSP" title="Propone los SP que cumplen más objetivos contra los Pokémon más usados">${ic('barras')} Ajustar SP al meta</button><span class="muted" id="plCopiaMsg"></span></div><div class="pl-cards2">${f.cards.map((c, i) => `<div class="pl-c2" style="--tc:${TYPE_COLORS[(c.types || [])[0]] || '#7a8bb5'}">
       <div class="pl-c2-sp" data-i="${i}"></div>
       <div class="pl-c2-tx"><b>${esc(c.name)}</b><div class="pl-ty">${(c.types || []).map(tipoPill).join('')}</div>
         <span class="pl-it">${itemIco(c.itemNum)}${esc(c.item || 'Sin objeto')}</span><small>${esc(c.ability)} · ${esc(c.nature || '')}${c.natureUp ? ` <em>+${NAT_ES[c.natureUp]} −${NAT_ES[c.natureDown]}</em>` : ''}</small></div>
@@ -294,6 +294,7 @@ function drawPlan(f){
   for (const t of b.querySelectorAll('[data-tab]')) t.onclick = () => { PLAN_TAB = t.dataset.tab; b.dataset.tab = PLAN_TAB; for (const x of b.querySelectorAll('[data-tab]')) x.classList.toggle('on', x === t); abre(); };
   abre(); setTimeout(ajusta, 600);
   wireAmenazas(f);
+  $('#plSP').onclick = () => abrirSP({path: f.team});
   $('#plCopia').onclick = async () => {
     const msg = $('#plCopiaMsg');
     try {

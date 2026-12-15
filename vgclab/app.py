@@ -25,7 +25,7 @@ import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, urlparse
 
 from .engine_client import EnginePool
@@ -42,7 +42,7 @@ from .mantenimiento import Mantenimiento
 from . import consejos
 
 WEB = ROOT / "web"
-APP_VERSION = "73"
+APP_VERSION = "74"
 
 
 def toid(s: str) -> str:
@@ -735,9 +735,9 @@ class App:
         tmp.replace(f)
         return d
 
-    def add_team(self, source: str, nombre: str = "") -> Dict[str, Any]:
-        """Añade un equipo tuyo (a teams\\) desde un enlace de pokepast.es o el texto de Showdown.
-        Lo adapta a Champions, lo valida para la regulación activa y lo guarda con un nombre legible."""
+    def _preparar_equipo(self, source: str) -> Tuple[str, List[str], str]:
+        """Un equipo pegado (enlace de pokepast.es o texto de Showdown) adaptado a Champions, normalizado y validado
+        para la regulación activa (con los SP estimados si no los trae): (texto, notas, id del paste)."""
         from . import importar as I
         source = (source or "").strip()
         if not source:
@@ -771,6 +771,13 @@ class App:
                     notas = notas + [f"SP estimados: {', '.join(f['filled'])}"]
         if not v["ok"]:
             raise ValueError(f"El equipo no es válido para {REG.nombre}: " + "; ".join(v["problems"][:3]))
+        return text, notas, pid
+
+    def add_team(self, source: str, nombre: str = "") -> Dict[str, Any]:
+        """Añade un equipo tuyo (a teams\\) desde un enlace de pokepast.es o el texto de Showdown.
+        Lo adapta a Champions, lo valida para la regulación activa y lo guarda con un nombre legible."""
+        from . import importar as I
+        text, notas, pid = self._preparar_equipo(source)
         carpeta = ROOT / "teams"
         for f in carpeta.glob("*.txt"):
             if f.read_text(encoding="utf-8").strip() == text.strip():
@@ -784,6 +791,68 @@ class App:
         guardar_meta(carpeta, {f.stem: {"nombre": nombre, **({"paste": pid} if pid else {})}})
         self.nombres = Nombres()
         return {"path": f"teams/{f.name}", "name": nombre, "grupo": "mios", "notas": notas}
+
+    # ------------------------------------------------------------------ v74: ajustar SP al meta
+    SP_MIN_PCT = 5          # objetivos: los Pokémon que salen en al menos este % de los equipos
+
+    def _equipo_mio(self, rel: str) -> Path:
+        rel = str(rel or "").replace("\\", "/")
+        if not any(t["path"] == rel and t["grupo"] == "mios" for t in self.team_files()):
+            raise ValueError("Sólo se pueden ajustar tus equipos")
+        return ROOT / rel
+
+    def proponer_sp(self, path: str = "", source: str = "", naturaleza: bool = False) -> Dict[str, Any]:
+        """Para un equipo tuyo (path) o uno pegado (source): el reparto de SP que cumple más objetivos frente a los
+        sets más usados de la regulación, con lo que gana y lo que pierde cada Pokémon."""
+        if path:
+            texto = self._equipo_mio(path).read_text(encoding="utf-8")
+        else:
+            texto, _, _ = self._preparar_equipo(source)
+        objetivos = [{"set": m["set"], "pct": m["pct"]} for m in self._sets_meta().values() if m["pct"] >= self.SP_MIN_PCT]
+        team = self.pool.main.call("import", text=texto)
+        # Se reparte por Pokémon entre los procesos del motor (sin el principal si hay más, para que la app siga
+        # respondiendo); cada proceso tiene su propio turno, así que no hace falta el bloqueo general.
+        engines = list(getattr(self.pool, "engines", None) or [self.pool.main])
+        if len(engines) > 1:
+            engines = engines[1:]
+        grupos = [[i for i in range(len(team)) if i % len(engines) == j] for j in range(len(engines))]
+        trabajos = [(e, g) for e, g in zip(engines, grupos) if g]
+        pide = lambda e, g: e.call("sp_optimo", team=team, objetivos=objetivos, naturaleza=bool(naturaleza), solo=g)["mons"]
+        ex = getattr(self.pool, "exec", None)
+        if ex is not None and len(trabajos) > 1:
+            partes = [f.result() for f in [ex.submit(pide, e, g) for e, g in trabajos]]
+        else:
+            partes = [pide(e, g) for e, g in trabajos]
+        mons = sorted((m for p in partes for m in p), key=lambda m: m.get("i", 0))
+        return {"texto": texto, "mons": mons, "objetivos": len(objetivos)}
+
+    def aplicar_sp(self, texto: str, cambios: List[Dict[str, Any]], path: str = "") -> Dict[str, Any]:
+        """Pone los SP (y la naturaleza) elegidos. Con path, guarda el equipo: la versión anterior va a _a_borrar/equipos
+        y la ficha se rehará al abrirla (las notas se quedan)."""
+        cambios = [c for c in (cambios or []) if isinstance(c, dict) and isinstance(c.get("i"), int)]
+        if not cambios:
+            return {"texto": texto, **({"path": path} if path else {})}
+        with self.lock:
+            nuevo = self.pool.main.call("sp_aplicar", text=texto, cambios=cambios)["text"]
+            v = self.pool.main.call("validate", team=nuevo)
+        if not v["ok"]:
+            raise ValueError("Con esos SP el equipo no es válido: " + "; ".join(v["problems"][:3]))
+        if not path:
+            return {"texto": nuevo}
+        f = self._equipo_mio(path)
+        dest = ROOT / "_a_borrar" / "equipos"
+        dest.mkdir(parents=True, exist_ok=True)
+        f.replace(dest / f"{time.strftime('%Y%m%d-%H%M%S')}_{f.name}")
+        f.write_text(nuevo, encoding="utf-8")
+        ficha = self._plan_dir() / f"{self._ficha_key(path)}.json"
+        if ficha.exists():
+            try:
+                d = json.loads(ficha.read_text(encoding="utf-8"))
+                d["v"] = 0                    # se rehace al abrirla (ficha_start), conservando las notas
+                ficha.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            except Exception:
+                pass
+        return {"texto": nuevo, "path": path}
 
     def nombre_equipo(self, rel: str) -> str:
         """Nombre legible de un equipo (para enseñarlo; en los registros se guarda el nombre del archivo)."""
@@ -4062,6 +4131,15 @@ def make_handler(app: App):
                 if u.path == "/api/team/add":
                     try:
                         self._json(app.add_team(body.get("source", ""), body.get("nombre", "")))
+                    except ValueError as e:
+                        self._json({"error": str(e)}, 400)
+                    return
+                if u.path in ("/api/sp/proponer", "/api/sp/aplicar"):     # v74: ajustar SP al meta
+                    try:
+                        if u.path == "/api/sp/proponer":
+                            self._json(app.proponer_sp(body.get("path", ""), body.get("source", ""), bool(body.get("naturaleza"))))
+                        else:
+                            self._json(app.aplicar_sp(body.get("texto", ""), body.get("cambios") or [], body.get("path", "")))
                     except ValueError as e:
                         self._json({"error": str(e)}, 400)
                     return
