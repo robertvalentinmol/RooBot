@@ -39,10 +39,11 @@ from .veredicto import LOSS_ERROR
 from . import sprites
 from . import logros
 from .mantenimiento import Mantenimiento
+from .pesos_meta import fecha_mas_nueva, peso_equipo
 from . import consejos
 
 WEB = ROOT / "web"
-APP_VERSION = "74"
+APP_VERSION = "75"
 
 
 def toid(s: str) -> str:
@@ -808,7 +809,16 @@ class App:
             texto = self._equipo_mio(path).read_text(encoding="utf-8")
         else:
             texto, _, _ = self._preparar_equipo(source)
-        objetivos = [{"set": m["set"], "pct": m["pct"]} for m in self._sets_meta().values() if m["pct"] >= self.SP_MIN_PCT]
+        # v75: un objetivo por cada set común del Pokémon, con su parte del peso; si hay varios, se dice cuál
+        objetivos = []
+        for base, m in self._sets_meta().items():
+            if m["pct"] < self.SP_MIN_PCT:
+                continue
+            vs = m.get("variantes") or [{"set": m["set"], "parte": 1.0}]
+            tot = sum(v["parte"] for v in vs) or 1          # las variantes comunes reparten todo el peso del Pokémon
+            for v in vs:
+                nombre = f"{base} ({v.get('etiqueta') or v['set'].get('item') or 'sin objeto'})" if len(vs) > 1 else base
+                objetivos.append({"set": v["set"], "pct": round(m["pct"] * v["parte"] / tot, 1), "nombre": nombre})
         team = self.pool.main.call("import", text=texto)
         # Se reparte por Pokémon entre los procesos del motor (sin el principal si hay más, para que la app siga
         # respondiendo); cada proceso tiene su propio turno, así que no hace falta el bloqueo general.
@@ -824,7 +834,7 @@ class App:
         else:
             partes = [pide(e, g) for e, g in trabajos]
         mons = sorted((m for p in partes for m in p), key=lambda m: m.get("i", 0))
-        return {"texto": texto, "mons": mons, "objetivos": len(objetivos)}
+        return {"texto": texto, "mons": mons, "objetivos": len({o["set"].get("species") for o in objetivos})}
 
     def aplicar_sp(self, texto: str, cambios: List[Dict[str, Any]], path: str = "") -> Dict[str, Any]:
         """Pone los SP (y la naturaleza) elegidos. Con path, guarda el equipo: la versión anterior va a _a_borrar/equipos
@@ -1640,7 +1650,7 @@ class App:
                              item.get("realistic", False), review=item)
 
     # ------------------------------------------------------------------ ficha del equipo (general, contra el metajuego)
-    FICHA_RIVALES = 12          # equipos del metajuego con los que se mide
+    FICHA_RIVALES = 30          # equipos del metajuego con los que se mide (v75: antes 12)
 
     def _plan_dir(self) -> Path:
         d = self.logs / "fichas"
@@ -1652,31 +1662,40 @@ class App:
         return "equipo_" + re.sub(r"[^A-Za-z0-9_-]+", "_", Path(team).stem)[:80]
 
     def _ficha_rivales(self, team: str) -> List[str]:
-        """Los equipos con los que se mide la ficha: los más recientes de torneos y ladder, y los más recientes del resto."""
+        """v75: los equipos con los que se mide la ficha: los de más peso (recientes y bien clasificados), sin más de 2
+        de la misma pareja de Megas, para cubrir más del meta."""
+        pesos = self._pesos_meta()
         num = lambda t: int(m.group(1)) if (m := re.match(r"[A-Za-z]+(\d+)_", Path(t["path"]).name)) else 0
         todos = [t for t in self.team_files() if t["path"] != team and t["grupo"] != "mios"]
-        torneo = sorted((t for t in todos if t["grupo"] == "torneo"), key=num, reverse=True)
-        otros = sorted((t for t in todos if t["grupo"] != "torneo"), key=num, reverse=True)
-        n = self.FICHA_RIVALES
-        elegidos = torneo[: n // 2] + otros[: n - min(len(torneo), n // 2)]
-        return [t["path"] for t in elegidos[:n]]
+        todos.sort(key=lambda t: (-pesos.get(t["path"], 1.0), -num(t)))
+        por_pareja: Dict[str, int] = {}
+        out: List[str] = []
+        for t in todos:
+            pareja = re.sub(r"\s*\(\d+\)$", "", t.get("name") or "")
+            if por_pareja.get(pareja, 0) >= 2:
+                continue
+            por_pareja[pareja] = por_pareja.get(pareja, 0) + 1
+            out.append(t["path"])
+            if len(out) >= self.FICHA_RIVALES:
+                break
+        return out
 
     def _frecuencias_meta(self) -> Dict[str, float]:
-        """Fracción de equipos de la regulación que llevan cada especie (forma base, sin Mega)."""
-        cuenta: Dict[str, int] = {}
-        total = 0
+        """Fracción (pesada, v75) de equipos de la regulación que llevan cada especie (forma base, sin Mega)."""
+        cuenta: Dict[str, float] = {}
+        total = 0.0
+        pesos = self._pesos_meta()
         for t in self.team_files():
             if t["grupo"] == "mios":
                 continue
-            f = ROOT / t["path"]
-            m = re.match(r"^([A-Z]{1,3}\d{1,5})_", f.name)
-            meta = self.nombres.meta_de(f.parent).get(m.group(1)) if m else None
+            meta = self._meta_de_equipo(ROOT / t["path"])
             pokemon = (meta or {}).get("pokemon") or []
             if not pokemon:
                 continue
-            total += 1
+            w = pesos.get(t["path"], 1.0)
+            total += w
             for p in {re.sub(r"-Mega(-[XYZ])?$", "", x) for x in pokemon}:
-                cuenta[p] = cuenta.get(p, 0) + 1
+                cuenta[p] = cuenta.get(p, 0.0) + w
         return {k: v / total for k, v in cuenta.items()} if total else {}
 
     def rivales_con(self, especie: str) -> Dict[str, Any]:
@@ -1737,7 +1756,9 @@ class App:
             for r in leads:
                 for p in st["myPairs"]:
                     tasks.append((j, _k(p["pair"]), _k(r["pair"]), p["order"], r["order"]))
+        pesos = self._pesos_meta()
         entry = {"kind": "ficha", "key": key, "team": team, "ours": ours, "setups": setups, "vals": {}, "done": 0,
+                 "pesos": [pesos.get(r, 1.0) for r, _ in rivales],
                  "total": len(tasks) or 1, "event": threading.Event(), "error": None, "t0": time.time()}
         pid = self._register(entry)
         threading.Thread(target=self._compute_ficha, args=(entry, tasks), daemon=True).start()
@@ -1751,7 +1772,7 @@ class App:
             for j, mk, rk, mo, ro in chunk:
                 st = entry["setups"][j]
                 v = eng.call("lead_value", ours=st["sets"]["ours"], theirs=st["sets"]["theirs"], oursOrder=mo, theirsOrder=ro,
-                             K=6, Kopp=6, seeds=2)
+                             K=6, Kopp=6, seeds=4)      # v75: antes 2
                 entry["vals"][(j, mk, rk)] = v["value"]
                 entry["done"] += 1
         try:
@@ -1774,7 +1795,7 @@ class App:
             return {"error": f"No pude montar la ficha: {e['error']}"}
         return {"ready": True, "ficha": e["ficha"]}
 
-    FICHA_V = 74        # (74: rango de daño de los KO · 73: amenazas con el set más usado · 72: «contra qué» de los leads con los más usados) · v71: 6 leads explicados, tabla de amenazas, velocidades como en Consulta
+    FICHA_V = 75        # (75: 30 rivales pesados, más simulaciones, variantes · 74: rango de daño de los KO · 73: amenazas con el set más usado · 72: «contra qué» de los leads con los más usados) · v71: 6 leads explicados, tabla de amenazas, velocidades como en Consulta
 
     # herramientas de lead que se nombran en «Por qué» (movimiento o habilidad → texto)
     LEAD_HERR = {"Fake Out": "Fake Out", "Tailwind": "Viento Afín", "Trick Room": "Espacio Raro", "Icy Wind": "Viento Hielo",
@@ -1845,8 +1866,10 @@ class App:
         nm = lambda k: " + ".join(O[int(i)]["name"] for i in k.split("-"))
         with self.lock:
             cards = self.pool.main.call("sheet", team=e["ours"], mine=True)
-        # leads: valor medio del turno 1 contra los leads más probables de cada equipo
+        # leads: valor medio del turno 1 contra los leads más probables de cada equipo (v75: pesado por el equipo rival)
+        pesos_r = e.get("pesos") or [1.0] * len(setups)
         por_par: Dict[str, List[float]] = {}
+        pw: Dict[str, List[float]] = {}
         atras: Dict[str, Dict[tuple, int]] = {}
         for j, st in enumerate(setups):
             leads = sorted(st["rivalLeads"], key=lambda x: -x["p"])[:2]
@@ -1855,15 +1878,17 @@ class App:
                 mk = _k(p["pair"])
                 v = sum(r["p"] * vals.get((j, mk, _k(r["pair"])), 0.0) for r in leads) / ptot
                 por_par.setdefault(mk, []).append(v)
+                pw.setdefault(mk, []).append(pesos_r[j] if j < len(pesos_r) else 1.0)
                 bk = tuple(p["order"][2:])
                 atras.setdefault(mk, {})[bk] = atras.setdefault(mk, {}).get(bk, 0) + 1
         freq = self._frecuencias_meta()
         leads_out = []
-        for mk, vs in sorted(por_par.items(), key=lambda kv: -sum(kv[1]) / len(kv[1]))[:6]:
+        media = lambda mk: sum(v * w for v, w in zip(por_par[mk], pw[mk])) / (sum(pw[mk]) or 1)
+        for mk, vs in sorted(por_par.items(), key=lambda kv: -media(kv[0]))[:6]:
             bk = max(atras[mk], key=atras[mk].get)
             leads_out.append({"label": nm(mk), "pair": [int(i) for i in mk.split("-")],
                               "back": " y ".join(O[i]["name"] for i in bk), "buenos": sum(1 for v in vs if v > 0),
-                              "total": len(vs), "q": round(sum(vs) / len(vs), 3),
+                              "total": len(vs), "q": round(media(mk), 3),
                               **self._explica_lead(mk, setups, vals, cards, freq)})
         # amenazas: Pokémon frecuentes del metajuego que pegan fuerte a varios de los tuyos (v71: con el daño a cada uno)
         amen: Dict[str, Dict[str, Any]] = {}
@@ -1910,18 +1935,37 @@ class App:
         return ficha
 
     def amenaza_de(self, team: str, especie: str) -> Dict[str, Any]:
-        """v71: «Cuidado con → Buscar»: lo que le hace ese Pokémon (su set más usado) a cada uno de los tuyos con su mejor
-        ataque, y tu mejor respuesta (lo que más le quita uno de los tuyos)."""
+        """v71: «Cuidado con → Buscar»: lo que le hace ese Pokémon a cada uno de los tuyos con su mejor ataque, y tu mejor
+        respuesta (lo que más le quita uno de los tuyos). v75: de sus sets comunes, el más peligroso para tu equipo."""
         m = self._sets_meta().get(self._base(especie or ""))
         if not m:
             raise ValueError("No encuentro ese Pokémon en los equipos de la regulación")
         ours = self._read_team(team)
+        variantes = m.get("variantes") or [{"set": m["set"], "parte": 1.0}]
+        best = None
+        for v in variantes:
+            try:
+                r = self._amenaza_set(ours, v["set"])
+            except Exception:
+                continue          # un set que el motor no entiende no rompe la ficha
+            if best is None or (r["hits"], sum(r["dmg6"])) > (best["hits"], sum(best["dmg6"])):
+                best = {**r, "_item": v.get("etiqueta") or r["_item"]}
+        if best is None:
+            raise ValueError("No pude calcular ese Pokémon")
+        best = {**best, "foe": self._base(especie), "meta": m["pct"]}
+        if len(variantes) > 1:
+            best["variante"] = best.pop("_item") or "sin objeto"
+        else:
+            best.pop("_item", None)
+        return best
+
+    def _amenaza_set(self, ours: List[Dict[str, Any]], foe: Dict[str, Any]) -> Dict[str, Any]:
         mejor = lambda r: max((x for x in r.get("moves") or [] if x.get("max") is not None), key=lambda x: x["max"], default=None)
         dmg6, min6, max6, ko6, mov6, acc6 = [], [], [], [], [], []
         ans = None
         with self.lock:
             for i, st in enumerate(ours):
-                r = self.pool.main.call("calc_rango", attacker=m["set"], defender=st, atkVar=True, defVar=False, atkMega=True,
+                r = self.pool.main.call("calc_rango", attacker=foe, defender=st, atkVar=True, defVar=False, atkMega=True,
                                         defMega=True, weather="auto", intim=False, helpingHand=False, spread=None)
                 b = mejor(r)
                 dmg6.append(round(min(b["max"], 120)) if b else 0)
@@ -1930,12 +1974,12 @@ class App:
                 ko6.append(b.get("ko1") if b else "no")
                 mov6.append(b["name"] if b else None)
                 acc6.append(b.get("acc") if b else None)
-                r2 = self.pool.main.call("calc_rango", attacker=st, defender=m["set"], atkVar=False, defVar=True, atkMega=True,
+                r2 = self.pool.main.call("calc_rango", attacker=st, defender=foe, atkVar=False, defVar=True, atkMega=True,
                                          defMega=True, weather="auto", intim=False, helpingHand=False, spread=None)
                 b2 = mejor(r2)
                 if b2 and (not ans or b2["max"] > ans["pct"]):
                     ans = {"mon": st.get("species") or st.get("name"), "move": b2["name"], "pct": round(min(b2["max"], 120))}
-        return {"foe": self._base(especie), "meta": m["pct"], "dmg6": dmg6, "min6": min6, "max6": max6, "ko6": ko6, "mov6": mov6, "acc6": acc6,
+        return {"dmg6": dmg6, "min6": min6, "max6": max6, "ko6": ko6, "mov6": mov6, "acc6": acc6, "_item": foe.get("item") or "",
                 "answer": ans or {"mon": "—", "move": None, "pct": 0}, "hits": sum(1 for x in dmg6 if x >= 50)}
 
     def team_texto(self, rel: str) -> Dict[str, Any]:
@@ -3159,13 +3203,36 @@ class App:
         return None
 
     # ------------------------------------------------------------------ v58: consulta (velocidades del meta y daño)
+    VAR_MIN = 0.25       # v75: variantes (objeto, habilidad, naturaleza) con al menos esta parte de su Pokémon
+    VAR_MAX = 3
+
+    def _meta_de_equipo(self, f: Path) -> Optional[Dict[str, Any]]:
+        m = re.match(r"^([A-Z]{1,3}\d{1,5})_", f.name)
+        return self.nombres.meta_de(f.parent).get(m.group(1)) if m else None
+
+    def _pesos_meta(self) -> Dict[str, float]:
+        """v75: peso de cada equipo descargado de la regulación (reciente y bien clasificado pesa más)."""
+        files = [t for t in self.team_files() if t["grupo"] != "mios"]
+        firma = (len(files), max(((ROOT / t["path"]).stat().st_mtime for t in files), default=0))
+        cache = getattr(self, "_pesos_cache", None)
+        if cache and cache[0] == firma:
+            return cache[1]
+        metas = {t["path"]: self._meta_de_equipo(ROOT / t["path"]) for t in files}
+        nueva = fecha_mas_nueva(metas.values())
+        out = {p: peso_equipo(m, nueva) for p, m in metas.items()}
+        self._pesos_cache = (firma, out)
+        return out
+
     def _sets_meta(self) -> Dict[str, Dict[str, Any]]:
-        """Por especie (forma base): el set más usado en los equipos de la regulación y en qué % de equipos sale."""
+        """Por especie (forma base): el set más usado en los equipos de la regulación, en qué % de equipos sale y (v75)
+        sus variantes comunes. Cada equipo pesa según lo reciente que es y cómo quedó (pesos_meta)."""
         files = [t for t in self.team_files() if t["grupo"] != "mios"]
         firma = (len(files), max(((ROOT / t["path"]).stat().st_mtime for t in files), default=0))
         if self._meta_cache and self._meta_cache[0] == firma:
             return self._meta_cache[1]
+        pesos = self._pesos_meta()
         por: Dict[str, Dict[str, Any]] = {}
+        total = 0.0
         for t in files:
             try:
                 txt = (ROOT / t["path"]).read_text(encoding="utf-8")
@@ -3173,22 +3240,40 @@ class App:
                     team = self.pool.main.call("import", text=txt)
             except Exception:
                 continue
+            w = pesos.get(t["path"], 1.0)
+            total += w
             vistos = set()
             for st in team:
                 base = self._base(st.get("species") or st.get("name") or "")
                 if not base or base in vistos:
                     continue
                 vistos.add(base)
-                d = por.setdefault(base, {"n": 0, "var": {}})
+                d = por.setdefault(base, {"n": 0, "w": 0.0, "var": {}})
                 d["n"] += 1
-                d["var"].setdefault((st.get("item") or "", st.get("ability") or "", st.get("nature") or ""), []).append(st)
-        n = len(files) or 1
+                d["w"] += w
+                v = d["var"].setdefault((st.get("item") or "", st.get("ability") or "", st.get("nature") or ""), {"w": 0.0, "sets": []})
+                v["w"] += w
+                v["sets"].append(st)
         out = {}
         for base, d in por.items():
-            k, lst = max(d["var"].items(), key=lambda kv: len(kv[1]))
-            scarf = sum(len(v) for kk, v in d["var"].items() if kk[0].lower() == "choice scarf")
-            out[base] = {"set": lst[0], "pct": round(100 * d["n"] / n), "n": d["n"], "varPct": round(100 * len(lst) / d["n"]),
-                         "scarfPct": round(100 * scarf / d["n"]), "sets": [x for v in d["var"].values() for x in v]}
+            vs = sorted(d["var"].values(), key=lambda v: -v["w"])
+            scarf = sum(v["w"] for kk, v in d["var"].items() if kk[0].lower() == "choice scarf")
+            variantes = [{"set": v["sets"][0], "parte": v["w"] / d["w"]} for v in vs if v["w"] / d["w"] >= self.VAR_MIN - 1e-9][: self.VAR_MAX]
+            # nombre de cada variante: su objeto; si dos llevan el mismo, también la naturaleza (y si no basta, la habilidad)
+            item = lambda st: st.get("item") or "sin objeto"
+            for v in variantes:
+                st = v["set"]
+                iguales = [w["set"] for w in variantes if item(w["set"]) == item(st)]
+                et = item(st)
+                if len(iguales) > 1:
+                    et += f", {st.get('nature') or ''}"
+                    if sum(1 for w in iguales if (w.get("nature") or "") == (st.get("nature") or "")) > 1:
+                        et += f", {st.get('ability') or ''}"
+                v["etiqueta"] = et
+            out[base] = {"set": vs[0]["sets"][0], "pct": round(100 * d["w"] / (total or 1)), "n": d["n"],
+                         "varPct": round(100 * vs[0]["w"] / d["w"]), "scarfPct": round(100 * scarf / d["w"]),
+                         "sets": [x for v in vs for x in v["sets"]],
+                         "variantes": variantes or [{"set": vs[0]["sets"][0], "parte": 1.0}]}
         self._meta_cache = (firma, out)
         return out
 
@@ -3269,6 +3354,12 @@ class App:
             m = self._sets_meta().get(self._base(x.get("especie") or ""))
             if not m:
                 raise ValueError("No encuentro ese Pokémon en los equipos de la regulación")
+            if x.get("item"):          # v75: la variante que enseña «Cuidado con» (por su nombre, o por su objeto)
+                vs = m.get("variantes") or []
+                v = next((v["set"] for v in vs if v.get("etiqueta") == x["item"]), None) or \
+                    next((v["set"] for v in vs if (v["set"].get("item") or "sin objeto") == x["item"]), None)
+                if v:
+                    return v, True
             return m["set"], True
         a, av = lado(body.get("atk") or {})
         d, dv = lado(body.get("def") or {})

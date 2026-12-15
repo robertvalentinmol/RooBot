@@ -8,7 +8,7 @@ const SP_STATS = [['hp', 'PS'], ['atk', 'Atq'], ['def', 'Def'], ['spa', 'AtE'], 
 /** Un porqué en palabras: «Más rápido que Garchomp (31 % de los equipos)». */
 function textoRazon(r){
   const veces = (n, todas) => n === 16 ? todas : `${n} de 16 veces`;
-  if (r.tipo === 'vel') return `${r.gana ? 'Más' : 'Ya no es más'} rápido que ${r.foe} (${r.pct} % de los equipos)`;
+  if (r.tipo === 'vel') return `${r.gana ? 'Más' : 'Ya no es más'} rápido que ${r.foe} (${Math.round(r.pct)} % de los equipos)`;
   if (r.tipo === 'aguanta') return `Aguanta ${r.move} de ${r.foe} ${r.despues} de 16 veces (antes ${r.antes})`;
   if (r.tipo === 'ko1') return `KO de un golpe a ${r.foe} ${veces(r.despues, 'siempre')} (antes ${r.antes === 16 ? 'siempre' : r.antes})`;
   return `KO en 2 golpes a ${r.foe} ${veces(r.despues, 'siempre')} (antes ${r.antes === 16 ? 'siempre' : r.antes + ' de 16'})`;

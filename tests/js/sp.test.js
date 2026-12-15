@@ -150,3 +150,16 @@ test('Toxiesfera: Zangoose con Ímpetu Tóxico pega con Imagen ya envenenado', {
 	assert.equal(con.move, 'Facade');
 	assert.ok(ko2(zan) > ko2(sin), `con Toxiesfera ${ko2(zan)} / sin ${ko2(sin)}`);
 });
+
+test('v75: dos variantes del mismo Pokémon son dos objetivos, cada uno con su nombre', { skip: SKIP }, () => {
+	const g = (item, spe) => ({ species: 'Garchomp', item, ability: 'Rough Skin', nature: 'Jolly', level: 50,
+		moves: ['earthquake', 'dragonclaw', 'rockslide', 'protect'], evs: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe } });
+	const own = { species: 'Primarina', item: 'Throat Spray', ability: 'Liquid Voice', nature: 'Modest', level: 50,
+		moves: ['hypervoice', 'moonblast', 'protect', 'calmmind'], evs: { hp: 32, atk: 0, def: 2, spa: 32, spd: 0, spe: 0 } };
+	const objs = M.sp.objetivosDe(own, [{ set: g('Choice Scarf', 32), pct: 18, nombre: 'Garchomp (Choice Scarf)' },
+		{ set: g('Life Orb', 32), pct: 12, nombre: 'Garchomp (Life Orb)' }], { dex: M.sim.dexFor() });
+	const vel = objs.filter(o => o.tipo === 'vel');
+	assert.deepEqual(vel.map(o => o.foe), ['Garchomp (Choice Scarf)', 'Garchomp (Life Orb)']);
+	assert.ok(vel[0].suya > vel[1].suya);
+	assert.deepEqual(objs.filter(o => o.tipo === 'aguanta').map(o => o.foe), ['Garchomp (Choice Scarf)', 'Garchomp (Life Orb)']);
+});

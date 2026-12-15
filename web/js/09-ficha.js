@@ -199,13 +199,15 @@ const amCelda = (p, mv, quien, i, extra = '', ko = null, mn = null, mx = null) =
 };
 function amFila(a, mios, buscado){
   const d6 = a.dmg6 || mios.map(n => n === a.target ? a.dmg : null);
-  return `<tr data-foe="${esc(a.foe)}"${buscado ? ' class="am-busc"' : ''}><th class="am-foe">${pkIcon(a.foe)}<span><b>${esc(a.foe)}</b>${a.meta ? `<small>${a.meta} % de los equipos</small>` : ''}</span></th>
+  // v75: si el Pokémon se juega de varias maneras, sale su set más peligroso para tu equipo y se dice cuál
+  const sub = [a.meta ? `${a.meta} % de los equipos` : '', a.variante ? `con ${esc(a.variante)}` : ''].filter(Boolean).join(' · ');
+  return `<tr data-foe="${esc(a.foe)}" data-var="${esc(a.variante || '')}"${buscado ? ' class="am-busc"' : ''}><th class="am-foe">${pkIcon(a.foe)}<span><b>${esc(a.foe)}</b>${sub ? `<small>${sub}</small>` : ''}</span></th>
     ${d6.map((p, i) => amCelda(p, (a.mov6 || [])[i], mios[i], i, a.acc6 && a.acc6[i] != null ? ` data-acc="${a.acc6[i]}"` : '', (a.ko6 || [])[i], (a.min6 || [])[i], (a.max6 || [])[i])).join('')}
     <td class="am-r">${pkIcon(a.answer.mon)}<span><b>${esc(a.answer.mon)}</b>${a.answer.move ? `<small>${esc(a.answer.move)} · <em class="${a.answer.pct >= 100 ? 'ko' : ''}">${dmgTxt(a.answer.pct)}</em></small>` : ''}</span></td></tr>`;
 }
 function amenazasHTML(f){
   const mios = f.cards.map(c => c.name);
-  return `<p class="pl-nota am-nota"><span class="am-largo">Cuánto quita cada amenaza (con su set más usado) a cada uno de los tuyos con su mejor ataque: </span><span class="am-ley ko">KO</span> seguro <span class="am-ley ko2">KO?</span> según su reparto o la tirada <span class="am-ley fu">más de la mitad</span> <span class="am-ley ag">aguanta</span><span class="am-largo">. Pulsa una casilla para ver por qué.</span></p>
+  return `<p class="pl-nota am-nota"><span class="am-largo">Cuánto quita cada amenaza (con su set más peligroso de los que más se usan) a cada uno de los tuyos con su mejor ataque: </span><span class="am-ley ko">KO</span> seguro <span class="am-ley ko2">KO?</span> según su reparto o la tirada <span class="am-ley fu">más de la mitad</span> <span class="am-ley ag">aguanta</span><span class="am-largo">. Pulsa una casilla para ver por qué.</span></p>
     <div class="am-wrap"><table class="am-t"><thead><tr><th>Amenaza</th>${mios.map(n => `<th title="${esc(n)}">${pkIcon(n)}<small>${esc(n.replace(/-Mega.*$/, ''))}</small></th>`).join('')}<th>Tu respuesta</th></tr></thead>
     <tbody>${f.amenazas.length ? f.amenazas.map(a => amFila(a, mios)).join('') : `<tr><td colspan="${mios.length + 2}" class="muted">Ningún Pokémon frecuente amenaza a varios de los tuyos a la vez.</td></tr>`}</tbody></table></div>
     <p class="am-det" id="amDet" hidden></p>
@@ -221,16 +223,16 @@ function wireAmenazas(f){
     const td = e.target.closest('td.am-c[data-i]'); if (!td) return;
     for (const x of sec.querySelectorAll('.am-c.sel')) x.classList.remove('sel');
     td.classList.add('sel');
-    const foe = td.closest('tr').dataset.foe, i = +td.dataset.i, mv = td.dataset.mv, txt = td.firstChild.textContent;
+    const foe = td.closest('tr').dataset.foe, variante = td.closest('tr').dataset.var || '', i = +td.dataset.i, mv = td.dataset.mv, txt = td.firstChild.textContent;
     const base = `<b>${esc(foe)}</b>${mv ? ` con <b>${esc(mv)}</b>` : ''} a tu <b>${esc(mios[i])}</b>: ${txt === 'KO' ? '<b class="ko">KO de un golpe</b>' : txt === 'KO?' ? '<b class="ko">puede ser KO</b>' : `le quita hasta el <b>${esc(txt)}</b>`}`;
     det.hidden = false; det.innerHTML = base + ' <span class="spin" style="display:inline-block"></span>';
     try {
-      const r = await api('/api/consulta/calc', {team: f.team, atk: {lado: 'meta', especie: foe.replace(/-Mega(-[XYZ])?$/, '')}, def: {lado: 'mio', i}, atkMega: true, defMega: true, clima: 'auto'});
+      const r = await api('/api/consulta/calc', {team: f.team, atk: {lado: 'meta', especie: foe.replace(/-Mega(-[XYZ])?$/, ''), item: variante || undefined}, def: {lado: 'mio', i}, atkMega: true, defMega: true, clima: 'auto'});
       const m = (r.moves || []).find(x => x.name === mv) || (r.moves || []).filter(x => x.max != null).sort((a, b) => b.max - a.max)[0];
       if (!m) { det.innerHTML = base + '.'; return; }
       const ko = {seguro: 'KO seguro', posible: 'puede ser KO (según sus SP o la tirada)', no: 'no le deja KO'}[m.ko1] || '';
       const tipo = TYPE_ES && TYPE_ES[m.type] ? TYPE_ES[m.type] : m.type;
-      det.innerHTML = `<b>${esc(foe)}</b> con <b>${esc(m.name)}</b> (${esc(tipo)}, potencia ${m.bp}) a tu <b>${esc(mios[i])}</b>: le quita del <b>${String(m.min).replace('.', ',')} al ${String(m.max).replace('.', ',')} %</b> con su set más usado y de 0 a 32 SP → ${ko}.` +
+      det.innerHTML = `<b>${esc(foe)}</b> con <b>${esc(m.name)}</b> (${esc(tipo)}, potencia ${m.bp}) a tu <b>${esc(mios[i])}</b>: le quita del <b>${String(m.min).replace('.', ',')} al ${String(m.max).replace('.', ',')} %</b> ${variante ? `con ${esc(variante)}` : 'con su set más usado'} y de 0 a 32 SP → ${ko}.` +
         (m.acc && m.acc < 100 ? ` <span class="am-ojo">Ojo: acierta ${m.acc} de cada 100.</span>` : '') +
         (m.spread ? ' Pega a los dos (×0,75 con dos objetivos).' : '');
     } catch(err){ det.innerHTML = base + '.'; }

@@ -114,22 +114,23 @@ function objetivosDe(set, objetivos, opts) {
 		try { foe = normSet(o.set, dex); } catch (e) { continue; }
 		const peso = +o.pct || 0;
 		if (peso <= 0) continue;
+		const nombre = o.nombre || foe.species;     // v75: con varias variantes, «Garchomp (Choice Scarf)»
 		// velocidad: se guarda la del rival; el umbral depende de la tabla propia (naturaleza)
 		if (!sinVel) {
-			const kv = `vel|${foe.species}`;
+			const kv = `vel|${nombre}`;
 			if (!memo.has(kv)) memo.set(kv, velocidadDe(foe, dex, format));
-			out.push({ tipo: 'vel', foe: foe.species, pct: peso, suya: memo.get(kv), scarf });
+			out.push({ tipo: 'vel', foe: nombre, pct: peso, suya: memo.get(kv), scarf });
 		}
 		// aguantar: su mejor ataque contra este Pokémon (elegido una vez, sin SP en PS ni defensas)
 		{
 			const ref = Object.assign({}, own, { evs: Object.assign(evsDe(own), { hp: 0, def: 0, spd: 0 }) });
-			const ke = `agMove|${foe.species}`;
+			const ke = `agMove|${nombre}`;
 			const { b, att, def } = makeDuel(foe, ref, { format, atkMega: true, defMega: true, weather: 'auto', terrain: 'auto', atkStatus: estadoDe(foe) });
 			const mv = mejorAtaque(b, att, def, foe.moves, memo.get(ke));
 			if (mv) {
 				memo.set(ke, mv.id);
 				const st = mv.defStat;
-				const kt = `ag|${foe.species}|${st}|${multNat(dex, own.nature, st)}`;
+				const kt = `ag|${nombre}|${st}|${multNat(dex, own.nature, st)}`;
 				if (!memo.has(kt)) {
 					const siempre = aguantaSiempre(def, att, golpes(b, att, def, mv.id));
 					const porDef = [];
@@ -144,20 +145,20 @@ function objetivosDe(set, objetivos, opts) {
 					memo.set(kt, { porDef, siempre });
 				}
 				const t = memo.get(kt);
-				out.push({ tipo: 'aguanta', foe: foe.species, pct: peso, move: mv.name, st, porDef: t.porDef, siempre: t.siempre });
+				out.push({ tipo: 'aguanta', foe: nombre, pct: peso, move: mv.name, st, porDef: t.porDef, siempre: t.siempre });
 			}
 		}
 		// pegar: el mejor ataque propio contra él (con sus SP reales). Se queda aunque no cambie con los SP:
 		// así todas las naturalezas se comparan con la misma lista de objetivos.
 		{
 			const ref = Object.assign({}, own, { evs: Object.assign(evsDe(own), { atk: MAX, spa: MAX }) });
-			const ke = `koMove|${foe.species}`;
+			const ke = `koMove|${nombre}`;
 			const { b, att, def } = makeDuel(ref, foe, { format, atkMega: true, defMega: true, weather: 'auto', terrain: 'auto', atkStatus: estadoDe(own) });
 			const mv = mejorAtaque(b, att, def, own.moves, memo.get(ke));
 			if (mv) {
 				memo.set(ke, mv.id);
 				const st = mv.atkStat;
-				const kt = `ko|${foe.species}|${st}|${mv.delRival ? 'rival' : multNat(dex, own.nature, st)}`;
+				const kt = `ko|${nombre}|${st}|${mv.delRival ? 'rival' : multNat(dex, own.nature, st)}`;
 				if (!memo.has(kt)) {
 					const sinKO1 = aguantaSiempre(def, att, golpes(b, att, def, mv.id));
 					const save = att.storedStats[st];
@@ -176,7 +177,7 @@ function objetivosDe(set, objetivos, opts) {
 					memo.set(kt, { ko1, ko2 });
 				}
 				const t = memo.get(kt);
-				out.push({ tipo: 'ko', foe: foe.species, pct: peso, move: mv.name, st, ko1: t.ko1, ko2: t.ko2 });
+				out.push({ tipo: 'ko', foe: nombre, pct: peso, move: mv.name, st, ko1: t.ko1, ko2: t.ko2 });
 			}
 		}
 	}
